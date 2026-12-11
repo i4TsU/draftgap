@@ -284,13 +284,23 @@ export function createDraftContext() {
         });
     }
 
-    /** Bans a champion in the team's next empty ban slot, without changing the selection. */
+    /**
+     * Bans a champion in the team's next empty ban slot. The selection only
+     * moves if it pointed at that slot, so the next ban doesn't overwrite it.
+     */
     function addBan(team: Team, championKey: string) {
         batch(() => {
             removeBan(championKey);
             const index = getNextBan(team);
             if (index === -1) return;
             setBans(team, index, championKey);
+            if (
+                selection.type === "ban" &&
+                selection.team === team &&
+                selection.index === index
+            ) {
+                selectNextEmptySlot(team);
+            }
         });
     }
 
