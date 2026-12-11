@@ -115,8 +115,7 @@ export const DraftSummaryCards = (
                 tooltip={
                     <>
                         {capitalize(props.team)} estimated winrate when only
-                        taking into account lane-weighted matchups between the
-                        two teams
+                        taking into account matchups between the two teams
                     </>
                 }
             />
@@ -216,8 +215,7 @@ export const ChampionSummaryCards: Component<ChampionSummaryCardProps> = (
                 tooltip={
                     <>
                         {capitalize(name())} estimated winrate when taking into
-                        account all lane-weighted {name()} matchups with
-                        opponent champions
+                        account all {name()} matchups with opponent champions
                     </>
                 }
             />

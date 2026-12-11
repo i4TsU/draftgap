@@ -1,6 +1,14 @@
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import { Role } from "@draftgap/core/src/models/Role";
 import type { Team } from "@draftgap/core/src/models/Team";
+import {
+    parseLolmixBuildPlan,
+    type LolmixBuildPlan,
+} from "./lolmix-build-plan";
+import {
+    parseLolmixRuneRecommendation,
+    type LolmixRuneRecommendation,
+} from "./lolmix-rune-recommendation";
 
 export const LOLMIX_DEFAULT_PORT = 8765;
 export const LOLMIX_DEFAULT_HOST = "127.0.0.1";
@@ -28,8 +36,22 @@ export const LOLMIX_RECOMMENDATION_SECTIONS = [
     "full_build",
 ] as const;
 
+// Request-only names: they ask the server for top-level blocks (here the
+// `build_plan`) and never name a renderable section. Older servers may echo
+// them back as empty sections, which parseLolmixResponse drops.
+export const LOLMIX_PSEUDO_SECTIONS = ["build_plan"] as const;
+
 export type LolmixLane = "top" | "jungle" | "middle" | "bottom" | "support";
 export type LolmixSectionName = (typeof LOLMIX_RECOMMENDATION_SECTIONS)[number];
+export type LolmixPseudoSectionName = (typeof LOLMIX_PSEUDO_SECTIONS)[number];
+export type LolmixRequestSectionName =
+    | LolmixSectionName
+    | LolmixPseudoSectionName;
+
+export const LOLMIX_REQUEST_SECTIONS: readonly LolmixRequestSectionName[] = [
+    ...LOLMIX_RECOMMENDATION_SECTIONS,
+    ...LOLMIX_PSEUDO_SECTIONS,
+];
 
 export type LolmixEnemyRequest = {
     champion_id: number;
@@ -43,7 +65,7 @@ export type LolmixAnalyzeRequest = {
     tier: string;
     patch: string;
     top_n: number;
-    sections: LolmixSectionName[];
+    sections: LolmixRequestSectionName[];
     use_cache: boolean;
 };
 
@@ -112,6 +134,10 @@ export type LolmixAnalyzeResponse = {
     enemies: LolmixResponseEnemy[];
     warnings: LolmixWarning[];
     sections: LolmixRecommendationSection[];
+    // Optional top-level blocks from newer servers; omitted when absent or
+    // unreadable so older servers keep working.
+    build_plan?: LolmixBuildPlan;
+    rune_recommendation?: LolmixRuneRecommendation;
 };
 
 export type LolmixServerError = {
@@ -479,7 +505,7 @@ export function buildLolmixAnalyzeRequest(
             tier: input.tier ?? LOLMIX_DEFAULT_TIER,
             patch: input.patch ?? LOLMIX_DEFAULT_PATCH,
             top_n: LOLMIX_DEFAULT_TOP_N,
-            sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
+            sections: [...LOLMIX_REQUEST_SECTIONS],
             use_cache: input.useCache ?? true,
         },
         championKey: pick.championKey,
@@ -578,9 +604,7 @@ function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
     }
     return new Promise<T>((resolve, reject) => {
         const onAbort = () =>
-            reject(
-                signal.reason ?? new DOMException("Aborted", "AbortError"),
-            );
+            reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
         signal.addEventListener("abort", onAbort, { once: true });
         promise.then(resolve, reject).finally(() => {
             signal.removeEventListener("abort", onAbort);
@@ -596,7 +620,10 @@ export function parseLolmixResponse(
 
     const sections = asArray(record.sections)
         ?.map(parseSection)
-        .filter((section): section is LolmixRecommendationSection => !!section);
+        .filter(
+            (section): section is LolmixRecommendationSection =>
+                !!section && !isPseudoSection(section.name),
+        );
     const warnings = asArray(record.warnings)
         ?.map(parseWarning)
         .filter((warning): warning is LolmixWarning => !!warning);
@@ -604,7 +631,8 @@ export function parseLolmixResponse(
         ?.map(parseResponseEnemy)
         .filter((enemy): enemy is LolmixResponseEnemy => !!enemy);
     const sectionsReturned = asArray(record.sections_returned)?.filter(
-        (name): name is string => typeof name === "string",
+        (name): name is string =>
+            typeof name === "string" && !isPseudoSection(name),
     );
 
     if (
@@ -626,6 +654,11 @@ export function parseLolmixResponse(
         return;
     }
 
+    const buildPlan = parseLolmixBuildPlan(record.build_plan);
+    const runeRecommendation = parseLolmixRuneRecommendation(
+        record.rune_recommendation,
+    );
+
     return {
         schema_version: 1,
         champion_id: record.champion_id,
@@ -641,7 +674,15 @@ export function parseLolmixResponse(
         enemies,
         warnings,
         sections,
+        ...(buildPlan ? { build_plan: buildPlan } : {}),
+        ...(runeRecommendation
+            ? { rune_recommendation: runeRecommendation }
+            : {}),
     };
+}
+
+function isPseudoSection(name: string) {
+    return LOLMIX_PSEUDO_SECTIONS.some((pseudo) => pseudo === name);
 }
 
 function parseLolmixHealthResponse(

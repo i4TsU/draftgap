@@ -1,14 +1,17 @@
 import { Icon } from "solid-heroicons";
-import { arrowPath, chevronRight } from "solid-heroicons/solid";
+import { arrowPath } from "solid-heroicons/solid";
 import {
     Component,
     For,
+    Index,
     JSX,
     Match,
     Show,
     Switch,
     createMemo,
     createSignal,
+    onCleanup,
+    onMount,
 } from "solid-js";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import type {
@@ -18,50 +21,67 @@ import type {
     LolmixRecommendationSection,
 } from "../../api/lolmix-api";
 import type { LolmixRecommendationsState } from "../../contexts/LolmixContext";
+import { useBuild } from "../../contexts/BuildContext";
 import { useDataset } from "../../contexts/DatasetContext";
+import { ClientState, useLolClient } from "../../contexts/LolClientContext";
 import { useLolmix } from "../../contexts/LolmixContext";
+import { useUser } from "../../contexts/UserContext";
 import { cn } from "../../utils/style";
 import { Panel } from "../common/Panel";
 import {
-    LOLMIX_MATCHUP_SLOT_ORDER,
+    BuildAdaptationsRow,
+    BuildAlternativesRow,
+    BuildCoreRow,
+    BuildLaterRow,
+    BuildSkillsRow,
+    BuildStarterRow,
+    BuildSummonersRow,
+} from "./LolmixBuildCard";
+import { LolmixDisclosure } from "./LolmixDisclosure";
+import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
+import { LolmixRuneCard } from "./LolmixRuneCard";
+import { LolmixStageBar } from "./LolmixStageBar";
+import { lolmixBuildView, type LolmixBuildView } from "./lolmix-build";
+import {
     LOLMIX_PHASES,
     LOLMIX_SKILL_EARLY_LEVELS,
     LOLMIX_SKILL_EARLY_SLOTS,
+    filterLolmixEntriesByPickRate,
     formatLolmixCompactCount,
     formatLolmixCount,
+    formatLolmixMinPickRate,
     formatLolmixPercent,
-    formatLolmixSignedPercent,
     groupLolmixSections,
     isLolmixRecommendationEligible,
-    lolmixActiveSlots,
-    lolmixBuildPathSteps,
-    lolmixCollapsedDisplayEntries,
-    lolmixDisplayEntries,
-    lolmixEnemyBySlot,
+    lolmixEntryPickRate,
     lolmixLaneLabel,
-    lolmixLaneMatchup,
-    lolmixRecommendedEntry,
-    lolmixRunePageDisplayEntries,
-    lolmixRunePageMetrics,
-    lolmixRunePageRecommendedEntry,
-    lolmixSampleConfidence,
-    lolmixScoreClass,
-    lolmixScoreToneClass,
-    lolmixSectionByName,
+    lolmixPickRateFilterApplies,
+    lolmixSampleSize,
     lolmixSectionMeta,
     lolmixSectionTitle,
     lolmixSetupSteps,
     lolmixSkillEarlyKey,
     lolmixUnavailableSetupHint,
     lolmixWarningLines,
-    lolmixWinrateTextClass,
-    parseLolmixDisplayRunePageKey,
+    normalizeLolmixMinPickRate,
     parseLolmixReadableRunePage,
-    type LolmixBuildPathStep,
-    type LolmixDecisionPhase,
-    type LolmixDisplayEntry,
+    sortedLolmixEntries,
 } from "./lolmix-display";
-import { LolmixRunePageBoard, RuneImage } from "./LolmixRunePageBoard";
+import {
+    lolmixAvailableBuildBlocks,
+    lolmixClientSpellMismatch,
+    lolmixLayoutStage,
+    lolmixRowSize,
+    lolmixRuneSummary,
+    lolmixRuneVariantShown,
+    lolmixSelectedRunePageId,
+    lolmixShownRunePage,
+    lolmixStageLayout,
+    type LolmixLayoutBlock,
+    type LolmixRowSize,
+    type LolmixStageLayout,
+} from "./lolmix-layout";
+import { lolmixRuneView, type LolmixRuneView } from "./lolmix-rune-recs";
 import { lolmixRuneVisuals } from "./lolmix-runes";
 
 type Props = {
@@ -70,10 +90,22 @@ type Props = {
     host: string;
     port: number;
     onRefresh?: () => void;
+    onRetryConnection?: () => void;
+    isUpdating?: boolean;
+    droppedEnemyCount?: number;
 };
 
 export const LolmixRecommendationsPanel: Component = () => {
-    const { connectionState, host, port, query, state } = useLolmix();
+    const {
+        connectionState,
+        host,
+        port,
+        query,
+        state,
+        isUpdating,
+        droppedEnemyCount,
+        retryConnection,
+    } = useLolmix();
 
     return (
         <LolmixRecommendationsContent
@@ -82,6 +114,11 @@ export const LolmixRecommendationsPanel: Component = () => {
             host={host()}
             port={port()}
             onRefresh={() => query.refetch()}
+            onRetryConnection={() => {
+                void retryConnection().then(() => query.refetch());
+            }}
+            isUpdating={isUpdating()}
+            droppedEnemyCount={droppedEnemyCount()}
         />
     );
 };
@@ -100,52 +137,93 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
         props.state.status === "unexpected-error" ? props.state : undefined;
     const success = () =>
         props.state.status === "success" ? props.state : undefined;
+    const buildView = createMemo(() => {
+        const current = success();
+        return current ? lolmixBuildView(current.data, dataset()) : undefined;
+    });
+    const runeView = createMemo(() => {
+        const current = success();
+        return current ? lolmixRuneView(current.data, dataset()) : undefined;
+    });
+    const enemiesLabel = () =>
+        buildView()?.enemiesLabel ??
+        runeView()?.enemiesLabel ??
+        (validRequest()
+            ? `vs ${validRequest()!.enemyCount} locked enemies`
+            : undefined);
 
     return (
-        <Panel class="flex flex-col gap-2 p-2.5 lg:p-3">
-            <div class="grid gap-2 xl:grid-cols-[minmax(12rem,0.72fr)_minmax(0,3.28fr)] xl:items-start">
-                <div class="min-w-0">
-                    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                        <h2 class="text-sm font-bold uppercase tracking-wide text-neutral-100">
-                            Lolmix
-                        </h2>
-                        <Show when={validRequest()}>
-                            <span class="text-xs uppercase text-neutral-500">
-                                <span class="text-neutral-300">
-                                    {validRequest()!.championName}
-                                </span>{" "}
-                                {lolmixLaneLabel(validRequest()!.lane)} vs{" "}
-                                {validRequest()!.enemyCount} locked enemies
+        <Panel class="@container/lolmix flex flex-col gap-2 p-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <h2 class="text-sm font-bold uppercase tracking-wide text-neutral-100">
+                        Lolmix
+                    </h2>
+                    <Show when={validRequest()}>
+                        {(request) => (
+                            <span class="text-sm text-neutral-200">
+                                {request().championName}{" "}
+                                <span class="text-xs uppercase text-neutral-500">
+                                    {lolmixLaneLabel(request().lane)}
+                                </span>
                             </span>
-                        </Show>
-                    </div>
+                        )}
+                    </Show>
+                    <Show when={enemiesLabel()}>
+                        <span class="text-xs text-neutral-400">
+                            {enemiesLabel()}
+                        </span>
+                    </Show>
+                    <Show when={props.isUpdating && validRequest()}>
+                        <span
+                            class="inline-flex items-center gap-1 text-xs uppercase text-blue-300"
+                            role="status"
+                        >
+                            <Icon path={arrowPath} class="w-3 animate-spin" />
+                            Updating vs {validRequest()!.enemyCount} enemies…
+                        </span>
+                    </Show>
+                    <Show when={buildView()?.source === "fallback"}>
+                        <span
+                            class="text-[11px] text-neutral-500"
+                            title="The server sent no build plan; the build is the most-picked option of each list"
+                        >
+                            build from section lists
+                        </span>
+                    </Show>
                     <Show when={success()}>
-                        <p class="mt-1 text-xs uppercase text-neutral-500">
+                        <span class="text-[11px] uppercase text-neutral-600">
                             Patch {success()!.data.patch} /{" "}
                             {success()!.data.tier}
-                        </p>
+                        </span>
                     </Show>
                 </div>
-                <Show when={props.onRefresh}>
-                    <div class="flex items-start justify-between gap-2 xl:justify-end">
-                        <Show when={success()}>
-                            <QuickDecisions
-                                data={success()!.data}
-                                dataset={dataset()}
-                            />
-                        </Show>
+                <div class="flex items-center gap-2">
+                    <LolmixStageBar />
+                    <Show when={props.onRefresh}>
                         <button
                             type="button"
-                            class="inline-flex shrink-0 items-center gap-1 rounded-md border border-neutral-800 px-2 py-1 text-xs font-semibold uppercase text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-100 disabled:opacity-50"
+                            class="inline-flex shrink-0 items-center gap-1 rounded-md border border-neutral-800 px-2 py-0.5 text-[11px] font-semibold uppercase text-neutral-400 transition hover:border-neutral-600 hover:text-neutral-100 disabled:opacity-50"
                             disabled={props.state.status === "loading"}
+                            title="Fetch recommendations again"
                             onClick={() => props.onRefresh?.()}
                         >
                             <Icon path={arrowPath} class="w-3.5" />
                             Refresh
                         </button>
-                    </div>
-                </Show>
+                    </Show>
+                </div>
             </div>
+            <Show when={(props.droppedEnemyCount ?? 0) > 0}>
+                <p class="text-xs text-amber-300">
+                    {props.droppedEnemyCount} locked{" "}
+                    {props.droppedEnemyCount === 1
+                        ? "enemy has"
+                        : "enemies have"}{" "}
+                    no inferable role and{" "}
+                    {props.droppedEnemyCount === 1 ? "was" : "were"} left out.
+                </p>
+            </Show>
 
             <Switch>
                 <Match when={props.state.status === "invalid-draft"}>
@@ -165,13 +243,18 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                         connectionStatus={props.connectionStatus}
                         host={props.host}
                         port={props.port}
+                        onRetry={props.onRetryConnection}
                     />
                 </Match>
                 <Match when={props.state.status === "loading"}>
                     <LoadingState />
                 </Match>
                 <Match when={props.state.status === "unavailable"}>
-                    <UnavailableState host={props.host} port={props.port} />
+                    <UnavailableState
+                        host={props.host}
+                        port={props.port}
+                        onRetry={props.onRetryConnection}
+                    />
                 </Match>
                 <Match when={props.state.status === "validation-error"}>
                     <StateMessage tone="warning" title="Request rejected">
@@ -204,10 +287,15 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                         remains available below.
                     </StateMessage>
                 </Match>
-                <Match when={props.state.status === "success"}>
-                    <Show when={success()}>
-                        <Recommendations data={success()!.data} />
-                    </Show>
+                <Match when={success()}>
+                    {(current) => (
+                        <Recommendations
+                            data={current().data}
+                            dataset={dataset()}
+                            buildView={buildView()}
+                            runeView={runeView()}
+                        />
+                    )}
                 </Match>
             </Switch>
         </Panel>
@@ -218,6 +306,7 @@ const IdleState: Component<{
     connectionStatus: LolmixConnectionState["status"];
     host: string;
     port: number;
+    onRetry?: () => void;
 }> = (props) => {
     return (
         <Switch>
@@ -238,7 +327,11 @@ const IdleState: Component<{
                     props.connectionStatus === "error"
                 }
             >
-                <UnavailableState host={props.host} port={props.port} />
+                <UnavailableState
+                    host={props.host}
+                    port={props.port}
+                    onRetry={props.onRetry}
+                />
             </Match>
             <Match when={true}>
                 <StateMessage tone="muted" title="Connect lolmix-server">
@@ -249,34 +342,41 @@ const IdleState: Component<{
     );
 };
 
+// Mirrors the champ select layout: a rune block left, short rows right.
 const LoadingState: Component = () => (
-    <div class="flex flex-col gap-3">
+    <div class="flex flex-col gap-2">
         <StateMessage tone="muted" title="Fetching recommendations">
             Loading lolmix recommendations for the selected champion.
         </StateMessage>
-        <div class="grid grid-cols-1 gap-2 lg:grid-cols-2">
-            <For each={Array.from({ length: 4 })}>
-                {(_, index) => (
-                    <div
-                        class="animate-pulse rounded-md border border-neutral-800 bg-neutral-900/30 p-3"
-                        aria-hidden="true"
-                    >
-                        <div
-                            class={cn(
-                                "mb-2 h-3 rounded bg-neutral-800",
-                                index() % 2 === 0 ? "w-24" : "w-32",
-                            )}
-                        />
-                        <div class="mb-1.5 h-8 rounded bg-neutral-800/70" />
-                        <div class="h-8 rounded bg-neutral-800/50" />
-                    </div>
-                )}
-            </For>
+        <div
+            class="grid grid-cols-1 gap-3 @min-[46rem]/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]"
+            aria-hidden="true"
+        >
+            <div class="h-96 animate-pulse rounded-md border border-neutral-800 bg-neutral-900/30" />
+            <div class="flex flex-col gap-2">
+                <For each={["w-24", "w-32", "w-28", "w-36"]}>
+                    {(width) => (
+                        <div class="animate-pulse rounded-md border border-neutral-800 bg-neutral-900/30 p-2">
+                            <div
+                                class={cn(
+                                    "mb-2 h-2.5 rounded bg-neutral-800",
+                                    width,
+                                )}
+                            />
+                            <div class="h-6 rounded bg-neutral-800/60" />
+                        </div>
+                    )}
+                </For>
+            </div>
         </div>
     </div>
 );
 
-const UnavailableState: Component<{ host: string; port: number }> = (props) => (
+const UnavailableState: Component<{
+    host: string;
+    port: number;
+    onRetry?: () => void;
+}> = (props) => (
     <StateMessage tone="warning" title="lolmix-server is unreachable">
         <p>{lolmixUnavailableSetupHint(props.host, props.port)}</p>
         <ol class="mt-2 list-decimal space-y-1 pl-4 text-neutral-400">
@@ -284,6 +384,16 @@ const UnavailableState: Component<{ host: string; port: number }> = (props) => (
                 {(step) => <li>{step}</li>}
             </For>
         </ol>
+        <Show when={props.onRetry}>
+            <button
+                type="button"
+                class="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-400/40 px-2 py-1 text-xs font-semibold uppercase text-amber-200 transition hover:border-amber-300 hover:text-amber-100"
+                onClick={() => props.onRetry?.()}
+            >
+                <Icon path={arrowPath} class="w-3.5" />
+                Retry connection
+            </button>
+        </Show>
     </StateMessage>
 );
 
@@ -314,50 +424,413 @@ const StateMessage: Component<{
     </div>
 );
 
-const Recommendations: Component<{ data: LolmixAnalyzeResponse }> = (props) => {
-    const { dataset } = useDataset();
-    const grouped = createMemo(() => groupLolmixSections(props.data));
-    const [phase, setPhase] = createSignal<LolmixDecisionPhase>("now");
-    const activePhase = createMemo(() => {
-        if (grouped()[phase()].length > 0) return phase();
-        return (
-            LOLMIX_PHASES.find((item) => grouped()[item.id].length > 0)?.id ??
-            phase()
-        );
+// --- stage layouts -----------------------------------------------------------
+
+const Recommendations: Component<{
+    data: LolmixAnalyzeResponse;
+    dataset: Dataset | undefined;
+    buildView: LolmixBuildView | undefined;
+    runeView: LolmixRuneView | undefined;
+}> = (props) => {
+    const { stage } = useLolClient();
+    const { detailsOpen, setDetailsOpen, moreOpen, setMoreOpen } = useLolmix();
+    const layout = createMemo(() =>
+        lolmixStageLayout({
+            stage: lolmixLayoutStage(stage()),
+            hasRunes: props.runeView !== undefined,
+            buildBlocks: lolmixAvailableBuildBlocks(props.buildView),
+        }),
+    );
+    const blockProps = () => ({
+        data: props.data,
+        dataset: props.dataset,
+        buildView: props.buildView,
+        runeView: props.runeView,
+        layout: layout(),
     });
-    const sections = () => grouped()[activePhase()];
+    const twoColumns = () =>
+        layout().main.length > 0 && layout().side.length > 0;
+    const moreSummary = () =>
+        layout()
+            .more.map((block) => {
+                if (block === "later") {
+                    const slots =
+                        props.buildView?.later.map((s) => s.slot) ?? [];
+                    const first = Math.min(...slots);
+                    const last = Math.max(...slots);
+                    return first === last
+                        ? `item ${first}`
+                        : `items ${first}–${last}`;
+                }
+                if (block === "alternatives") {
+                    const count = props.buildView?.coreAlternatives.length ?? 0;
+                    return `${count} other core${count === 1 ? "" : "s"}`;
+                }
+                return block;
+            })
+            .join(", ");
 
     return (
         <div class="flex flex-col gap-2">
             <EnemyBar data={props.data} />
             <WarningBand data={props.data} />
-            <PhaseTabs
-                grouped={grouped()}
-                activePhase={activePhase()}
-                onSelect={setPhase}
-            />
+
+            <Show when={layout().strip.length > 0}>
+                <StageStrip {...blockProps()} />
+            </Show>
+
             <Show
-                when={sections().length > 0}
+                when={
+                    layout().stage === "champ-select" &&
+                    layout().hero === "build" &&
+                    !props.runeView
+                }
+            >
+                <p class="text-xs text-neutral-500">
+                    No rune recommendation from LoLMix for this pick.
+                </p>
+            </Show>
+            <Show
+                when={layout().hero !== "none"}
                 fallback={
-                    <StateMessage tone="muted" title="No recommendations">
-                        No lolmix recommendations returned for this phase.
+                    <StateMessage tone="muted" title="No build or runes">
+                        LoLMix returned no build plan or rune recommendation for
+                        this draft. The lists it did return are under Details.
                     </StateMessage>
                 }
             >
-                <PhaseContent
-                    data={props.data}
-                    dataset={dataset()}
-                    phase={activePhase()}
-                    sections={sections()}
-                />
+                <div
+                    class={cn(
+                        "grid grid-cols-1 items-start gap-x-4 gap-y-2",
+                        twoColumns() &&
+                            layout().hero === "runes" &&
+                            "@min-[46rem]/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]",
+                        twoColumns() &&
+                            layout().hero === "build" &&
+                            "@3xl/lolmix:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
+                    )}
+                >
+                    <Show when={layout().main.length > 0}>
+                        <BlockColumn {...blockProps()} blocks={layout().main} />
+                    </Show>
+                    <Show when={layout().side.length > 0}>
+                        <BlockColumn {...blockProps()} blocks={layout().side} />
+                    </Show>
+                </div>
+            </Show>
+            <Show
+                when={
+                    layout().stage === "champ-select" &&
+                    layout().hero === "runes" &&
+                    !props.buildView
+                }
+            >
+                <p class="text-xs text-neutral-500">
+                    No build plan from LoLMix for this pick.
+                </p>
+            </Show>
+
+            <Show when={layout().more.length > 0}>
+                <LolmixDisclosure
+                    title="More build"
+                    summary={moreSummary()}
+                    open={moreOpen()}
+                    onToggle={setMoreOpen}
+                >
+                    <BlockColumn {...blockProps()} blocks={layout().more} />
+                </LolmixDisclosure>
+            </Show>
+
+            <LolmixDisclosure
+                title="Details"
+                summary="every list LoLMix returned, by pick rate"
+                open={detailsOpen()}
+                onToggle={setDetailsOpen}
+                class="border-t border-neutral-800 pt-1"
+            >
+                <DetailsTables data={props.data} dataset={props.dataset} />
+            </LolmixDisclosure>
+        </div>
+    );
+};
+
+type BlockProps = {
+    data: LolmixAnalyzeResponse;
+    dataset: Dataset | undefined;
+    buildView: LolmixBuildView | undefined;
+    runeView: LolmixRuneView | undefined;
+    layout: LolmixStageLayout;
+};
+
+// A column of blocks. It measures its own width so the build rows use the
+// biggest size that fits (see lolmixRowSize).
+const BlockColumn: Component<BlockProps & { blocks: LolmixLayoutBlock[] }> = (
+    props,
+) => {
+    let element: HTMLDivElement | undefined;
+    const [width, setWidth] = createSignal<number>();
+    onMount(() => {
+        if (!element || typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver((entries) =>
+            setWidth(entries[0]?.contentRect.width),
+        );
+        observer.observe(element);
+        onCleanup(() => observer.disconnect());
+    });
+    const size = () =>
+        lolmixRowSize({ stage: props.layout.stage, width: width() });
+
+    return (
+        <div ref={element} class="@container flex min-w-0 flex-col gap-2">
+            <Index each={props.blocks}>
+                {(block) => <Block {...props} block={block()} size={size()} />}
+            </Index>
+        </div>
+    );
+};
+
+const Block: Component<
+    BlockProps & { block: LolmixLayoutBlock; size: LolmixRowSize }
+> = (props) => (
+    <Switch>
+        <Match when={props.block === "runes" && props.runeView}>
+            {(view) => (
+                <RuneCard view={view()} compact={props.layout.runeCompact} />
+            )}
+        </Match>
+        <Match when={props.buildView}>
+            {(view) => (
+                <Switch>
+                    <Match when={props.block === "summoners"}>
+                        <div class="flex flex-col gap-1">
+                            <BuildSummonersRow
+                                view={view()}
+                                size={props.size}
+                            />
+                            <ClientSpellHint
+                                size={props.size}
+                                dataset={props.dataset}
+                                recommended={view().summonerSpellIds}
+                            />
+                        </div>
+                    </Match>
+                    <Match when={props.block === "starter"}>
+                        <BuildStarterRow view={view()} size={props.size} />
+                    </Match>
+                    <Match when={props.block === "skills"}>
+                        <BuildSkillsRow view={view()} size={props.size} />
+                    </Match>
+                    <Match when={props.block === "core"}>
+                        <BuildCoreRow view={view()} size={props.size} />
+                    </Match>
+                    <Match when={props.block === "later"}>
+                        <BuildLaterRow view={view()} size={props.size} />
+                    </Match>
+                    <Match when={props.block === "adaptations"}>
+                        <BuildAdaptationsRow view={view()} size={props.size} />
+                    </Match>
+                    <Match when={props.block === "alternatives"}>
+                        <BuildAlternativesRow view={view()} size={props.size} />
+                    </Match>
+                </Switch>
+            )}
+        </Match>
+    </Switch>
+);
+
+const RuneCard: Component<{ view: LolmixRuneView; compact: boolean }> = (
+    props,
+) => {
+    const {
+        runePageScope,
+        runePageSelection,
+        selectRunePage,
+        runeVariantSelection,
+        setRuneVariantShown,
+    } = useLolmix();
+    const selectedPageId = () =>
+        lolmixSelectedRunePageId(
+            runePageSelection(),
+            runePageScope(),
+            props.view,
+        );
+    const showVariant = () =>
+        lolmixRuneVariantShown(
+            runeVariantSelection(),
+            runePageScope(),
+            lolmixShownRunePage(props.view, selectedPageId()),
+        );
+
+    return (
+        <LolmixRuneCard
+            view={props.view}
+            selectedPageId={selectedPageId()}
+            onSelectPage={selectRunePage}
+            compact={props.compact}
+            // The panel header already shows the enemy count.
+            hideEnemiesLabel
+            showVariant={showVariant()}
+            onShowVariantChange={setRuneVariantShown}
+        />
+    );
+};
+
+// In game: one line with the rune page (fixed by now) and the summoners.
+const StageStrip: Component<BlockProps> = (props) => {
+    const {
+        runePageScope,
+        runePageSelection,
+        runeVariantSelection,
+        runeCardOpen,
+        setRuneCardOpen,
+    } = useLolmix();
+    // Describes the same version the card draws, variant included.
+    const summary = () => {
+        const view = props.runeView;
+        if (!view) return;
+        const pageId = lolmixSelectedRunePageId(
+            runePageSelection(),
+            runePageScope(),
+            view,
+        );
+        return lolmixRuneSummary(
+            view,
+            pageId,
+            lolmixRuneVariantShown(
+                runeVariantSelection(),
+                runePageScope(),
+                lolmixShownRunePage(view, pageId),
+            ),
+        );
+    };
+    const spells = () => props.buildView?.summoners?.pick.spells ?? [];
+
+    return (
+        <div class="flex flex-col gap-2">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-neutral-950/30 px-2.5 py-1.5 text-xs">
+                <Show
+                    when={
+                        props.layout.strip.includes("runeSummary") && summary()
+                    }
+                >
+                    {(current) => (
+                        <span class="flex min-w-0 items-center gap-2">
+                            <span class="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                                Runes
+                            </span>
+                            <Show when={current().keystoneIcon}>
+                                {(src) => (
+                                    <img
+                                        src={src()}
+                                        alt=""
+                                        loading="lazy"
+                                        class="h-5 w-5 shrink-0 object-contain"
+                                    />
+                                )}
+                            </Show>
+                            <span
+                                class="truncate text-neutral-200"
+                                title={current().pageLabel}
+                            >
+                                {current().text}
+                            </span>
+                            <button
+                                type="button"
+                                aria-expanded={runeCardOpen()}
+                                class="text-[11px] font-semibold uppercase text-blue-300 hover:text-blue-200"
+                                onClick={() => setRuneCardOpen(!runeCardOpen())}
+                            >
+                                {runeCardOpen() ? "Hide" : "Show"}
+                            </button>
+                        </span>
+                    )}
+                </Show>
+                <Show
+                    when={
+                        props.layout.strip.includes("summonersLine") &&
+                        spells().length > 0
+                    }
+                >
+                    <span class="flex items-center gap-1.5">
+                        <span class="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
+                            Summoners
+                        </span>
+                        <For each={spells()}>
+                            {(spell) => (
+                                <SummonerSpellIcon
+                                    spellId={spell.id}
+                                    name={spell.name}
+                                    src={spell.iconUrl}
+                                    size="sm"
+                                />
+                            )}
+                        </For>
+                        <span class="text-neutral-400">
+                            {spells()
+                                .map((spell) => spell.name)
+                                .join(" + ")}
+                        </span>
+                    </span>
+                </Show>
+            </div>
+            <Show when={runeCardOpen() && props.runeView}>
+                {(view) => (
+                    <div class="max-w-md">
+                        <RuneCard view={view()} compact />
+                    </div>
+                )}
             </Show>
         </div>
     );
 };
 
+// "Client has Flash + Teleport": only for the local player's own pick during
+// champ select, and only when it differs from the recommended pair.
+const ClientSpellHint: Component<{
+    size: LolmixRowSize;
+    dataset: Dataset | undefined;
+    recommended: number[] | undefined;
+}> = (props) => {
+    const { clientState, localAllyIndex, localSpells } = useLolClient();
+    const { buildPick } = useBuild();
+    const mismatch = () => {
+        const pick = buildPick();
+        return lolmixClientSpellMismatch({
+            champSelectActive: clientState() === ClientState.InChampSelect,
+            showingLocalPick:
+                pick?.team === "ally" && pick.index === localAllyIndex(),
+            recommended: props.recommended,
+            client: localSpells(),
+        });
+    };
+    const names = () =>
+        mismatch()
+            ?.map(
+                (id) =>
+                    props.dataset?.summonerSpellData[id]?.name ?? `Spell ${id}`,
+            )
+            .join(" + ");
+
+    return (
+        <Show when={mismatch()}>
+            <p
+                class={cn(
+                    "text-neutral-500",
+                    // Lines up with the row content after its label column.
+                    props.size === "large"
+                        ? "text-xs @md:pl-[7.75rem]"
+                        : "text-[11px] @md:pl-[6.75rem]",
+                )}
+            >
+                Client has {names()}
+            </p>
+        </Show>
+    );
+};
+
 const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
     <Show when={props.data.enemies.length > 0}>
-        <div class="flex flex-wrap items-center gap-1.5 rounded-md bg-neutral-950/30 px-2.5 py-1.5">
+        <div class="flex flex-wrap items-center gap-1.5">
             <span class="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
                 Vs
             </span>
@@ -389,1117 +862,61 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
 );
 
 const WarningBand: Component<{ data: LolmixAnalyzeResponse }> = (props) => {
-    const [dismissed, setDismissed] = createSignal(false);
-    const [expanded, setExpanded] = createSignal(false);
     const warnings = () => lolmixWarningLines(props.data);
 
     return (
-        <Show when={warnings().length > 0 && !dismissed()}>
-            <div class="rounded-md border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">
-                <div class="flex items-start gap-2">
-                    <div class="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border border-amber-300/40 text-[10px] font-bold text-amber-300">
-                        !
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="font-semibold uppercase tracking-wide text-amber-300">
-                                {warnings().length} warning
-                                {warnings().length === 1 ? "" : "s"}
-                            </span>
-                            <Show when={warnings().length > 1}>
-                                <button
-                                    type="button"
-                                    class="text-amber-300/80 underline-offset-2 hover:underline"
-                                    onClick={() => setExpanded(!expanded())}
-                                >
-                                    {expanded() ? "Collapse" : "Show all"}
-                                </button>
-                            </Show>
-                        </div>
-                        <p class="mt-0.5 font-body leading-snug">
-                            {warnings()[0]}
-                        </p>
-                        <Show when={expanded()}>
-                            <ul class="mt-1 space-y-0.5 font-body">
-                                <For each={warnings().slice(1)}>
-                                    {(warning) => <li>{warning}</li>}
-                                </For>
-                            </ul>
-                        </Show>
-                    </div>
-                    <button
-                        type="button"
-                        class="shrink-0 text-amber-300/70 hover:text-amber-200"
-                        aria-label="Dismiss lolmix warnings"
-                        onClick={() => setDismissed(true)}
-                    >
-                        X
-                    </button>
-                </div>
-            </div>
+        <Show when={warnings().length > 0}>
+            <details class="rounded-md border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-xs text-amber-100">
+                <summary class="cursor-pointer truncate">
+                    <span class="font-semibold uppercase tracking-wide text-amber-300">
+                        {warnings().length} warning
+                        {warnings().length === 1 ? "" : "s"}
+                    </span>{" "}
+                    <span class="font-body">{warnings()[0]}</span>
+                </summary>
+                <ul class="mt-1 space-y-0.5 font-body">
+                    <For each={warnings()}>
+                        {(warning) => <li>{warning}</li>}
+                    </For>
+                </ul>
+            </details>
         </Show>
     );
 };
 
-const QuickDecisions: Component<{
+// --- details: reference tables ---------------------------------------------
+
+// Every list LoLMix returned, as evidence rather than advice: no pick badges
+// and no colouring. Rows keep lolmix-display's order (pick rate; late-game
+// items by win rate). Rune pages are listed by pick rate because their win
+// rate is the keystone's, not the page's.
+const DetailsTables: Component<{
     data: LolmixAnalyzeResponse;
     dataset: Dataset | undefined;
 }> = (props) => {
-    const tiles = createMemo(() =>
-        quickDecisionTiles(props.data, props.dataset),
-    );
-
-    return (
-        <Show when={tiles().length > 0}>
-            <div class="grid min-w-0 flex-1 grid-cols-2 gap-1.5 lg:grid-cols-5">
-                <For each={tiles()}>
-                    {(tile) => (
-                        <div class="min-w-0 rounded-md border border-neutral-800 bg-neutral-900/35 px-2 py-1.5">
-                            <div class="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                                {tile.label}
-                            </div>
-                            <div
-                                class="mt-0.5 truncate text-xs font-semibold text-neutral-100"
-                                title={tile.value}
-                            >
-                                {tile.value}
-                            </div>
-                            <div class="mt-0.5 flex items-center justify-between gap-1 text-[10px]">
-                                <span class="truncate text-neutral-500">
-                                    {tile.sub}
-                                </span>
-                                <Show when={tile.score !== undefined}>
-                                    <span
-                                        class={cn(
-                                            "shrink-0 font-semibold tabular-nums",
-                                            lolmixScoreClass(tile.score!),
-                                        )}
-                                    >
-                                        {formatLolmixSignedPercent(tile.score!)}
-                                    </span>
-                                </Show>
-                            </div>
-                        </div>
-                    )}
-                </For>
-            </div>
-        </Show>
-    );
-};
-
-const PhaseTabs: Component<{
-    grouped: ReturnType<typeof groupLolmixSections>;
-    activePhase: LolmixDecisionPhase;
-    onSelect: (phase: LolmixDecisionPhase) => void;
-}> = (props) => {
-    const visiblePhases = createMemo(() =>
-        LOLMIX_PHASES.filter(
-            (item) =>
-                props.grouped[item.id].length > 0 ||
-                props.activePhase === item.id,
-        ),
-    );
-
-    return (
-        <div class="flex flex-wrap gap-1 rounded-md bg-neutral-950/40 p-1">
-            <For each={visiblePhases()}>
-                {(item) => {
-                    const count = () => props.grouped[item.id].length;
-                    const disabled = () => count() === 0;
-
-                    return (
-                        <button
-                            type="button"
-                            disabled={disabled()}
-                            class={cn(
-                                "min-w-[8rem] flex-1 rounded px-2 py-1.5 text-center transition",
-                                props.activePhase === item.id
-                                    ? "bg-neutral-700 text-neutral-100"
-                                    : disabled()
-                                      ? "text-neutral-700"
-                                      : "text-neutral-400 hover:bg-neutral-800/70 hover:text-neutral-200",
-                            )}
-                            onClick={() => props.onSelect(item.id)}
-                        >
-                            <span class="block text-xs font-semibold">
-                                {item.label}
-                            </span>
-                            <span class="block text-[10px] uppercase tracking-wider opacity-70">
-                                {item.kicker}
-                            </span>
-                        </button>
-                    );
-                }}
-            </For>
-        </div>
-    );
-};
-
-const PhaseContent: Component<{
-    data: LolmixAnalyzeResponse;
-    dataset: Dataset | undefined;
-    phase: LolmixDecisionPhase;
-    sections: LolmixRecommendationSection[];
-}> = (props) => (
-    <Switch>
-        <Match when={props.phase === "core"}>
-            <div class="flex flex-col gap-3">
-                <SectionBand
-                    title="Build path"
-                    kicker="Buy in order"
-                    headline="Top pick per step"
-                >
-                    <BuildPath
-                        data={props.data}
-                        dataset={props.dataset}
-                        sections={props.sections}
-                    />
-                </SectionBand>
-                <div class="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                    <Show when={lolmixSectionByName(props.data, "skill_order")}>
-                        {(section) => (
-                            <Show when={section().entries.length > 0}>
-                                <SectionBand
-                                    title="Skill order"
-                                    kicker="Max priority"
-                                >
-                                    <SkillOrderSection section={section()} />
-                                </SectionBand>
-                            </Show>
-                        )}
-                    </Show>
-                    <Show when={lolmixSectionByName(props.data, "full_build")}>
-                        {(section) => (
-                            <Show when={section().entries.length > 0}>
-                                <SectionBand
-                                    title="Full build"
-                                    kicker="Common sequences"
-                                >
-                                    <FullBuildSection
-                                        dataset={props.dataset}
-                                        section={section()}
-                                    />
-                                </SectionBand>
-                            </Show>
-                        )}
-                    </Show>
-                </div>
-            </div>
-        </Match>
-        <Match when={props.phase === "now"}>
-            <div class="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                <For each={props.sections}>
-                    {(section) => (
-                        <SectionBand
-                            title={lolmixSectionTitle(section.name)}
-                            kicker="Pick this"
-                        >
-                            <SectionRenderer
-                                data={props.data}
-                                dataset={props.dataset}
-                                section={section}
-                            />
-                        </SectionBand>
-                    )}
-                </For>
-            </div>
-        </Match>
-        <Match when={true}>
-            <div class="flex flex-col gap-3">
-                <For each={props.sections}>
-                    {(section) => (
-                        <SectionBand
-                            title={lolmixSectionTitle(section.name)}
-                            kicker={
-                                props.phase === "matchup"
-                                    ? "Vs this draft"
-                                    : "Drill down"
-                            }
-                            headline={
-                                section.name === "winning_items"
-                                    ? "Sorted by combined win rate"
-                                    : undefined
-                            }
-                        >
-                            <SectionRenderer
-                                data={props.data}
-                                dataset={props.dataset}
-                                section={section}
-                            />
-                        </SectionBand>
-                    )}
-                </For>
-            </div>
-        </Match>
-    </Switch>
-);
-
-const SectionBand: Component<{
-    title: string;
-    kicker?: string;
-    headline?: string;
-    children: JSX.Element;
-}> = (props) => (
-    <section class="rounded-md border border-neutral-800 bg-neutral-900/25 p-3">
-        <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-            <div class="flex flex-wrap items-baseline gap-2">
-                <Show when={props.kicker}>
-                    <span class="text-[10px] font-bold uppercase tracking-[0.16em] text-neutral-600">
-                        {props.kicker}
-                    </span>
-                </Show>
-                <h3 class="text-xs font-semibold uppercase tracking-wide text-neutral-200">
-                    {props.title}
-                </h3>
-            </div>
-            <Show when={props.headline}>
-                <span class="text-xs text-neutral-500">{props.headline}</span>
-            </Show>
-        </div>
-        {props.children}
-    </section>
-);
-
-const SectionRenderer: Component<{
-    data: LolmixAnalyzeResponse;
-    dataset: Dataset | undefined;
-    section: LolmixRecommendationSection;
-}> = (props) => {
-    const renderer = () => lolmixSectionMeta(props.section.name).renderer;
-
-    return (
-        <Switch>
-            <Match when={renderer() === "summoners"}>
-                <SummonersSection
-                    dataset={props.dataset}
-                    section={props.section}
-                />
-            </Match>
-            <Match when={renderer() === "runes"}>
-                <RunePageSection
-                    data={props.data}
-                    dataset={props.dataset}
-                    section={props.section}
-                />
-            </Match>
-            <Match when={renderer() === "skillEarly"}>
-                <SkillEarlySection section={props.section} />
-            </Match>
-            <Match when={renderer() === "skillOrder"}>
-                <SkillOrderSection section={props.section} />
-            </Match>
-            <Match when={renderer() === "pathStep"}>
-                <BuildPath
-                    data={props.data}
-                    dataset={props.dataset}
-                    sections={[props.section]}
-                />
-            </Match>
-            <Match when={renderer() === "fullBuild"}>
-                <FullBuildSection
-                    dataset={props.dataset}
-                    section={props.section}
-                />
-            </Match>
-            <Match when={renderer() === "winningItems"}>
-                <WinningItemsSection
-                    data={props.data}
-                    section={props.section}
-                />
-            </Match>
-            <Match when={true}>
-                <GenericSection section={props.section} />
-            </Match>
-        </Switch>
-    );
-};
-
-const SummonersSection: Component<{
-    dataset: Dataset | undefined;
-    section: LolmixRecommendationSection;
-}> = (props) => {
-    const [expanded, setExpanded] = createSignal(false);
-    const collapsedEntries = () =>
-        lolmixCollapsedDisplayEntries(props.section, { headline: "score" });
-    const allEntries = () =>
-        lolmixDisplayEntries(props.section, { headline: "score" });
-    const entries = () => (expanded() ? allEntries() : collapsedEntries());
-
-    return (
-        <Show
-            when={entries().length > 0}
-            fallback={<EmptyState>No summoner data</EmptyState>}
-        >
-            <div class="flex flex-col gap-1.5">
-                <For each={entries()}>
-                    {(item) => {
-                        const entry = () => item.entry;
-                        const lane = () => lolmixLaneMatchup(entry());
-                        return (
-                            <div
-                                class={cn(
-                                    "flex min-w-0 items-center gap-3 rounded-md px-2.5 py-2",
-                                    item.recommended
-                                        ? "bg-neutral-800/60 ring-1 ring-neutral-700"
-                                        : "bg-neutral-950/25",
-                                    item.rare && "opacity-70",
-                                )}
-                            >
-                                <SummonerSpellGlyphs
-                                    dataset={props.dataset}
-                                    entry={entry()}
-                                />
-                                <div class="min-w-0 flex-1">
-                                    <div class="flex min-w-0 items-center gap-2">
-                                        <span class="truncate text-sm font-medium text-neutral-100">
-                                            {entry().name}
-                                        </span>
-                                        <EntryBadge item={item} />
-                                    </div>
-                                    <EntryStats class="mt-0.5" entry={entry()}>
-                                        <Show when={lane()}>
-                                            <span
-                                                class={lolmixScoreClass(
-                                                    lane()!.delta1,
-                                                )}
-                                            >
-                                                Vs lane{" "}
-                                                {formatLolmixSignedPercent(
-                                                    lane()!.delta1,
-                                                )}
-                                            </span>
-                                        </Show>
-                                    </EntryStats>
-                                </div>
-                                <div class="flex shrink-0 flex-col items-end gap-1">
-                                    <ScoreChip value={entry().score} />
-                                    <SamplePill value={entry().total_n_max} />
-                                </div>
-                            </div>
-                        );
-                    }}
-                </For>
-                <Show when={allEntries().length > collapsedEntries().length}>
-                    <button
-                        type="button"
-                        class="self-start text-xs font-semibold uppercase text-blue-300 hover:text-blue-200"
-                        onClick={() => setExpanded(!expanded())}
-                    >
-                        {expanded()
-                            ? "Show fewer summoners"
-                            : `Show ${allEntries().length - collapsedEntries().length} more summoners`}
-                    </button>
-                </Show>
-            </div>
-        </Show>
-    );
-};
-
-const SummonerSpellGlyphs: Component<{
-    dataset: Dataset | undefined;
-    entry: LolmixRecommendationEntry;
-}> = (props) => {
-    const ids = () => summonerSpellIds(props.entry);
-    const names = () => props.entry.name.split("+").map((part) => part.trim());
-
-    return (
-        <div class="flex shrink-0 items-center gap-1">
-            <For each={ids() ?? names()}>
-                {(value, index) => {
-                    const id = () =>
-                        typeof value === "number" ? value : undefined;
-                    const spell = () =>
-                        id() !== undefined
-                            ? props.dataset?.summonerSpellData[id()!]
-                            : undefined;
-
-                    return (
-                        <Show
-                            when={spell()}
-                            fallback={
-                                <span
-                                    class="grid h-7 w-7 place-items-center rounded bg-neutral-800 text-[10px] font-bold uppercase text-neutral-300 ring-1 ring-neutral-700"
-                                    title={names()[index()] ?? String(value)}
-                                >
-                                    {(names()[index()] ?? String(value)).slice(
-                                        0,
-                                        2,
-                                    )}
-                                </span>
-                            }
-                        >
-                            {(currentSpell) => (
-                                <img
-                                    src={`https://ddragon.leagueoflegends.com/cdn/${props.dataset!.version}/img/spell/${currentSpell().id}.png`}
-                                    alt={currentSpell().name}
-                                    title={currentSpell().name}
-                                    class="h-7 w-7 rounded-sm ring-1 ring-neutral-700"
-                                />
-                            )}
-                        </Show>
-                    );
-                }}
-            </For>
-        </div>
-    );
-};
-
-const RunePageSection: Component<{
-    data: LolmixAnalyzeResponse;
-    dataset: Dataset | undefined;
-    section: LolmixRecommendationSection;
-}> = (props) => {
-    const entries = createMemo(() =>
-        lolmixRunePageDisplayEntries(props.section),
-    );
-    const [selection, setSelection] = createSignal<{
-        section: LolmixRecommendationSection;
-        name: string;
-    }>();
-    const activeIndex = () => {
-        const selected = selection();
-        if (selected?.section === props.section) {
-            const index = entries().findIndex(
-                (item) => item.entry.name === selected.name,
-            );
-            if (index >= 0) return index;
-        }
-
-        const recommended = entries().findIndex((entry) => entry.recommended);
-        return recommended >= 0 ? recommended : 0;
-    };
-    const selectedEntry = () => entries()[activeIndex()]?.entry;
-
-    return (
-        <Show
-            when={entries().length > 0}
-            fallback={<EmptyState>No rune pages available</EmptyState>}
-        >
-            <div class="flex flex-col gap-2.5">
-                <Show when={entries().length > 1}>
-                    <div
-                        class="flex flex-wrap gap-1.5"
-                        aria-label="Rune page choices"
-                    >
-                        <For each={entries()}>
-                            {(item, index) => {
-                                const page = () =>
-                                    parseLolmixReadableRunePage(
-                                        item.entry.name,
-                                    );
-                                const keystone = () =>
-                                    lolmixRuneVisuals(
-                                        item.entry.name,
-                                        props.dataset,
-                                    ).primary.runes[0];
-                                return (
-                                    <button
-                                        type="button"
-                                        aria-pressed={index() === activeIndex()}
-                                        class={cn(
-                                            "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[10px] font-semibold transition focus-visible:outline-2 focus-visible:outline-blue-400",
-                                            index() === activeIndex()
-                                                ? "border-neutral-600 bg-neutral-800 text-neutral-100"
-                                                : "border-transparent bg-neutral-950/40 text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200",
-                                            item.rare && "text-amber-300/80",
-                                        )}
-                                        onClick={() =>
-                                            setSelection({
-                                                section: props.section,
-                                                name: item.entry.name,
-                                            })
-                                        }
-                                    >
-                                        <Show when={keystone()?.icon}>
-                                            <RuneImage
-                                                src={keystone()?.icon}
-                                                name={
-                                                    keystone()?.name ??
-                                                    "Keystone"
-                                                }
-                                                class="h-6 w-6"
-                                            />
-                                        </Show>
-                                        {page()?.kind ?? `Page ${index() + 1}`}
-                                        <Show when={item.recommended}>
-                                            <span class="text-[9px] text-blue-300">
-                                                Suggested
-                                            </span>
-                                        </Show>
-                                        <Show when={item.rare}>
-                                            <span class="text-[9px] text-amber-300">
-                                                Low evidence
-                                            </span>
-                                        </Show>
-                                    </button>
-                                );
-                            }}
-                        </For>
-                    </div>
-                </Show>
-                <Show when={!entries().some((item) => item.recommended)}>
-                    <p class="text-xs text-neutral-400">
-                        There isn’t enough evidence to recommend a page yet.
-                        Available pages are shown for reference.
-                    </p>
-                </Show>
-                <Show when={selectedEntry()}>
-                    {(entry) => (
-                        <RunePageDetail
-                            data={props.data}
-                            dataset={props.dataset}
-                            entry={entry()}
-                        />
-                    )}
-                </Show>
-            </div>
-        </Show>
-    );
-};
-
-const RunePageDetail: Component<{
-    data: LolmixAnalyzeResponse;
-    dataset: Dataset | undefined;
-    entry: LolmixRecommendationEntry;
-}> = (props) => {
-    const metrics = () => lolmixRunePageMetrics(props.entry);
-
-    return (
-        <div class="rounded-lg border border-neutral-800/70 bg-neutral-950/25 p-3">
-            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-baseline gap-2">
-                    <span class="text-[10px] uppercase tracking-wide text-neutral-500">
-                        {metrics().headlineLabel}
-                    </span>
-                    <span
-                        class={cn(
-                            "text-lg font-semibold tabular-nums",
-                            metrics().headlineClass,
-                        )}
-                    >
-                        {metrics().headlineValue}
-                    </span>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <Switch>
-                        <Match when={metrics().mode === "optimal"}>
-                            <span class="text-xs uppercase text-neutral-500">
-                                Min. rune pick{" "}
-                                {formatLolmixPercent(props.entry.combined_pr)}
-                            </span>
-                            <span class="text-xs uppercase text-neutral-500">
-                                N{" "}
-                                {formatLolmixCompactCount(
-                                    props.entry.total_n_max,
-                                )}
-                            </span>
-                        </Match>
-                        <Match when={true}>
-                            <span class="text-xs uppercase text-neutral-500">
-                                PR{" "}
-                                {formatLolmixPercent(
-                                    props.entry.context_pr ??
-                                        props.entry.combined_pr,
-                                )}
-                            </span>
-                            <Show
-                                when={(props.entry.context_coverage ?? 0) > 0}
-                            >
-                                <span
-                                    class={lolmixScoreClass(
-                                        props.entry.context_delta ?? 0,
-                                    )}
-                                >
-                                    Δ{" "}
-                                    {formatLolmixSignedPercent(
-                                        props.entry.context_delta ?? 0,
-                                    )}
-                                </span>
-                            </Show>
-                            <ScoreChip value={props.entry.score} />
-                            <SamplePill value={props.entry.total_n_max} />
-                        </Match>
-                    </Switch>
-                </div>
-            </div>
-
-            <LolmixRunePageBoard
-                name={props.entry.name}
-                dataset={props.dataset}
-                data={props.data}
-            />
-
-            <Show when={lolmixLaneMatchup(props.entry)}>
-                {(lane) => (
-                    <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-neutral-800 pt-2 text-xs uppercase text-neutral-500">
-                        <span>Vs lane opponent</span>
-                        <span class={lolmixScoreClass(lane().delta1)}>
-                            {formatLolmixSignedPercent(lane().delta1)} / WR{" "}
-                            {formatLolmixPercent(lane().wr)}
-                        </span>
-                    </div>
-                )}
-            </Show>
-        </div>
-    );
-};
-
-const SkillEarlySection: Component<{
-    section: LolmixRecommendationSection;
-}> = (props) => {
-    const lookup = createMemo(() => {
-        const byCell = new Map<string, LolmixRecommendationEntry>();
-        const recommended = new Map<number, LolmixRecommendationEntry>();
-        for (const entry of props.section.entries) {
-            const key = lolmixSkillEarlyKey(entry);
-            if (!key) continue;
-
-            byCell.set(`${key.level}:${key.slot}`, entry);
-            if (!isLolmixRecommendationEligible(entry)) continue;
-
-            const current = recommended.get(key.level);
-            if (!current || entry.score > current.score) {
-                recommended.set(key.level, entry);
-            }
-        }
-
-        return { byCell, recommended };
-    });
-    const entryFor = (level: number, slot: string) =>
-        lookup().byCell.get(`${level}:${slot}`);
-    const recommendedFor = (level: number) => {
-        const key = lookup().recommended.get(level);
-        return key ? lolmixSkillEarlyKey(key)?.slot : undefined;
-    };
-
-    return (
-        <Show
-            when={lookup().byCell.size > 0}
-            fallback={<EmptyState>No early skill data</EmptyState>}
-        >
-            <div class="flex flex-col gap-2">
-                <div class="flex flex-wrap items-center gap-2 text-xs uppercase text-neutral-500">
-                    <span>Recommended order</span>
-                    <div class="flex gap-1">
-                        <For each={LOLMIX_SKILL_EARLY_LEVELS}>
-                            {(level) => (
-                                <span
-                                    class={cn(
-                                        "grid h-6 w-6 place-items-center rounded text-xs font-bold",
-                                        recommendedFor(level)
-                                            ? "bg-winrate-good text-neutral-950"
-                                            : "bg-neutral-800 text-neutral-600",
-                                    )}
-                                    title={`Level ${level}`}
-                                >
-                                    {recommendedFor(level) ?? "-"}
-                                </span>
-                            )}
-                        </For>
-                    </div>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full min-w-[18rem] border-separate border-spacing-1">
-                        <thead>
-                            <tr>
-                                <th class="w-6" />
-                                <For each={LOLMIX_SKILL_EARLY_LEVELS}>
-                                    {(level) => (
-                                        <th class="text-center text-[10px] font-medium text-neutral-500">
-                                            {level}
-                                        </th>
-                                    )}
-                                </For>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <For each={LOLMIX_SKILL_EARLY_SLOTS}>
-                                {(slot) => (
-                                    <tr>
-                                        <td class="text-center text-xs font-bold text-neutral-400">
-                                            {slot}
-                                        </td>
-                                        <For each={LOLMIX_SKILL_EARLY_LEVELS}>
-                                            {(level) => (
-                                                <SkillEarlyCell
-                                                    entry={entryFor(
-                                                        level,
-                                                        slot,
-                                                    )}
-                                                    recommended={
-                                                        recommendedFor(
-                                                            level,
-                                                        ) === slot
-                                                    }
-                                                />
-                                            )}
-                                        </For>
-                                    </tr>
-                                )}
-                            </For>
-                        </tbody>
-                    </table>
-                </div>
-                <p class="font-body text-[11px] text-neutral-600">
-                    Cells show score and PR. Outlined cells are the best
-                    eligible skill at that level.
-                </p>
-            </div>
-        </Show>
-    );
-};
-
-const SkillEarlyCell: Component<{
-    entry: LolmixRecommendationEntry | undefined;
-    recommended: boolean;
-}> = (props) => (
-    <td class="p-0">
-        <Show
-            when={props.entry}
-            fallback={<div class="h-8 rounded bg-neutral-950/25" />}
-        >
-            {(entry) => (
-                <div
-                    class={cn(
-                        "flex h-10 flex-col items-center justify-center rounded border text-[10px] font-semibold tabular-nums",
-                        lolmixScoreClass(entry().score),
-                        lolmixScoreToneClass(entry().score),
-                        props.recommended && "ring-1 ring-current",
-                        !isLolmixRecommendationEligible(entry()) &&
-                            "opacity-70",
-                    )}
-                    title={`Score ${formatLolmixSignedPercent(
-                        entry().score,
-                    )} / WR ${formatLolmixPercent(
-                        entry().combined_wr,
-                    )} / n=${formatLolmixCompactCount(entry().total_n_max)}`}
-                >
-                    <span>
-                        {formatLolmixSignedPercent(entry().score).replace(
-                            "%",
-                            "",
-                        )}
-                    </span>
-                    <span class="text-[9px] uppercase text-neutral-400">
-                        PR {formatLolmixPercent(entry().combined_pr)}
-                    </span>
-                </div>
-            )}
-        </Show>
-    </td>
-);
-
-const SkillOrderSection: Component<{
-    section: LolmixRecommendationSection;
-}> = (props) => {
-    const [expanded, setExpanded] = createSignal(false);
-    const collapsedEntries = () =>
-        lolmixCollapsedDisplayEntries(props.section, { headline: "score" });
-    const allEntries = () =>
-        lolmixDisplayEntries(props.section, { headline: "score" });
-    const entries = () => (expanded() ? allEntries() : collapsedEntries());
-
-    return (
-        <Show when={entries().length > 0} fallback={null}>
-            <div class="flex flex-col gap-1.5">
-                <For each={entries()}>
-                    {(item) => (
-                        <div
-                            class={cn(
-                                "flex min-w-0 items-center gap-2 rounded-md px-2.5 py-2",
-                                item.recommended
-                                    ? "bg-neutral-800/60 ring-1 ring-neutral-700"
-                                    : "bg-neutral-950/25",
-                                item.rare && "opacity-70",
-                            )}
-                        >
-                            <div class="flex shrink-0 gap-1">
-                                <For each={item.entry.name.split("")}>
-                                    {(skill) => (
-                                        <span class="grid h-6 w-6 place-items-center rounded bg-neutral-800 text-xs font-bold text-neutral-200">
-                                            {skill}
-                                        </span>
-                                    )}
-                                </For>
-                            </div>
-                            <span class="text-xs uppercase text-neutral-500">
-                                priority
-                            </span>
-                            <EntryBadge item={item} />
-                            <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-                                <EntryStats entry={item.entry} />
-                                <ScoreChip value={item.entry.score} />
-                                <SamplePill value={item.entry.total_n_max} />
-                            </div>
-                        </div>
-                    )}
-                </For>
-                <Show when={allEntries().length > collapsedEntries().length}>
-                    <button
-                        type="button"
-                        class="self-start text-xs font-semibold uppercase text-blue-300 hover:text-blue-200"
-                        onClick={() => setExpanded(!expanded())}
-                    >
-                        {expanded()
-                            ? "Show fewer orders"
-                            : `Show ${allEntries().length - collapsedEntries().length} more orders`}
-                    </button>
-                </Show>
-            </div>
-        </Show>
-    );
-};
-
-const BuildPath: Component<{
-    data: LolmixAnalyzeResponse;
-    dataset: Dataset | undefined;
-    sections: LolmixRecommendationSection[];
-}> = (props) => {
-    const steps = () => lolmixBuildPathSteps(props.sections);
-
-    return (
-        <Show
-            when={steps().length > 0}
-            fallback={<EmptyState>No build path available</EmptyState>}
-        >
-            <ol class="flex flex-col">
-                <For each={steps()}>
-                    {(section, index) => (
-                        <BuildStep
-                            data={props.data}
-                            dataset={props.dataset}
-                            index={index() + 1}
-                            isLast={index() === steps().length - 1}
-                            step={section}
-                        />
-                    )}
-                </For>
-            </ol>
-        </Show>
-    );
-};
-
-const BuildStep: Component<{
-    data: LolmixAnalyzeResponse;
-    dataset: Dataset | undefined;
-    index: number;
-    isLast: boolean;
-    step: LolmixBuildPathStep;
-}> = (props) => {
-    const [open, setOpen] = createSignal(false);
-    const entries = () =>
-        open() ? props.step.expandedEntries : props.step.collapsedEntries;
-    const hiddenCount = () =>
-        Math.max(
-            0,
-            props.step.expandedEntries.length -
-                props.step.collapsedEntries.length,
+    const sections = createMemo(() => {
+        const grouped = groupLolmixSections(props.data);
+        return LOLMIX_PHASES.flatMap((phase) => grouped[phase.id]).filter(
+            (section) => section.entries.length > 0,
         );
-
-    return (
-        <Show when={props.step.expandedEntries.length > 0}>
-            <li class="relative pl-7">
-                <span class="absolute left-[10px] top-0 flex h-full w-px justify-center">
-                    <Show when={!props.isLast}>
-                        <span class="absolute bottom-0 top-7 w-px bg-neutral-800" />
-                    </Show>
-                </span>
-                <span class="absolute left-0 top-2 grid h-5 w-5 place-items-center rounded-full bg-neutral-800 text-[10px] font-bold text-neutral-300 ring-1 ring-neutral-700">
-                    {props.index}
-                </span>
-                <div class="mb-2 flex flex-col gap-1.5">
-                    <div class="rounded-md bg-neutral-950/30">
-                        <button
-                            type="button"
-                            class="flex w-full min-w-0 items-center gap-2 rounded-md px-2.5 py-2 text-left transition hover:bg-neutral-800/60"
-                            onClick={() => setOpen(!open())}
-                        >
-                            <Icon
-                                path={chevronRight}
-                                class={cn(
-                                    "h-3.5 w-3.5 shrink-0 text-neutral-500 transition",
-                                    open() && "rotate-90",
-                                )}
-                            />
-                            <span class="w-20 shrink-0 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                                {lolmixSectionTitle(props.step.section.name)}
-                            </span>
-                            <span class="min-w-0 flex-1 truncate text-xs uppercase text-neutral-500">
-                                <Show
-                                    when={props.step.recommended}
-                                    fallback="No eligible recommendation"
-                                >
-                                    {(entry) => (
-                                        <>
-                                            Optimized:{" "}
-                                            <span class="text-neutral-200">
-                                                {entry().name}
-                                            </span>
-                                        </>
-                                    )}
-                                </Show>
-                            </span>
-                            <span class="shrink-0 text-[10px] uppercase text-neutral-500">
-                                {props.step.collapsedEntries.length} viable
-                            </span>
-                        </button>
-                    </div>
-                    <Show
-                        when={entries().length > 0}
-                        fallback={
-                            <div class="rounded-md border border-amber-400/20 bg-amber-400/10 px-2.5 py-2 text-xs text-amber-200">
-                                Returned options are all below 0.01% PR.
-                            </div>
-                        }
-                    >
-                        <div class="flex flex-col gap-1">
-                            <For each={entries()}>
-                                {(item) => (
-                                    <BuildOptionRow
-                                        dataset={props.dataset}
-                                        item={item}
-                                    />
-                                )}
-                            </For>
-                        </div>
-                    </Show>
-                    <Show when={hiddenCount() > 0}>
-                        <button
-                            type="button"
-                            class="self-start text-xs font-semibold uppercase text-blue-300 hover:text-blue-200"
-                            onClick={() => setOpen(!open())}
-                        >
-                            {open()
-                                ? "Show fewer options"
-                                : `Show ${hiddenCount()} more options`}
-                        </button>
-                    </Show>
-                    <Show when={open() && props.step.recommended}>
-                        {(entry) => (
-                            <div class="rounded-md border border-neutral-800 bg-neutral-950/25 p-2.5">
-                                <MatchupRow data={props.data} entry={entry()} />
-                            </div>
-                        )}
-                    </Show>
-                </div>
-            </li>
-        </Show>
-    );
-};
-
-const BuildOptionRow: Component<{
-    dataset: Dataset | undefined;
-    item: LolmixDisplayEntry;
-}> = (props) => (
-    <div
-        class={cn(
-            "flex min-w-0 items-center gap-2 rounded-md px-2.5 py-2 text-xs",
-            props.item.recommended
-                ? "bg-neutral-800/60 ring-1 ring-neutral-700"
-                : "bg-neutral-950/25",
-            props.item.rare && "opacity-70",
-        )}
-    >
-        <ItemIcon dataset={props.dataset} itemId={props.item.entry.id} small />
-        <span
-            class="min-w-0 flex-1 truncate font-medium text-neutral-100"
-            title={props.item.entry.name}
-        >
-            {props.item.entry.name}
-        </span>
-        <div class="ml-auto flex shrink-0 items-center gap-2.5 font-body">
-            <EntryBadge item={props.item} />
-            <EntryStats
-                class="hidden text-xs text-neutral-300 sm:flex"
-                entry={props.item.entry}
-            />
-            <ScoreChip class="text-xs" value={props.item.entry.score} />
-            <SamplePill class="text-xs" value={props.item.entry.total_n_max} />
-        </div>
-    </div>
-);
-
-const MatchupRow: Component<{
-    data: LolmixAnalyzeResponse;
-    entry: LolmixRecommendationEntry;
-}> = (props) => {
-    const slots = () => lolmixActiveSlots(props.entry);
-    const byEnemy = () => lolmixEnemyBySlot(props.data);
-    const orderedSlots = () => [
-        ...slots().filter((slot) => slot === "lane"),
-        ...LOLMIX_MATCHUP_SLOT_ORDER.filter(
-            (slot) => slot !== "lane" && slots().includes(slot),
-        ),
-        ...slots().filter(
-            (slot) =>
-                !LOLMIX_MATCHUP_SLOT_ORDER.some((known) => known === slot),
-        ),
-    ];
+    });
 
     return (
         <Show
-            when={orderedSlots().length > 0}
+            when={sections().length > 0}
             fallback={
-                <span class="text-xs text-neutral-600">
-                    No matchup breakdown for this option.
-                </span>
+                <p class="text-xs text-neutral-500">No lists returned.</p>
             }
         >
-            <div>
-                <div class="mb-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-                    Change vs each enemy
-                </div>
-                <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 xl:grid-cols-3">
-                    <For each={orderedSlots()}>
-                        {(slot) => {
-                            const matchup = () => props.entry.per_matchup[slot];
-                            const enemy = () => byEnemy()[slot];
-                            const isLane = () => slot === "lane";
-
-                            return (
-                                <Show when={matchup()}>
-                                    {(current) => (
-                                        <div
-                                            class={cn(
-                                                "flex flex-col gap-1 rounded px-1.5 py-1",
-                                                isLane() &&
-                                                    "bg-opponent/10 ring-1 ring-opponent/30",
-                                            )}
-                                        >
-                                            <div class="flex items-center justify-between gap-1">
-                                                <span class="truncate text-xs text-neutral-400">
-                                                    <Show when={isLane()}>
-                                                        <span class="mr-1 text-opponent">
-                                                            Lane
-                                                        </span>
-                                                    </Show>
-                                                    {enemy()?.champion_name ??
-                                                        lolmixLaneLabel(slot)}
-                                                    <span class="ml-1 text-neutral-600">
-                                                        {lolmixLaneLabel(slot)}
-                                                    </span>
-                                                </span>
-                                                <span
-                                                    class={cn(
-                                                        "shrink-0 text-xs font-semibold tabular-nums",
-                                                        lolmixScoreClass(
-                                                            current().delta1,
-                                                        ),
-                                                    )}
-                                                >
-                                                    {formatLolmixSignedPercent(
-                                                        current().delta1,
-                                                    )}
-                                                </span>
-                                            </div>
-                                            <DeltaBar
-                                                value={current().delta1}
-                                            />
-                                        </div>
-                                    )}
-                                </Show>
-                            );
-                        }}
+            <div class="@container">
+                <div class="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+                    <For each={sections()}>
+                        {(section) => (
+                            <ReferenceTable
+                                section={section}
+                                dataset={props.dataset}
+                            />
+                        )}
                     </For>
                 </div>
             </div>
@@ -1507,545 +924,278 @@ const MatchupRow: Component<{
     );
 };
 
-const FullBuildSection: Component<{
+const ReferenceTable: Component<{
+    section: LolmixRecommendationSection;
     dataset: Dataset | undefined;
-    section: LolmixRecommendationSection;
 }> = (props) => {
-    const [expanded, setExpanded] = createSignal(false);
-    const collapsedEntries = () =>
-        lolmixCollapsedDisplayEntries(props.section, { headline: "score" });
-    const allEntries = () =>
-        lolmixDisplayEntries(props.section, { headline: "score" });
-    const shown = () => (expanded() ? allEntries() : collapsedEntries());
+    const { config } = useUser();
+    const renderer = () => lolmixSectionMeta(props.section.name).renderer;
+    const minPickRate = () =>
+        lolmixPickRateFilterApplies(props.section.name)
+            ? normalizeLolmixMinPickRate(config.lolmixMinPickRate)
+            : 0;
+    const filtered = createMemo(() =>
+        filterLolmixEntriesByPickRate(
+            sortedLolmixEntries(
+                props.section,
+                renderer() === "runes" ? "pick_rate" : undefined,
+            ),
+            minPickRate(),
+        ),
+    );
+    const entries = () => filtered().shown;
+    // Rune page rows carry their keystone's marginals (Lolalytics publishes
+    // no page-level numbers), so two pages with one keystone show the same
+    // figures; label them as the keystone's.
+    const keystoneFigures = () => renderer() === "runes";
+    const column = (label: string) =>
+        keystoneFigures() ? `Keystone ${label}` : label;
 
     return (
-        <Show when={shown().length > 0} fallback={null}>
-            <div class="flex flex-col gap-1.5">
-                <For each={shown()}>
-                    {(item) => (
-                        <div
-                            class={cn(
-                                "rounded-md px-2.5 py-2",
-                                item.recommended
-                                    ? "bg-neutral-800/60 ring-1 ring-neutral-700"
-                                    : "bg-neutral-950/25",
-                                item.rare && "opacity-70",
-                            )}
-                        >
-                            <div class="flex min-w-0 items-center gap-2">
-                                <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-                                    <For
-                                        each={splitEntryParts(item.entry.name)}
-                                    >
-                                        {(part, partIndex) => (
-                                            <>
-                                                <span class="rounded bg-neutral-800 px-1.5 py-0.5 text-xs text-neutral-200">
-                                                    {part}
-                                                </span>
-                                                <Show
-                                                    when={
-                                                        partIndex() <
-                                                        splitEntryParts(
-                                                            item.entry.name,
-                                                        ).length -
-                                                            1
-                                                    }
-                                                >
-                                                    <span class="text-neutral-600">
-                                                        &gt;
-                                                    </span>
-                                                </Show>
-                                            </>
-                                        )}
-                                    </For>
-                                </div>
-                                <EntryBadge item={item} />
-                                <EntryStats entry={item.entry} />
-                                <ScoreChip value={item.entry.score} />
-                                <SamplePill value={item.entry.total_n_max} />
-                            </div>
-                        </div>
-                    )}
-                </For>
-                <Show when={allEntries().length > collapsedEntries().length}>
-                    <button
-                        type="button"
-                        class="self-start text-xs font-semibold uppercase text-blue-300 hover:text-blue-200"
-                        onClick={() => setExpanded(!expanded())}
-                    >
-                        {expanded()
-                            ? "Show fewer builds"
-                            : `Show ${allEntries().length - collapsedEntries().length} more builds`}
-                    </button>
+        <section class="min-w-0 rounded-md border border-neutral-800 bg-neutral-900/25 p-2">
+            <h3 class="mb-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-300">
+                {lolmixSectionTitle(props.section.name)}
+                <Show when={renderer() === "winningItems"}>
+                    <span class="ml-2 font-normal normal-case text-neutral-500">
+                        by win rate; favours long games
+                    </span>
                 </Show>
-            </div>
-        </Show>
-    );
-};
-
-const WinningItemsSection: Component<{
-    data: LolmixAnalyzeResponse;
-    section: LolmixRecommendationSection;
-}> = (props) => {
-    const [openIndex, setOpenIndex] = createSignal<number>();
-    const entries = () =>
-        lolmixDisplayEntries(props.section, { headline: "combined_wr" });
-    const minWr = () =>
-        Math.min(...entries().map((item) => item.entry.combined_wr));
-    const maxWr = () =>
-        Math.max(...entries().map((item) => item.entry.combined_wr));
-    const span = () => Math.max(0.0001, maxWr() - minWr());
-
-    return (
-        <Show
-            when={entries().length > 0}
-            fallback={
-                <EmptyState>No standout items for this matchup</EmptyState>
-            }
-        >
-            <div class="flex flex-col gap-1">
-                <For each={entries()}>
-                    {(item, index) => {
-                        const isOpen = () => openIndex() === index();
-                        const barWidth = () =>
-                            12 +
-                            ((item.entry.combined_wr - minWr()) / span()) * 88;
-                        const lowSample = () =>
-                            ["low", "tiny"].includes(
-                                lolmixSampleConfidence(item.entry.total_n_max),
-                            );
-
-                        return (
-                            <div
-                                class={cn(
-                                    "rounded-md bg-neutral-950/25",
-                                    item.recommended &&
-                                        "ring-1 ring-neutral-700",
-                                    item.rare && "opacity-70",
-                                )}
-                            >
-                                <button
-                                    type="button"
-                                    class="flex w-full min-w-0 items-center gap-2 px-2.5 py-2 text-left hover:bg-neutral-800/40"
-                                    onClick={() =>
-                                        setOpenIndex(
-                                            isOpen() ? undefined : index(),
-                                        )
-                                    }
-                                >
-                                    <Icon
-                                        path={chevronRight}
-                                        class={cn(
-                                            "h-3.5 w-3.5 shrink-0 text-neutral-500 transition",
-                                            isOpen() && "rotate-90",
-                                        )}
-                                    />
-                                    <span
-                                        class="w-32 shrink-0 truncate text-sm text-neutral-100 sm:w-44"
-                                        title={item.entry.name}
-                                    >
-                                        {item.entry.name}
-                                    </span>
-                                    <EntryBadge item={item} />
-                                    <div class="hidden h-2 flex-1 overflow-hidden rounded-full bg-neutral-800/60 sm:block">
-                                        <div
-                                            class="h-full rounded-full bg-winrate-good"
-                                            style={{
-                                                width: `${barWidth()}%`,
-                                            }}
-                                        />
-                                    </div>
-                                    <span
-                                        class={cn(
-                                            "shrink-0 text-sm font-semibold tabular-nums",
-                                            lolmixWinrateTextClass(
-                                                item.entry.combined_wr,
-                                            ),
-                                        )}
-                                    >
-                                        {formatLolmixPercent(
-                                            item.entry.combined_wr,
-                                        )}
-                                    </span>
-                                    <span class="shrink-0 text-xs uppercase tabular-nums text-neutral-400">
-                                        PR{" "}
-                                        {formatLolmixPercent(
-                                            item.entry.combined_pr,
-                                        )}
-                                    </span>
-                                    <span
-                                        class={cn(
-                                            "hidden shrink-0 text-xs tabular-nums sm:inline",
-                                            lolmixScoreClass(
-                                                item.entry.max_delta,
-                                            ),
-                                        )}
-                                    >
-                                        Best{" "}
-                                        {formatLolmixSignedPercent(
-                                            item.entry.max_delta,
-                                        )}
-                                    </span>
-                                    <Show when={lowSample()}>
-                                        <span
-                                            class="shrink-0 rounded bg-amber-400/10 px-1 text-[10px] uppercase text-amber-300"
-                                            title="Low sample"
-                                        >
-                                            Low n
-                                        </span>
-                                    </Show>
-                                </button>
-                                <Show when={isOpen()}>
-                                    <div class="px-3 pb-2.5">
-                                        <MatchupRow
-                                            data={props.data}
-                                            entry={item.entry}
-                                        />
-                                        <div class="mt-2 flex flex-wrap items-center gap-3 border-t border-neutral-800 pt-2 text-[10px] uppercase text-neutral-500">
-                                            <span>
-                                                Base WR{" "}
-                                                {formatLolmixPercent(
-                                                    item.entry.overall_wr,
-                                                )}
-                                            </span>
-                                            <span>
-                                                PR{" "}
-                                                {formatLolmixPercent(
-                                                    item.entry.combined_pr,
-                                                )}
-                                            </span>
-                                            <span>
-                                                n=
-                                                {formatLolmixCompactCount(
-                                                    item.entry.total_n_max,
-                                                )}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </Show>
-                            </div>
-                        );
-                    }}
-                </For>
-            </div>
-        </Show>
-    );
-};
-
-const GenericSection: Component<{
-    section: LolmixRecommendationSection;
-}> = (props) => {
-    const entries = () =>
-        lolmixDisplayEntries(props.section, {
-            headline: lolmixSectionMeta(props.section.name).headline,
-        });
-
-    return (
-        <Show
-            when={entries().length > 0}
-            fallback={<EmptyState>Empty section</EmptyState>}
-        >
-            <div class="overflow-x-auto">
-                <table class="w-full min-w-[24rem] text-xs">
+            </h3>
+            <Show when={keystoneFigures()}>
+                <p class="mb-1 text-[11px] text-neutral-500">
+                    Pick rate, win rate and games are the keystone&apos;s, not
+                    the page&apos;s: pages with the same keystone show the same
+                    figures.
+                </p>
+            </Show>
+            <Show
+                when={renderer() !== "skillEarly"}
+                fallback={<SkillEarlyGrid section={props.section} />}
+            >
+                <table class="w-full text-xs">
                     <thead>
                         <tr class="text-[10px] uppercase tracking-wider text-neutral-500">
-                            <th class="py-1 pr-2 text-left font-medium">
-                                Name
+                            <th class="py-0.5 pr-2 text-left font-medium">
+                                {keystoneFigures() ? "Page" : "Option"}
                             </th>
-                            <th class="px-2 py-1 text-right font-medium">WR</th>
-                            <th class="px-2 py-1 text-right font-medium">PR</th>
-                            <th class="px-2 py-1 text-right font-medium">
-                                Score
+                            <th class="px-1 py-0.5 text-right font-medium">
+                                {column("PR")}
                             </th>
-                            <th class="py-1 pl-2 text-right font-medium">N</th>
+                            <th class="px-1 py-0.5 text-right font-medium">
+                                {column("WR")}
+                            </th>
+                            <th class="py-0.5 pl-1 text-right font-medium">
+                                {column("games")}
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
                         <For each={entries()}>
-                            {(item) => (
+                            {(entry) => (
                                 <tr
                                     class={cn(
                                         "border-t border-neutral-800/70",
-                                        item.recommended && "bg-neutral-800/30",
-                                        item.rare && "opacity-70",
+                                        !isLolmixRecommendationEligible(
+                                            entry,
+                                        ) && "text-neutral-500",
                                     )}
                                 >
-                                    <td
-                                        class="max-w-[14rem] truncate py-1.5 pr-2 text-neutral-200"
-                                        title={item.entry.name}
-                                    >
-                                        <span>{item.entry.name}</span>
-                                        <EntryBadge item={item} />
-                                    </td>
-                                    <td class="px-2 py-1.5 text-right tabular-nums text-neutral-300">
-                                        {formatLolmixPercent(
-                                            item.entry.combined_wr,
-                                        )}
-                                    </td>
-                                    <td class="px-2 py-1.5 text-right tabular-nums text-neutral-400">
-                                        {formatLolmixPercent(
-                                            item.entry.combined_pr,
-                                        )}
-                                    </td>
-                                    <td class="px-2 py-1.5 text-right">
-                                        <ScoreChip value={item.entry.score} />
-                                    </td>
-                                    <td class="py-1.5 pl-2 text-right">
-                                        <SamplePill
-                                            value={item.entry.total_n_max}
+                                    <td class="max-w-0 py-1 pr-2">
+                                        <EntryLabel
+                                            entry={entry}
+                                            dataset={props.dataset}
                                         />
+                                    </td>
+                                    <td class="px-1 py-1 text-right tabular-nums text-neutral-300">
+                                        {formatLolmixPercent(
+                                            lolmixEntryPickRate(entry),
+                                        )}
+                                    </td>
+                                    <td class="px-1 py-1 text-right tabular-nums text-neutral-400">
+                                        {formatLolmixPercent(entry.combined_wr)}
+                                    </td>
+                                    <td
+                                        class="py-1 pl-1 text-right tabular-nums text-neutral-500"
+                                        title={`${formatLolmixCount(lolmixSampleSize(entry))} games${keystoneFigures() ? " with this keystone" : ""}`}
+                                    >
+                                        {formatLolmixCompactCount(
+                                            lolmixSampleSize(entry),
+                                        )}
                                     </td>
                                 </tr>
                             )}
                         </For>
                     </tbody>
                 </table>
-            </div>
-        </Show>
-    );
-};
-
-const EntryBadge: Component<{ item: LolmixDisplayEntry }> = (props) => (
-    <Show when={props.item.recommended || props.item.rare}>
-        <span
-            class={cn(
-                "shrink-0 rounded px-1 py-px text-[10px] font-bold uppercase tracking-wide",
-                props.item.recommended
-                    ? "bg-ally/15 text-blue-300"
-                    : "bg-amber-400/10 text-amber-300",
-            )}
-        >
-            {props.item.recommended ? "Pick" : "Rare"}
-        </span>
-    </Show>
-);
-
-const EntryStats: Component<{
-    entry: LolmixRecommendationEntry;
-    class?: string;
-    children?: JSX.Element;
-}> = (props) => (
-    <div
-        class={cn(
-            "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs uppercase text-neutral-500",
-            props.class,
-        )}
-    >
-        <span>WR {formatLolmixPercent(props.entry.combined_wr)}</span>
-        <span>PR {formatLolmixPercent(props.entry.combined_pr)}</span>
-        {props.children}
-    </div>
-);
-
-const ScoreChip: Component<{ value: number; class?: string }> = (props) => (
-    <span
-        class={cn(
-            "inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold leading-none tabular-nums",
-            lolmixScoreClass(props.value),
-            lolmixScoreToneClass(props.value),
-            props.class,
-        )}
-        title={`Score ${formatLolmixSignedPercent(props.value)}`}
-    >
-        {formatLolmixSignedPercent(props.value)}
-    </span>
-);
-
-const SamplePill: Component<{
-    value: number | undefined;
-    class?: string;
-}> = (props) => {
-    const confidence = () => lolmixSampleConfidence(props.value);
-    const lowSample = () => confidence() === "low" || confidence() === "tiny";
-
-    return (
-        <span
-            class={cn(
-                "inline-flex items-center gap-1 text-[10px] uppercase tabular-nums",
-                lowSample() ? "text-amber-300" : "text-neutral-500",
-                props.class,
-            )}
-            title={`${formatLolmixCount(props.value ?? 0)} games sampled`}
-        >
-            <Show when={lowSample()}>
-                <span>Low</span>
+                <Show when={filtered().hidden > 0}>
+                    <p class="mt-1 text-[11px] text-neutral-500">
+                        {filtered().hidden} hidden: picked in under{" "}
+                        {formatLolmixMinPickRate(minPickRate())} of games
+                        (minimum pick rate, in Settings)
+                    </p>
+                </Show>
             </Show>
-            n={formatLolmixCompactCount(props.value)}
+        </section>
+    );
+};
+
+const EntryLabel: Component<{
+    entry: LolmixRecommendationEntry;
+    dataset: Dataset | undefined;
+}> = (props) => {
+    const renderer = () => lolmixSectionMeta(props.entry.section).renderer;
+    const itemLike = () =>
+        renderer() === "pathStep" || renderer() === "winningItems";
+
+    return (
+        <span
+            class="flex min-w-0 items-center gap-1.5"
+            title={props.entry.name}
+        >
+            <Switch>
+                <Match when={itemLike()}>
+                    <ItemIcon
+                        itemId={props.entry.id}
+                        dataset={props.dataset}
+                        name={props.entry.name}
+                        size="xs"
+                    />
+                </Match>
+                <Match
+                    when={renderer() === "summoners" && spellPair(props.entry)}
+                >
+                    {(pair) => (
+                        <For each={pair()}>
+                            {(id) => (
+                                <SummonerSpellIcon
+                                    spellId={id}
+                                    dataset={props.dataset}
+                                    size="xs"
+                                />
+                            )}
+                        </For>
+                    )}
+                </Match>
+                <Match
+                    when={
+                        renderer() === "skillOrder" &&
+                        /^[QWER]+$/.test(props.entry.name)
+                    }
+                >
+                    <span class="flex items-center gap-0.5">
+                        <For
+                            each={
+                                props.entry.name.split("") as (
+                                    | "Q"
+                                    | "W"
+                                    | "E"
+                                    | "R"
+                                )[]
+                            }
+                        >
+                            {(slot) => <SkillBadge slot={slot} size="xs" />}
+                        </For>
+                    </span>
+                </Match>
+            </Switch>
+            <span class="truncate text-neutral-200">
+                {entryText(props.entry, props.dataset)}
+            </span>
         </span>
     );
 };
 
-const DeltaBar: Component<{ value: number; max?: number }> = (props) => {
-    const max = () => props.max ?? 0.12;
-    const clamped = () => Math.max(-max(), Math.min(max(), props.value));
-    const width = () => (Math.abs(clamped()) / max()) * 50;
-    const positive = () => clamped() >= 0;
+const SkillEarlyGrid: Component<{ section: LolmixRecommendationSection }> = (
+    props,
+) => {
+    const byCell = createMemo(() => {
+        const cells = new Map<string, LolmixRecommendationEntry>();
+        for (const entry of props.section.entries) {
+            const key = lolmixSkillEarlyKey(entry);
+            if (key) cells.set(`${key.level}:${key.slot}`, entry);
+        }
+        return cells;
+    });
 
     return (
-        <div class="relative h-1.5 w-full overflow-hidden rounded-full bg-neutral-800/60">
-            <div class="absolute left-1/2 top-0 h-full w-px bg-neutral-600/70" />
-            <div
-                class="absolute top-0 h-full rounded-full"
-                style={{
-                    width: `${width()}%`,
-                    left: positive() ? "50%" : undefined,
-                    right: positive() ? undefined : "50%",
-                    "background-color": scoreColor(props.value),
-                }}
-            />
-        </div>
-    );
-};
-
-const ItemIcon: Component<{
-    dataset: Dataset | undefined;
-    itemId: number;
-    small?: boolean;
-}> = (props) => {
-    const item = () => props.dataset?.itemData[props.itemId];
-
-    return (
-        <Show when={item()}>
-            {(currentItem) => (
-                <img
-                    src={`https://ddragon.leagueoflegends.com/cdn/${props.dataset!.version}/img/item/${props.itemId}.png`}
-                    alt={currentItem().name}
-                    title={currentItem().name}
-                    class={cn(
-                        "shrink-0 rounded-sm ring-1 ring-neutral-700",
-                        props.small ? "h-5 w-5" : "h-7 w-7",
+        <table class="w-full border-separate border-spacing-0.5 text-[11px]">
+            <thead>
+                <tr>
+                    <th class="w-5" />
+                    <For each={LOLMIX_SKILL_EARLY_LEVELS}>
+                        {(level) => (
+                            <th class="text-center text-[10px] font-medium text-neutral-500">
+                                {level}
+                            </th>
+                        )}
+                    </For>
+                </tr>
+            </thead>
+            <tbody>
+                <For each={LOLMIX_SKILL_EARLY_SLOTS}>
+                    {(slot) => (
+                        <tr>
+                            <td class="text-center font-bold text-neutral-400">
+                                {slot}
+                            </td>
+                            <For each={LOLMIX_SKILL_EARLY_LEVELS}>
+                                {(level) => {
+                                    const entry = () =>
+                                        byCell().get(`${level}:${slot}`);
+                                    return (
+                                        <td
+                                            class="rounded bg-neutral-950/30 py-0.5 text-center tabular-nums text-neutral-300"
+                                            title={
+                                                entry()
+                                                    ? `Level ${level} ${slot}: ${formatLolmixPercent(lolmixEntryPickRate(entry()!))} pick rate, ${formatLolmixCount(lolmixSampleSize(entry()!))} games`
+                                                    : undefined
+                                            }
+                                        >
+                                            {entry()
+                                                ? formatLolmixPercent(
+                                                      lolmixEntryPickRate(
+                                                          entry()!,
+                                                      ),
+                                                  )
+                                                : "–"}
+                                        </td>
+                                    );
+                                }}
+                            </For>
+                        </tr>
                     )}
-                />
-            )}
-        </Show>
+                </For>
+            </tbody>
+        </table>
     );
 };
 
-const EmptyState: Component<{ children: JSX.Element }> = (props) => (
-    <div class="rounded-md border border-dashed border-neutral-800 px-3 py-4 text-center text-xs uppercase text-neutral-600">
-        {props.children}
-    </div>
-);
-
-function lolmixRunePageKeystoneName(
-    raw: string,
-    data: LolmixAnalyzeResponse,
-    dataset: Dataset | undefined,
-) {
-    const readable = parseLolmixReadableRunePage(raw);
-    if (readable?.keystone) return readable.keystone;
-
-    const encoded = parseLolmixDisplayRunePageKey(raw);
-    const keystoneId = encoded?.primary[0];
-    if (keystoneId === undefined) return;
-
-    return (
-        dataset?.runeData[keystoneId]?.name ??
-        lolmixSectionByName(data, "keystones")?.entries.find(
-            (entry) => entry.id === keystoneId,
-        )?.name
-    );
+function entryText(entry: LolmixRecommendationEntry, dataset?: Dataset) {
+    const renderer = lolmixSectionMeta(entry.section).renderer;
+    if (renderer === "runes") return runePageText(entry.name, dataset);
+    if (renderer === "fullBuild") {
+        return entry.name
+            .split("+")
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .join(" › ");
+    }
+    return entry.name;
 }
 
-function quickDecisionTiles(
-    data: LolmixAnalyzeResponse,
-    dataset: Dataset | undefined,
-) {
-    const tiles: {
-        label: string;
-        value: string;
-        sub?: string;
-        score?: number;
-    }[] = [];
-
-    const summoners = lolmixRecommendedEntry(
-        lolmixSectionByName(data, "summoners"),
-    );
-    if (summoners) {
-        tiles.push({
-            label: "Summoners",
-            value: summoners.name,
-            sub: `WR ${formatLolmixPercent(summoners.combined_wr)} / PR ${formatLolmixPercent(summoners.combined_pr)}`,
-            score: summoners.score,
-        });
-    }
-
-    const rune = lolmixRunePageRecommendedEntry(
-        lolmixSectionByName(data, "rune_page"),
-    );
-    if (rune) {
-        const keystone = lolmixRunePageKeystoneName(rune.name, data, dataset);
-        const page = parseLolmixReadableRunePage(rune.name);
-        tiles.push({
-            label: keystone ? "Keystone" : "Rune page",
-            value:
-                keystone ?? page?.primaryPathName ?? page?.kind ?? "Rune page",
-            sub: lolmixRunePageMetrics(rune).summary,
-            score: rune.score,
-        });
-    }
-
-    const starter = lolmixRecommendedEntry(
-        lolmixSectionByName(data, "starters"),
-    );
-    if (starter) {
-        tiles.push({
-            label: "Starter",
-            value: starter.name,
-            sub: `WR ${formatLolmixPercent(starter.combined_wr)} / PR ${formatLolmixPercent(starter.combined_pr)}`,
-            score: starter.score,
-        });
-    }
-
-    const firstItem = lolmixBuildPathSteps(data.sections).find(
-        (step) => step.section.name === "first_completed_item",
-    )?.recommended;
-    if (firstItem) {
-        tiles.push({
-            label: "First item",
-            value: firstItem.name,
-            sub: `WR ${formatLolmixPercent(firstItem.combined_wr)} / PR ${formatLolmixPercent(firstItem.combined_pr)}`,
-            score: firstItem.score,
-        });
-    }
-
-    const skillEarly = lolmixSectionByName(data, "skill_early");
-    const levelOne = skillEarly?.entries
-        .filter((entry) => lolmixSkillEarlyKey(entry)?.level === 1)
-        .filter(isLolmixRecommendationEligible)
-        .sort((left, right) => right.score - left.score)[0];
-    if (levelOne) {
-        tiles.push({
-            label: "Level 1",
-            value: lolmixSkillEarlyKey(levelOne)?.slot ?? levelOne.name,
-            sub: "Skill",
-            score: levelOne.score,
-        });
-    }
-
-    return tiles;
+function runePageText(raw: string, dataset: Dataset | undefined) {
+    const kind = parseLolmixReadableRunePage(raw)?.kind;
+    const visuals = lolmixRuneVisuals(raw, dataset);
+    const keystone = visuals.primary.runes[0]?.name;
+    const page = keystone
+        ? `${keystone} · ${visuals.secondary.name}`
+        : `${visuals.primary.name} / ${visuals.secondary.name}`;
+    return kind ? `${kind}: ${page}` : page;
 }
 
-function summonerSpellIds(entry: LolmixRecommendationEntry) {
+function spellPair(entry: LolmixRecommendationEntry) {
     const first = Math.floor(entry.id / 10000);
     const second = entry.id % 10000;
     if (first <= 0 || second <= 0) return;
-
     return [first, second];
-}
-
-function splitEntryParts(name: string) {
-    return name
-        .split("+")
-        .map((part) => part.trim())
-        .filter(Boolean);
-}
-
-function scoreColor(value: number) {
-    if (value >= 0.08) return "#ff9b00";
-    if (value >= 0.03) return "#3273fa";
-    if (value >= 0.005) return "#7ea4f4";
-    if (value > -0.005) return "#fafafa";
-    if (value > -0.03) return "#fcb1b2";
-    return "#ff4e50";
 }

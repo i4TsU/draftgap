@@ -12,6 +12,7 @@ import { useDraftView } from "./DraftViewContext";
 import { useMedia } from "../hooks/useMedia";
 import { useDataset } from "./DatasetContext";
 import { useDraftFilters } from "./DraftFiltersContext";
+import { shouldOpenAnalysisOnDraftFinished } from "../utils/champ-select";
 
 type TeamPick = {
     championKey: string | undefined;
@@ -144,7 +145,7 @@ export function createDraftContext() {
             if (
                 draftFinished() &&
                 updateView &&
-                currentDraftView().type === "draft"
+                shouldOpenAnalysisOnDraftFinished(currentDraftView())
             ) {
                 setCurrentDraftView({
                     type: "analysis",
@@ -232,6 +233,7 @@ export function createDraftContext() {
         team: Team | undefined,
         index?: number,
         resetFilters = true,
+        updateView = true,
     ) => {
         if (team !== undefined && index !== undefined) {
             const teamPicks = team === "ally" ? allyTeam : opponentTeam;
@@ -250,10 +252,12 @@ export function createDraftContext() {
             resetDraftFilters();
         }
 
-        setCurrentDraftView({
-            type: "draft",
-            subType: (draftFinished() ? "draft" : team) ?? "draft",
-        });
+        if (updateView) {
+            setCurrentDraftView({
+                type: "draft",
+                subType: (draftFinished() ? "draft" : team) ?? "draft",
+            });
+        }
     };
 
     const draftFinished = () =>

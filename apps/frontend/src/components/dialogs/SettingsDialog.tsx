@@ -23,6 +23,11 @@ import {
 import { FAQDialog } from "./FAQDialog";
 import { normalizeLolmixPort } from "../../api/lolmix-api";
 import { LolmixConnectionStatusPanel } from "../lolmix/LolmixConnectionPanel";
+import {
+    LOLMIX_MIN_PICK_RATE_OPTIONS,
+    formatLolmixMinPickRate,
+    normalizeLolmixMinPickRate,
+} from "../lolmix/lolmix-display";
 
 export default function SettingsDialog() {
     const { isDesktop } = useMedia();
@@ -49,6 +54,12 @@ export default function SettingsDialog() {
             label: "Hidden",
         },
     ];
+
+    const lolmixMinPickRateOptions: ButtonGroupOption<number>[] =
+        LOLMIX_MIN_PICK_RATE_OPTIONS.map((rate) => ({
+            value: rate,
+            label: formatLolmixMinPickRate(rate),
+        }));
 
     const statsSiteOptions = [
         {
@@ -250,6 +261,23 @@ export default function SettingsDialog() {
                             onChange={() =>
                                 setConfig({
                                     lolmixUseCache: !config.lolmixUseCache,
+                                })
+                            }
+                        />
+                    </div>
+                    <div class="flex flex-col gap-1">
+                        <span class="text-lg uppercase">
+                            Minimum pick rate in detail lists
+                        </span>
+                        <ButtonGroup
+                            options={lolmixMinPickRateOptions}
+                            selected={normalizeLolmixMinPickRate(
+                                config.lolmixMinPickRate,
+                            )}
+                            size="sm"
+                            onChange={(value: number) =>
+                                setConfig({
+                                    lolmixMinPickRate: value,
                                 })
                             }
                         />

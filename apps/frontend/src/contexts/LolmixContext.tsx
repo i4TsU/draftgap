@@ -4,6 +4,8 @@ import {
     createContext,
     createEffect,
     createMemo,
+    createSignal,
+    on,
     useContext,
 } from "solid-js";
 import type {
@@ -19,11 +21,26 @@ import {
     notConfiguredLolmixConnectionState,
 } from "../api/lolmix-api";
 import { createLolmixConnectionQuery } from "../api/lolmix-desktop";
+import {
+    lockedEnemyCount,
+    lolmixDroppedEnemyCount,
+    lolmixFetchAllowed,
+    lolmixIsUpdating,
+    lolmixPlaceholder,
+} from "../components/lolmix/lolmix-refresh";
+import {
+    lolmixRunePageScope,
+    lolmixRuneVariantSelectionAfter,
+    type LolmixRunePageSelection,
+    type LolmixRuneVariantSelection,
+} from "../components/lolmix/lolmix-layout";
+import { isLocalLockedBuildPick } from "../components/lolmix/lolmix-stage";
 import { useBuild } from "./BuildContext";
 import { useDataset } from "./DatasetContext";
 import { useDraft } from "./DraftContext";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDraftView } from "./DraftViewContext";
+import { ClientState, useLolClient } from "./LolClientContext";
 import { useUser } from "./UserContext";
 
 export type LolmixRecommendationsState =
@@ -54,7 +71,18 @@ export function createLolmixContext() {
     const { allyTeamComp, opponentTeamComp } = useDraftAnalysis();
     const { buildPick } = useBuild();
     const { currentDraftView } = useDraftView();
+    const { clientState, localAllyIndex, localPickCompleted } = useLolClient();
     const queryClient = useQueryClient();
+
+    const localLockedPick = () =>
+        isLocalLockedBuildPick({
+            champSelectActive: clientState() === ClientState.InChampSelect,
+            buildPick: buildPick(),
+            localAllyIndex: localAllyIndex(),
+            localPickCompleted: localPickCompleted(),
+        });
+    const fetchAllowed = () =>
+        lolmixFetchAllowed(currentDraftView(), localLockedPick());
 
     const serverConfig = createMemo(() =>
         lolmixServerConfig(config.lolmixServerHost, config.lolmixServerPort),
@@ -113,7 +141,15 @@ export function createLolmixContext() {
         );
     });
 
-    const query = createQuery(() => {
+    const canFetch = createMemo(
+        () =>
+            request().ok &&
+            endpoint() !== undefined &&
+            connectionState().status === "connected" &&
+            fetchAllowed(),
+    );
+
+    const query = createQuery<LolmixClientResult>(() => {
         const currentRequest = request();
         const currentEndpoint = endpoint();
         return {
@@ -144,13 +180,16 @@ export function createLolmixContext() {
                 );
             },
             get enabled() {
-                return (
-                    currentRequest.ok &&
-                    currentEndpoint !== undefined &&
-                    connectionState().status === "connected" &&
-                    currentDraftView().type === "builds"
-                );
+                return canFetch();
             },
+            // Keep the previous result on screen while a new enemy lock is
+            // fetched, for the same champion and lane, while a fetch can run.
+            placeholderData: (previous: LolmixClientResult | undefined) =>
+                lolmixPlaceholder(
+                    previous,
+                    currentRequest.ok ? currentRequest.payload : undefined,
+                    canFetch(),
+                ),
             refetchInterval: false,
             refetchOnMount: false,
             refetchOnWindowFocus: false,
@@ -160,10 +199,26 @@ export function createLolmixContext() {
     });
 
     createEffect(() => {
-        if (currentDraftView().type !== "builds") {
+        if (!fetchAllowed()) {
             void queryClient.cancelQueries({ queryKey: ["lolmix"] });
         }
     });
+
+    const isUpdating = () =>
+        lolmixIsUpdating({
+            canFetch: canFetch(),
+            isPlaceholderData: query.isPlaceholderData,
+            isFetching: query.isFetching,
+            hasData: query.data !== undefined,
+        });
+    const droppedEnemyCount = () => {
+        const currentRequest = request();
+        if (!currentRequest.ok) return 0;
+        return lolmixDroppedEnemyCount(
+            lockedEnemyCount(buildPick(), allyTeam, opponentTeam),
+            currentRequest.enemyCount,
+        );
+    };
 
     const state = createMemo<LolmixRecommendationsState>(() => {
         const currentRequest = request();
@@ -201,6 +256,48 @@ export function createLolmixContext() {
         };
     });
 
+    // Panel disclosures and the chosen rune page live here rather than in the
+    // panel: the Builds view unmounts on every view switch, and these are
+    // remembered for the app session.
+    const [detailsOpen, setDetailsOpen] = createSignal(false);
+    const [moreOpen, setMoreOpen] = createSignal(false);
+    const [runeCardOpen, setRuneCardOpen] = createSignal(false);
+    const [nativeStatsOpen, setNativeStatsOpen] = createSignal<boolean>();
+    const runePageScope = createMemo(() => {
+        const current = request();
+        return current.ok
+            ? lolmixRunePageScope(current.championKey, current.lane)
+            : undefined;
+    });
+    const [runePageSelection, setRunePageSelection] =
+        createSignal<LolmixRunePageSelection>();
+    const [runeVariantSelection, setRuneVariantSelection] =
+        createSignal<LolmixRuneVariantSelection>();
+    // A new champion or lane starts from the default page again, also when
+    // the previous one comes back later.
+    createEffect(
+        on(
+            runePageScope,
+            (scope) => {
+                if (runePageSelection()?.scope !== scope) {
+                    setRunePageSelection(undefined);
+                }
+                if (runeVariantSelection()?.scope !== scope) {
+                    setRuneVariantSelection(undefined);
+                }
+            },
+            { defer: true },
+        ),
+    );
+    const selectRunePage = (pageId: string) => {
+        const scope = runePageScope();
+        if (scope) setRunePageSelection({ scope, pageId });
+    };
+    const setRuneVariantShown = (pageId: string, show: boolean) =>
+        setRuneVariantSelection(
+            lolmixRuneVariantSelectionAfter(runePageScope(), pageId, show),
+        );
+
     return {
         endpoint,
         connectionQuery,
@@ -208,9 +305,24 @@ export function createLolmixContext() {
         query,
         request,
         state,
+        isUpdating,
+        droppedEnemyCount,
         retryConnection: () => connectionQuery.refetch(),
         host: () => serverConfig().host,
         port: () => serverConfig().port,
+        detailsOpen,
+        setDetailsOpen,
+        moreOpen,
+        setMoreOpen,
+        runeCardOpen,
+        setRuneCardOpen,
+        nativeStatsOpen,
+        setNativeStatsOpen,
+        runePageScope,
+        runePageSelection,
+        selectRunePage,
+        runeVariantSelection,
+        setRuneVariantShown,
     };
 }
 

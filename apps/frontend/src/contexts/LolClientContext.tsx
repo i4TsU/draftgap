@@ -1,9 +1,13 @@
 import {
     batch,
     createContext,
+    createEffect,
+    createMemo,
     createSignal,
     JSX,
+    on,
     onCleanup,
+    untrack,
     useContext,
 } from "solid-js";
 import { createStore } from "solid-js/store";
@@ -13,8 +17,30 @@ import {
     getGridChampions,
     getPickableChampionIds,
 } from "../api/lcu-api";
-import { getRoleFromString, Role } from "@draftgap/core/src/models/Role";
+import { getRoleFromString } from "@draftgap/core/src/models/Role";
 import { Team } from "@draftgap/core/src/models/Team";
+import {
+    autoSelectUpdatesView,
+    lcuPositionToRole,
+    lcuRoleFilterDefault,
+} from "../utils/champ-select";
+import {
+    LOLMIX_AUTO_OPEN_BUILDS_ON_LOCK,
+    champSelectSecondsLeft,
+    deriveAutoGameStage,
+    isLocalPickCompleted,
+    localPlayerAllyIndex,
+    localSummonerSpells,
+    pruneGameStageOverride,
+    resolveGameStage,
+    planLocalLockIn,
+    type GameStage,
+    type GameStageOverride,
+} from "../components/lolmix/lolmix-stage";
+import { useDraftView } from "./DraftViewContext";
+import { useBuild } from "./BuildContext";
+import { useDraftFilters } from "./DraftFiltersContext";
+import { useDraftAnalysis } from "./DraftAnalysisContext";
 import {
     LolChampSelectChampSelectPlayerSelection,
     LolChampSelectChampSelectSession,
@@ -95,8 +121,18 @@ export const createLolClientContext = () => {
         bans,
         setBans,
         setOwnedChampions,
+        selection,
     } = useDraft();
     const { isFavourite, setFavourite } = useUser();
+    const { currentDraftView, setCurrentDraftView } = useDraftView();
+    const { buildPick, setBuildPick } = useBuild();
+    const {
+        setRoleFilter,
+        roleFilterUserChosen,
+        startLcuRoleFilterSync,
+        endLcuRoleFilterSync,
+    } = useDraftFilters();
+    const { setAnalysisPick } = useDraftAnalysis();
 
     const [clientState, setClientState] = createSignal<ClientState>(
         ClientState.NotFound,
@@ -138,16 +174,6 @@ export const createLolClientContext = () => {
             .flat()
             .find((a) => a.type === "pick" && !a.completed);
 
-        const getRole = (role: string) => {
-            return {
-                top: Role.Top,
-                jungle: Role.Jungle,
-                bottom: Role.Bottom,
-                middle: Role.Middle,
-                utility: Role.Support,
-            }[role];
-        };
-
         const processSelection = (
             selection: LolChampSelectChampSelectPlayerSelection,
             team: Team,
@@ -155,9 +181,7 @@ export const createLolClientContext = () => {
         ) => {
             const teamPicks = team === "ally" ? allyTeam : opponentTeam;
 
-            const role = selection.assignedPosition
-                ? getRole(selection.assignedPosition)
-                : undefined;
+            const role = lcuPositionToRole(selection.assignedPosition);
 
             if (selection.championId) {
                 const championKey = selection.championId.toString();
@@ -229,11 +253,14 @@ export const createLolClientContext = () => {
 
                 // Only update next pick if ally
                 // Irritating to have it update when opponent picks
+                // Only the Draft view follows the selection; Builds and
+                // Draft Analysis stay open (and their fetches keep running).
                 if (nextPick.isAllyAction) {
                     select(
                         nextPick.isAllyAction ? "ally" : "opponent",
                         index,
                         false,
+                        autoSelectUpdatesView(currentDraftView()),
                     );
                 }
             }
@@ -303,6 +330,153 @@ export const createLolClientContext = () => {
         setOwnedChampions(new Set(ownedChampions.map((c) => String(c))));
     };
 
+    // Per-champ-select state. The session store keeps the last session after
+    // champ select ends, which is what the stage fallback relies on.
+    let localLockInSettled = false;
+    let champSelectSyncActive = false;
+
+    const lcuRoleForSelection = () =>
+        lcuRoleFilterDefault({
+            myTeam: champSelectSession.myTeam,
+            localPlayerCellId: champSelectSession.localPlayerCellId,
+            localPickCompleted: isLocalPickCompleted(champSelectSession),
+            selection,
+        });
+
+    function startChampSelectSync() {
+        localLockInSettled = false;
+        champSelectSyncActive = true;
+        startLcuRoleFilterSync(lcuRoleForSelection);
+    }
+
+    function endChampSelectSync() {
+        if (!champSelectSyncActive) return;
+        champSelectSyncActive = false;
+        endLcuRoleFilterSync();
+    }
+
+    const inChampSelect = () => clientState() === ClientState.InChampSelect;
+    const localAllyIndex = createMemo(() =>
+        localPlayerAllyIndex(champSelectSession),
+    );
+    const localPickCompleted = createMemo(() =>
+        isLocalPickCompleted(champSelectSession),
+    );
+    const localSpells = createMemo(() =>
+        localSummonerSpells(champSelectSession),
+    );
+    // The client's timer is a snapshot that changes only when champ select
+    // itself changes, so count down locally from when each snapshot arrived.
+    // Every poll stores a new timer object; compare its values, not the
+    // object, or the countdown would restart on each poll.
+    const [timerSeenAtMs, setTimerSeenAtMs] = createSignal(Date.now());
+    const [clockMs, setClockMs] = createSignal(Date.now());
+    const timerSnapshot = createMemo(() =>
+        [
+            champSelectSession.timer.phase,
+            champSelectSession.timer.adjustedTimeLeftInPhase,
+            champSelectSession.timer.internalNowInEpochMs,
+        ].join("|"),
+    );
+    createEffect(
+        on(timerSnapshot, () => {
+            const now = Date.now();
+            batch(() => {
+                setTimerSeenAtMs(now);
+                setClockMs(now);
+            });
+        }),
+    );
+    createEffect(() => {
+        if (!inChampSelect()) return;
+        const interval = setInterval(() => setClockMs(Date.now()), 1000);
+        onCleanup(() => clearInterval(interval));
+    });
+    const secondsLeft = () =>
+        inChampSelect()
+            ? champSelectSecondsLeft(
+                  champSelectSession.timer,
+                  Math.max(0, clockMs() - timerSeenAtMs()),
+              )
+            : undefined;
+
+    const autoStage = createMemo(() =>
+        deriveAutoGameStage({
+            clientState: clientState(),
+            session: champSelectSession,
+        }),
+    );
+    const [stageOverride, setStageOverrideState] =
+        createSignal<GameStageOverride>();
+    createEffect(
+        on(autoStage, (auto) =>
+            setStageOverrideState((current) =>
+                pruneGameStageOverride(auto, current),
+            ),
+        ),
+    );
+    const stage = createMemo(() =>
+        resolveGameStage(autoStage(), stageOverride()),
+    );
+    const setStageOverride = (next: GameStage | undefined) =>
+        setStageOverrideState(
+            next === undefined
+                ? undefined
+                : { stage: next, autoStage: untrack(autoStage) },
+        );
+
+    // Default the suggestions role filter during champ select (see
+    // lcuRoleFilterDefault), unless a manual choice is still showing. Tracking
+    // the manual flag reapplies the default when a filled role clears it.
+    const lcuDefaultRole = createMemo(() =>
+        inChampSelect() ? lcuRoleForSelection() : undefined,
+    );
+    // Memoised so the effect reruns only when the flag flips, not on every
+    // filter change (a filled default role being cleared must not loop).
+    const userChoseRole = createMemo(roleFilterUserChosen);
+    createEffect(
+        on([lcuDefaultRole, userChoseRole], ([role, userChosen]) => {
+            if (!inChampSelect() || userChosen) return;
+            setRoleFilter(role);
+        }),
+    );
+
+    // On a real lock-in (the pick action is completed), select the local
+    // player's champion for builds and open Builds once. The plan stays pending
+    // until the champion is actually in the draft, which covers a dataset that
+    // loads late and an app opened after lock-in.
+    const localChampionKey = () => {
+        const index = localAllyIndex();
+        return index === undefined ? undefined : allyTeam[index]?.championKey;
+    };
+    createEffect(() => {
+        const plan = planLocalLockIn({
+            champSelectActive: inChampSelect(),
+            localPickCompleted: localPickCompleted(),
+            localAllyIndex: localAllyIndex(),
+            localChampionKnown: localChampionKey() !== undefined,
+            currentBuildPick: untrack(buildPick),
+            autoSelectDone: localLockInSettled,
+            autoOpenDone: localLockInSettled,
+            autoOpenEnabled: LOLMIX_AUTO_OPEN_BUILDS_ON_LOCK,
+        });
+        if (!plan.done) return;
+
+        localLockInSettled = true;
+        untrack(() =>
+            batch(() => {
+                if (plan.selectBuildPick) {
+                    setBuildPick({ team: "ally", index: localAllyIndex()! });
+                }
+                if (plan.openBuilds) {
+                    // The analysis dialog renders above every view.
+                    setAnalysisPick(undefined);
+                    setCurrentDraftView({ type: "builds" });
+                }
+            }),
+        );
+    });
+
     const [integrationTimeout, setIntegrationTimeout] = createSignal<
         NodeJS.Timeout | undefined
     >();
@@ -333,10 +507,14 @@ export const createLolClientContext = () => {
                         setOwnedChampions(new Set<string>());
                     }
 
-                    setClientState(ClientState.MainMenu);
+                    batch(() => {
+                        endChampSelectSync();
+                        setClientState(ClientState.MainMenu);
+                    });
                 } else {
                     batch(() => {
                         if (clientState() !== ClientState.InChampSelect) {
+                            startChampSelectSync();
                             updateUnownedChampions();
                             // Disabled: favourites import prompt repeats, likely because WebView2 drops recent localStorage writes.
                             // checkImportFavourites();
@@ -355,6 +533,7 @@ export const createLolClientContext = () => {
             } catch (e) {
                 if (!integrationActive || generation !== integrationGeneration)
                     return;
+                endChampSelectSync();
                 setClientState(ClientState.NotFound);
 
                 setClientError((e as any).toString());
@@ -381,6 +560,7 @@ export const createLolClientContext = () => {
             clearTimeout(integrationTimeout());
             setIntegrationTimeout(undefined);
         }
+        endChampSelectSync();
         setClientState(ClientState.Disabled);
     };
 
@@ -395,6 +575,14 @@ export const createLolClientContext = () => {
         startLolClientIntegration,
         stopLolClientIntegration,
         clientError,
+        localAllyIndex,
+        localPickCompleted,
+        localSpells,
+        secondsLeft,
+        autoStage,
+        stage,
+        stageOverride,
+        setStageOverride,
     };
 };
 

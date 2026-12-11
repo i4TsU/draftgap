@@ -9,6 +9,7 @@ import { createStore } from "solid-js/store";
 import { Role } from "@draftgap/core/src/models/Role";
 import { DraftGapConfig } from "@draftgap/core/src/models/user/Config";
 import { LOLMIX_DEFAULT_HOST, LOLMIX_DEFAULT_PORT } from "../api/lolmix-api";
+import { LOLMIX_DEFAULT_MIN_PICK_RATE } from "../components/lolmix/lolmix-display";
 
 type FavouritePick = `${string}:${Role}`;
 
@@ -36,6 +37,7 @@ const DEFAULT_CONFIG: DraftGapConfig = {
     lolmixServerHost: LOLMIX_DEFAULT_HOST,
     lolmixServerPort: LOLMIX_DEFAULT_PORT,
     lolmixUseCache: true,
+    lolmixMinPickRate: LOLMIX_DEFAULT_MIN_PICK_RATE,
 };
 
 const FAVOURITE_PICKS_KEY = "draftgap-favourite-picks";

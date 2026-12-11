@@ -5,6 +5,10 @@ import type {
     LolmixRecommendationEntry,
 } from "../../api/lolmix-api";
 import {
+    LOLMIX_DEFAULT_MIN_PICK_RATE,
+    LOLMIX_MIN_PICK_RATE_OPTIONS,
+    filterLolmixEntriesByPickRate,
+    formatLolmixMinPickRate,
     formatLolmixPercent,
     formatLolmixSignedPercent,
     groupLolmixSections,
@@ -13,6 +17,7 @@ import {
     lolmixCollapsedDisplayEntries,
     lolmixDisplayEntries,
     lolmixHeadlineMetric,
+    lolmixPickRateFilterApplies,
     lolmixRecommendedEntry,
     lolmixRunePageMetrics,
     lolmixRunePageDisplayEntries,
@@ -23,6 +28,7 @@ import {
     lolmixUnavailableSetupHint,
     lolmixViableEntries,
     lolmixWarningLines,
+    normalizeLolmixMinPickRate,
     parseLolmixDisplayRunePageKey,
     parseLolmixReadableRunePage,
     parseLolmixRunePageKey,
@@ -203,10 +209,10 @@ describe("lolmix display helpers", () => {
         expect(grouped.core.map((section) => section.name)).toEqual([
             "first_completed_item",
         ]);
-        expect(grouped.matchup.map((section) => section.name)).toEqual([
+        expect(grouped.matchup).toEqual([]);
+        expect(grouped.details.map((section) => section.name)).toEqual([
             "winning_items",
         ]);
-        expect(grouped.details).toEqual([]);
     });
 
     test("parses skill cells and structured rune page keys", () => {
@@ -417,10 +423,114 @@ describe("lolmix display helpers", () => {
         expect(isLolmixRecommendationEligible(section.entries[0])).toBe(false);
         expect(isLolmixRecommendationEligible(section.entries[1])).toBe(true);
         expect(lolmixRecommendedEntry(section)?.id).toBe(2);
-        expect(lolmixDisplayEntries(section)[0]).toMatchObject({
+        expect(lolmixDisplayEntries(section)[1]).toMatchObject({
             recommended: false,
             rare: true,
         });
+    });
+
+    test("recommends the most-picked option, not the highest score", () => {
+        // A rare option with a big delta score used to become the headline
+        // (Flash + Ghost at 0.7% for Yasuo). Win rate and score now only
+        // inform; pick rate chooses.
+        const section = {
+            name: "summoners",
+            entries: [
+                entry(1, "summoners", {
+                    score: 0.09,
+                    combined_wr: 0.56,
+                    combined_pr: 0.007,
+                }),
+                entry(2, "summoners", {
+                    score: -0.01,
+                    combined_wr: 0.51,
+                    combined_pr: 0.52,
+                }),
+                entry(3, "summoners", {
+                    score: 0.02,
+                    combined_wr: 0.52,
+                    combined_pr: 0.42,
+                }),
+            ],
+        };
+
+        expect(lolmixRecommendedEntry(section)?.id).toBe(2);
+        expect(lolmixRecommendedEntry(section, "score")?.id).toBe(2);
+        expect(sortedLolmixEntries(section).map((item) => item.id)).toEqual([
+            2, 3, 1,
+        ]);
+        expect(lolmixHeadlineMetric("summoners", section.entries[1])).toEqual({
+            label: "Pick Rate",
+            value: "52.0%",
+            class: "text-neutral-200",
+        });
+    });
+
+    test("never recommends pseudo boots rows", () => {
+        const section = {
+            name: "boots",
+            entries: [
+                entry(9999, "boots", { combined_pr: 0.6 }),
+                entry(1001, "boots", { combined_pr: 0.2 }),
+                entry(3006, "boots", { combined_pr: 0.15 }),
+                entry(3047, "boots", { combined_pr: 0.05 }),
+            ],
+        };
+
+        expect(lolmixRecommendedEntry(section)?.id).toBe(3006);
+        expect(lolmixViableEntries(section).map((item) => item.id)).toEqual([
+            3006, 3047,
+        ]);
+        expect(
+            lolmixDisplayEntries(section).find(
+                (item) => item.entry.id === 9999,
+            ),
+        ).toMatchObject({ recommended: false, viable: false, rare: true });
+    });
+
+    test("labels late-game items and never badges a pick there", () => {
+        const section = {
+            name: "winning_items",
+            entries: [
+                entry(1, "winning_items", { combined_wr: 0.6 }),
+                entry(2, "winning_items", { combined_wr: 0.55 }),
+            ],
+        };
+
+        expect(lolmixSectionTitle("winning_items")).toBe("Late-game items");
+        expect(lolmixRecommendedEntry(section)).toBeUndefined();
+        expect(
+            lolmixDisplayEntries(section, { headline: "combined_wr" }).some(
+                (item) => item.recommended,
+            ),
+        ).toBe(false);
+        expect(
+            lolmixDisplayEntries(section, {
+                headline: "combined_wr",
+                recommended: section.entries[0],
+            }).some((item) => item.recommended),
+        ).toBe(false);
+    });
+
+    test("never shows the build_plan pseudo section", () => {
+        const data = {
+            ...response,
+            sections_returned: ["build_plan", "summoners"],
+            sections: [
+                { name: "build_plan", entries: [entry(1, "build_plan")] },
+                ...response.sections,
+            ],
+        };
+
+        expect(visibleLolmixSections(data).map((s) => s.name)).toEqual([
+            "summoners",
+        ]);
+        const grouped = groupLolmixSections(data);
+        expect(
+            Object.values(grouped)
+                .flat()
+                .map((section) => section.name),
+        ).toEqual(["summoners"]);
     });
 
     test("uses min-p style pickrate pools for collapsed viable entries", () => {
@@ -479,7 +589,7 @@ describe("lolmix display helpers", () => {
         expect(lolmixDisplayEntries(section)).toHaveLength(8);
     });
 
-    test("fills the collapsed build path with score-ranked eligible options", () => {
+    test("fills the collapsed build path with popularity-ranked options", () => {
         const section = {
             name: "first_completed_item",
             entries: [
@@ -508,10 +618,10 @@ describe("lolmix display helpers", () => {
 
         expect(
             lolmixCollapsedDisplayEntries(section).map((item) => item.entry.id),
-        ).toEqual([1, 2, 3, 4]);
+        ).toEqual([1, 2, 5, 3]);
     });
 
-    test("optimizes completed item paths without duplicate item recommendations", () => {
+    test("walks completed item slots by popularity without duplicates", () => {
         const steps = lolmixBuildPathSteps([
             {
                 name: "first_completed_item",
@@ -548,9 +658,75 @@ describe("lolmix display helpers", () => {
             .map((step) => step.recommended?.id)
             .filter((id): id is number => id !== undefined);
 
-        // Completed paths are score-first; popularity only breaks ties after
-        // the path has been made as complete as possible.
-        expect(recommended).toEqual([200, 100, 400]);
+        // Each slot takes its most-picked item that was not already
+        // recommended for an earlier slot; score plays no part.
+        expect(recommended).toEqual([100, 300, 400]);
         expect(new Set(recommended).size).toBe(recommended.length);
+    });
+});
+
+describe("minimum pick rate filter for the detail lists", () => {
+    const rate = (id: number, pickRate: number) =>
+        entry(id, "winning_items", {
+            combined_pr: pickRate,
+            overall_pr: pickRate,
+        });
+
+    test("off returns every option in the caller's order", () => {
+        const entries = [rate(1, 0.001), rate(2, 0.4), rate(3, 0.02)];
+
+        const result = filterLolmixEntriesByPickRate(entries, 0);
+
+        expect(result.shown).toEqual(entries);
+        expect(result.hidden).toBe(0);
+    });
+
+    test("drops options under the minimum and reports how many", () => {
+        // Ordered by win rate, as the late-game items list is: the rarely
+        // picked option comes first and the most-picked one last.
+        const entries = [
+            rate(1, 0.004),
+            rate(2, 0.01),
+            rate(3, 0.009),
+            rate(4, 0.4),
+        ];
+
+        const result = filterLolmixEntriesByPickRate(entries, 0.01);
+
+        expect(result.shown.map((item) => item.id)).toEqual([2, 4]);
+        expect(result.hidden).toBe(2);
+    });
+
+    test("always keeps the most-picked option", () => {
+        const entries = [rate(1, 0.01), rate(2, 0.03), rate(3, 0.02)];
+
+        const result = filterLolmixEntriesByPickRate(entries, 0.05);
+
+        expect(result.shown.map((item) => item.id)).toEqual([2]);
+        expect(result.hidden).toBe(2);
+    });
+
+    test("leaves the skill grid and the rune pages alone", () => {
+        expect(lolmixPickRateFilterApplies("skill_early")).toBe(false);
+        expect(lolmixPickRateFilterApplies("rune_page")).toBe(false);
+        expect(lolmixPickRateFilterApplies("fourth_item")).toBe(true);
+        expect(lolmixPickRateFilterApplies("winning_items")).toBe(true);
+    });
+
+    test("a stored setting that is not a pick rate falls back to the default", () => {
+        expect(normalizeLolmixMinPickRate(undefined)).toBe(
+            LOLMIX_DEFAULT_MIN_PICK_RATE,
+        );
+        expect(normalizeLolmixMinPickRate("0.05")).toBe(
+            LOLMIX_DEFAULT_MIN_PICK_RATE,
+        );
+        expect(normalizeLolmixMinPickRate(0)).toBe(0);
+        expect(normalizeLolmixMinPickRate(0.02)).toBe(0.02);
+    });
+
+    test("labels each step without trailing zeros", () => {
+        expect(
+            LOLMIX_MIN_PICK_RATE_OPTIONS.map(formatLolmixMinPickRate),
+        ).toEqual(["Off", "0.5%", "1%", "2%", "5%"]);
     });
 });

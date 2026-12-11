@@ -184,13 +184,14 @@ export default function AnalysisView() {
                                     The individual champion winrates have been
                                     normalized (removed) before calculating the
                                     matchup winrates to remove the current meta
-                                    bias of the matchup.
+                                    bias of the matchup. Each matchup is then
+                                    shrunk toward its expected winrate by a
+                                    prior measured for its pair of roles.
                                 </>
                             ),
                         }}
                     >
-                        Champion winrates normalized · Lane-weighted
-                        contributions
+                        Champion winrates normalized · Role-pair priors
                     </p>
                 </div>
                 <ButtonGroup
