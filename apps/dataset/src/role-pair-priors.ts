@@ -172,9 +172,16 @@ function randomEffectsTau(cells: Cell[]) {
     return Math.sqrt(Math.max(0, tauSquared));
 }
 
+// A role pair with no measurable spread (tau clamped to 0) would give an
+// infinite prior, and an infinite entry in the table turns every rating that
+// reads it into NaN. Cap it: at this strength the pair is shrunk to ~nothing.
+const MAX_PRIOR_GAMES = 100_000;
+
 function priorGamesFromTau(tau: number) {
     const tauWinrate = (tau / RATING_PER_LOGIT) * 0.25;
-    return tauWinrate > 0 ? 0.25 / tauWinrate ** 2 : Number.POSITIVE_INFINITY;
+    return tauWinrate > 0
+        ? Math.min(MAX_PRIOR_GAMES, 0.25 / tauWinrate ** 2)
+        : MAX_PRIOR_GAMES;
 }
 
 function roundSignificant(value: number, digits: number) {
