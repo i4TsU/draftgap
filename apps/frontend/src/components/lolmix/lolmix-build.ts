@@ -420,7 +420,14 @@ function fallbackView(
     const bootIds = new Set(
         (section("boots")?.entries ?? []).map((entry) => entry.id),
     );
-    const cores = fallbackCores(data, bootIds, resolver);
+    // Without a real boots row, boots cannot be told apart from core items
+    // (a boot would be shown as a core item), so the derived core is left out
+    // and the card says why, as it does for a plan with the same gap.
+    const bootsKnown = [...bootIds].some(
+        (id) => !LOLMIX_PSEUDO_BOOT_IDS.has(id),
+    );
+    const derivedCores = fallbackCores(data, bootIds, resolver);
+    const cores = bootsKnown ? derivedCores : [];
     const core = cores[0];
     const coreIds = new Set(core?.items.map((item) => item.id) ?? []);
     const later = fallbackLater(data, coreIds, bootIds, resolver);
@@ -449,6 +456,10 @@ function fallbackView(
         starter,
         boots,
         core,
+        coreNote:
+            !bootsKnown && derivedCores.length > 0
+                ? "boots_unknown"
+                : undefined,
         coreAlternatives: cores
             .slice(1)
             .filter(

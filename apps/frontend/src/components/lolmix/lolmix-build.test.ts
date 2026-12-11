@@ -377,6 +377,33 @@ describe("lolmixBuildView fallback for older servers", () => {
         ).toEqual([[6333], [3026]]);
     });
 
+    test("leaves the core out when the boots list is missing", () => {
+        for (const boots of [
+            [],
+            [{ name: "boots", entries: [entry("boots", 9999, 0.95)] }],
+        ]) {
+            const noBoots = lolmixBuildView(
+                {
+                    ...legacy,
+                    sections: [
+                        ...legacy.sections.filter(
+                            (section) => section.name !== "boots",
+                        ),
+                        ...boots,
+                    ],
+                },
+                dataset,
+            )!;
+
+            // Not [3006, 6673]: Berserker's Greaves is not a core item.
+            expect(noBoots.core).toBeUndefined();
+            expect(noBoots.coreAlternatives).toEqual([]);
+            expect(noBoots.coreNote).toBe("boots_unknown");
+            expect(noBoots.summonerSpellIds).toEqual([4, 14]);
+        }
+        expect(view.coreNote).toBeUndefined();
+    });
+
     test("uses the legacy sections when a plan has no usable parts", () => {
         const empty = parseLolmixBuildPlan({ version: 1, enemies_known: 1 })!;
         const fromEmptyPlan = lolmixBuildView(
