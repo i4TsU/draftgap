@@ -6,6 +6,7 @@ import { Role } from "@draftgap/core/src/models/Role";
 import {
     LOLMIX_DEFAULT_TOP_N,
     LOLMIX_RECOMMENDATION_SECTIONS,
+    LOLMIX_REQUEST_SECTIONS,
     buildLolmixAnalyzeRequest,
     checkLolmixConnection,
     createLolmixConnectionController,
@@ -16,6 +17,7 @@ import {
     parseLolmixResponse,
     roleToLolmixLane,
 } from "./lolmix-api";
+import { parseLolmixBuildPlan } from "./lolmix-build-plan";
 
 const champion = (key: number, id: string, name: string): ChampionData => ({
     id,
@@ -177,9 +179,16 @@ describe("buildLolmixAnalyzeRequest", () => {
             tier: "all",
             patch: "30",
             top_n: LOLMIX_DEFAULT_TOP_N,
-            sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
+            sections: [...LOLMIX_REQUEST_SECTIONS],
             use_cache: true,
         });
+    });
+
+    test("asks for the build plan with the build_plan pseudo-section", () => {
+        expect([...LOLMIX_REQUEST_SECTIONS]).toEqual([
+            ...LOLMIX_RECOMMENDATION_SECTIONS,
+            "build_plan",
+        ]);
     });
 
     test("requests visible recommendations and rune backing metric sections", () => {
@@ -487,5 +496,225 @@ describe("parseLolmixResponse", () => {
 
         expect(parsed?.sections[0].entries[0].combined_wr).toBe(0.527);
         expect(parsed?.sections[0].entries[0].combined_pr).toBe(0.433);
+    });
+
+    test("omits the optional blocks when an older server leaves them out", () => {
+        const parsed = parseLolmixResponse(minimalResponse);
+
+        expect(parsed).toBeDefined();
+        expect(parsed && "build_plan" in parsed).toBe(false);
+        expect(parsed && "rune_recommendation" in parsed).toBe(false);
+    });
+
+    test("drops the build_plan pseudo section an older server echoes back", () => {
+        const parsed = parseLolmixResponse({
+            ...minimalResponse,
+            sections_requested: ["summoners", "build_plan"],
+            sections_returned: ["summoners", "build_plan"],
+            sections: [
+                ...minimalResponse.sections,
+                { name: "build_plan", entries: [] },
+            ],
+        });
+
+        expect(parsed?.sections.map((section) => section.name)).toEqual([
+            "summoners",
+        ]);
+        expect(parsed?.sections_returned).toEqual(["summoners"]);
+        expect(parsed?.sections_requested).toEqual(["summoners", "build_plan"]);
+    });
+
+    test("parses the build plan and rune recommendation blocks", () => {
+        const parsed = parseLolmixResponse({
+            ...minimalResponse,
+            build_plan: {
+                version: 1,
+                enemies_used: [{ slot: "lane", champion_id: 238 }],
+                enemies_known: 1,
+                enemies_total: 5,
+                auto_swap: false,
+                summoners: {
+                    pick: { spell_ids: [4, 14], share: 0.52 },
+                    alternatives: [],
+                },
+                core_alternatives: [],
+                later: [],
+                adaptations: [],
+                notes: [],
+            },
+            rune_recommendation: { keystone: 8008 },
+        });
+
+        expect(parsed?.build_plan?.summoners?.pick.spell_ids).toEqual([4, 14]);
+        expect(parsed?.build_plan?.enemies_known).toBe(1);
+        expect(parsed?.rune_recommendation).toEqual({ keystone: 8008 });
+    });
+
+    test("keeps the response when the optional blocks are unreadable", () => {
+        const parsed = parseLolmixResponse({
+            ...minimalResponse,
+            build_plan: { version: 99 },
+            rune_recommendation: "bad",
+        });
+
+        expect(parsed?.sections).toHaveLength(1);
+        expect(parsed && "build_plan" in parsed).toBe(false);
+        expect(parsed && "rune_recommendation" in parsed).toBe(false);
+    });
+});
+
+describe("parseLolmixBuildPlan", () => {
+    const plan = {
+        version: 1,
+        lane: "middle",
+        games: 463579,
+        wr: 0.5139,
+        enemies_used: [{ slot: "lane", champion_id: 238 }, { slot: 7 }],
+        enemies_known: 1,
+        enemies_total: 5,
+        auto_swap: false,
+        summoners: {
+            pick: {
+                spell_ids: [4, 14],
+                share: 0.5182,
+                wr: 0.513,
+                n: 240215,
+                wr_delta: -0.0018,
+                wr_se: 0.0015,
+                wr_flag: null,
+            },
+            alternatives: [{ spell_ids: [3, 4], share: 0.4157 }, "junk"],
+            games: 463579,
+        },
+        skills: {
+            max_order: { pick: { sequence: "QEW", share: 0.97 } },
+            start: { pick: { sequence: "QEWQQR", share: 0.58 } },
+        },
+        starter: { pick: { item_ids: [1086, 2003, 2003], share: 0.79 } },
+        core: {
+            item_ids: [6673, 3031],
+            set_item_ids: [3031, 6673],
+            share: 0.455,
+            wr_flag: "higher",
+            minutes: [13.0, 20.0],
+            boots_position: 1,
+            boots_position_shares: { "1": 0.94, none: 0.02 },
+            path_item_ids: [3006, 6673, 3031],
+            path_share: 0.93,
+            path_minutes: [7.0, null, null],
+        },
+        core_alternatives: [],
+        boots: {
+            pick: { item_ids: [3006], share: 0.938, minute: 7.0 },
+            alternatives: [],
+        },
+        later: [
+            {
+                slot: 3,
+                minute: 25.95,
+                games: 274073,
+                options: [{ item_ids: [6333], share: 0.39, minute: 26.0 }],
+            },
+            { slot: 4, options: [] },
+        ],
+        adaptations: [
+            {
+                section: "summoners",
+                slot: "lane",
+                enemy_champion_id: 238,
+                kind: "swap",
+                applied: false,
+                spell_ids: [3, 4],
+                share_from: 0.4157,
+                share_to: 0.5044,
+                wr_signal: null,
+                top_in_matchup: true,
+                note: "top_choice_vs_enemy",
+            },
+            { section: "summoners", slot: "lane", kind: "teleport" },
+            { section: "runes", slot: "lane", kind: "more" },
+        ],
+        notes: ["matchup_adaptations_single_enemy", 3],
+    };
+
+    test("parses a version 1 plan into typed parts", () => {
+        const parsed = parseLolmixBuildPlan(plan)!;
+
+        expect(parsed.enemies_used).toEqual([
+            { slot: "lane", champion_id: 238 },
+        ]);
+        expect(parsed.summoners?.pick).toMatchObject({
+            spell_ids: [4, 14],
+            share: 0.5182,
+            wr_flag: undefined,
+        });
+        expect(parsed.summoners?.alternatives).toHaveLength(1);
+        expect(parsed.skills?.start?.pick.sequence).toBe("QEWQQR");
+        expect(parsed.core?.minutes).toEqual([13, 20]);
+        expect(parsed.core?.path_minutes).toEqual([7, undefined, undefined]);
+        expect(parsed.core?.boots_position_shares).toEqual({
+            "1": 0.94,
+            none: 0.02,
+        });
+        expect(parsed.later.map((slot) => slot.slot)).toEqual([3]);
+        expect(parsed.adaptations).toHaveLength(1);
+        expect(parsed.adaptations[0]).toMatchObject({
+            kind: "swap",
+            applied: false,
+            spell_ids: [3, 4],
+            wr_signal: undefined,
+        });
+        expect(parsed.notes).toEqual(["matchup_adaptations_single_enemy"]);
+    });
+
+    test("rejects unknown versions and non-objects", () => {
+        for (const value of [
+            undefined,
+            null,
+            3,
+            "plan",
+            [],
+            {},
+            { ...plan, version: 2 },
+            { ...plan, version: "1" },
+        ]) {
+            expect(parseLolmixBuildPlan(value)).toBeUndefined();
+        }
+    });
+
+    test("degrades malformed parts instead of failing", () => {
+        const parsed = parseLolmixBuildPlan({
+            version: 1,
+            summoners: { pick: { spell_ids: "4_14", share: 0.5 } },
+            skills: { start: { pick: { sequence: "Q1E", share: 0.5 } } },
+            starter: { pick: { item_ids: [1055.5], share: 0.5 } },
+            core: { item_ids: [6673, 3031] },
+            core_alternatives: "none",
+            boots: null,
+            later: [{ slot: "3", options: [] }],
+            adaptations: { section: "boots" },
+        })!;
+
+        expect(parsed).toBeDefined();
+        expect(parsed.summoners).toBeUndefined();
+        expect(parsed.skills).toBeUndefined();
+        expect(parsed.starter).toBeUndefined();
+        expect(parsed.core).toBeUndefined();
+        expect(parsed.core_alternatives).toEqual([]);
+        expect(parsed.boots).toBeUndefined();
+        expect(parsed.later).toEqual([]);
+        expect(parsed.adaptations).toEqual([]);
+        expect(parsed.enemies_known).toBe(0);
+        expect(parsed.enemies_total).toBe(5);
+    });
+
+    test("never throws on hostile input", () => {
+        const hostile = {
+            version: 1,
+            get summoners() {
+                throw new Error("boom");
+            },
+        };
+        expect(parseLolmixBuildPlan(hostile)).toBeUndefined();
     });
 });

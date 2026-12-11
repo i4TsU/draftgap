@@ -1,0 +1,826 @@
+import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
+import type {
+    LolmixAnalyzeResponse,
+    LolmixRecommendationEntry,
+    LolmixRecommendationSection,
+} from "../../api/lolmix-api";
+import type { LolmixBuildPlan } from "../../api/lolmix-build-plan";
+import {
+    LOLMIX_PSEUDO_BOOT_IDS,
+    lolmixLaneLabel,
+    lolmixSkillEarlyKey,
+} from "./lolmix-display";
+
+// View model for the build card. It reads the server's `build_plan` when
+// present ("plan") and otherwise derives a popularity-first plan from the
+// legacy sections ("fallback"). Names and icons come from the dataset.
+
+export type LolmixBuildSkillSlot = "Q" | "W" | "E" | "R";
+export type LolmixBuildWrFlag = "higher" | "lower";
+
+export type LolmixBuildItem = {
+    id: number;
+    name: string;
+    iconUrl: string | undefined;
+};
+
+export type LolmixBuildSpell = {
+    id: number;
+    name: string;
+    iconUrl: string | undefined;
+};
+
+export type LolmixBuildStats = {
+    // Plan: 0-1 share within the slot. Fallback: 0-1 share of all games.
+    share: number | undefined;
+    wr: number | undefined;
+    n: number | undefined;
+    wrDelta: number | undefined;
+    // Set only when the win-rate gap is material and significant (plan only).
+    wrFlag: LolmixBuildWrFlag | undefined;
+};
+
+export type LolmixBuildItemOption = LolmixBuildStats & {
+    items: LolmixBuildItem[];
+    minute: number | undefined;
+};
+
+export type LolmixBuildSpellOption = LolmixBuildStats & {
+    spellIds: number[];
+    spells: LolmixBuildSpell[];
+};
+
+export type LolmixBuildSkillOption = LolmixBuildStats & {
+    sequence: LolmixBuildSkillSlot[];
+};
+
+export type LolmixBuildEnemy = {
+    slot: string;
+    slotLabel: string;
+    championId: number | undefined;
+    // Dataset champion key when known, for ChampionIcon.
+    championKey: string | undefined;
+    name: string;
+};
+
+export type LolmixBuildChoice<T> = {
+    pick: T;
+    alternatives: T[];
+    // Set when an automatic matchup swap replaced the base pick.
+    pickedFor: LolmixBuildEnemy | undefined;
+};
+
+export type LolmixBuildPathItem = LolmixBuildItem & {
+    minute: number | undefined;
+    isBoots: boolean;
+};
+
+export type LolmixBuildCore = LolmixBuildStats & {
+    // The two non-boots core items in their usual order.
+    items: LolmixBuildItem[];
+    minutes: (number | undefined)[];
+    // 1-3 when boots usually come within the first three items.
+    bootsPosition: number | undefined;
+    // Most common ordered first three items including boots.
+    path: LolmixBuildPathItem[];
+    pathShare: number | undefined;
+};
+
+export type LolmixBuildLaterSlot = {
+    slot: number;
+    minute: number | undefined;
+    options: LolmixBuildItemOption[];
+};
+
+export type LolmixBuildAdaptation = {
+    section: string;
+    sectionLabel: string;
+    enemy: LolmixBuildEnemy;
+    kind: "swap" | "more" | "less";
+    applied: boolean;
+    items: LolmixBuildItem[];
+    spells: LolmixBuildSpell[];
+    sequence: LolmixBuildSkillSlot[];
+    label: string;
+    // "more common vs Zed", "top pick vs Zed", "less common vs Zed".
+    text: string;
+    shareFrom: number;
+    shareTo: number;
+    n: number | undefined;
+    slotGames: number | undefined;
+    wrSignal: "better" | "worse" | undefined;
+};
+
+export type LolmixBuildView = {
+    source: "plan" | "fallback";
+    shareBasis: "slot" | "games";
+    championId: number;
+    championName: string;
+    lane: string;
+    games: number | undefined;
+    enemiesKnown: number;
+    enemiesTotal: number;
+    enemiesLabel: string;
+    summoners: LolmixBuildChoice<LolmixBuildSpellOption> | undefined;
+    // Recommended summoner pair as spell keys (e.g. [4, 14]).
+    summonerSpellIds: number[] | undefined;
+    skills: {
+        start: LolmixBuildChoice<LolmixBuildSkillOption> | undefined;
+        maxOrder: LolmixBuildChoice<LolmixBuildSkillOption> | undefined;
+        // Level 1-6 skill sequence and max order of the recommendation.
+        sequence: LolmixBuildSkillSlot[] | undefined;
+        maxOrderSequence: LolmixBuildSkillSlot[] | undefined;
+    };
+    starter: LolmixBuildChoice<LolmixBuildItemOption> | undefined;
+    boots: LolmixBuildChoice<LolmixBuildItemOption> | undefined;
+    core: LolmixBuildCore | undefined;
+    coreAlternatives: LolmixBuildCore[];
+    later: LolmixBuildLaterSlot[];
+    adaptations: LolmixBuildAdaptation[];
+};
+
+export const LOLMIX_BUILD_ENEMIES_TOTAL = 5;
+// Fallback thresholds, as shares of all games (legacy pick rates).
+export const LOLMIX_FALLBACK_ALT_MIN_SHARE = 0.15;
+export const LOLMIX_FALLBACK_STARTER_ALT_MIN_SHARE = 0.1;
+export const LOLMIX_FALLBACK_CORE_ALT_RATIO = 0.25;
+export const LOLMIX_FALLBACK_LATER_RATIO = 0.2;
+export const LOLMIX_FALLBACK_MAX_ALTERNATIVES = 2;
+export const LOLMIX_FALLBACK_MAX_LATER_OPTIONS = 3;
+// A champion whose R is commonly ranked before level 6 levels it like a basic
+// ability (Udyr); everyone else may only take R at level 6.
+const LOLMIX_EARLY_R_PICK_RATE = 0.2;
+
+const NO_BOOTS_ITEM_ID = 9999;
+const DDRAGON_CDN = "https://ddragon.leagueoflegends.com/cdn";
+
+const ADAPTATION_SECTION_LABELS: Record<string, string> = {
+    summoners: "Summoners",
+    skills_start: "Skills",
+    starter: "Starter",
+    boots: "Boots",
+};
+
+export function lolmixBuildView(
+    data: LolmixAnalyzeResponse,
+    dataset: Dataset | undefined,
+): LolmixBuildView | undefined {
+    const resolver = createResolver(data, dataset);
+    const fromPlan = data.build_plan
+        ? planView(data, data.build_plan, resolver)
+        : undefined;
+    if (fromPlan && hasContent(fromPlan)) return fromPlan;
+    // No plan, or a plan without usable parts: derive one from the legacy
+    // sections.
+    const fallback = fallbackView(data, resolver);
+    return hasContent(fallback) ? fallback : undefined;
+}
+
+// --- plan ------------------------------------------------------------------
+
+type LolmixPlanAdaptation = LolmixBuildPlan["adaptations"][number];
+type LolmixPlanCore = NonNullable<LolmixBuildPlan["core"]>;
+type LolmixPlanItemOption = NonNullable<LolmixBuildPlan["starter"]>["pick"];
+type LolmixPlanSpellOption = NonNullable<LolmixBuildPlan["summoners"]>["pick"];
+type LolmixPlanSkillOption = NonNullable<
+    NonNullable<LolmixBuildPlan["skills"]>["start"]
+>["pick"];
+type LolmixPlanOptionStats = Pick<
+    LolmixPlanItemOption,
+    "share" | "wr" | "n" | "wr_delta" | "wr_flag"
+>;
+type LolmixPlanChoice<T> = {
+    pick: T;
+    alternatives: T[];
+    pick_source?: { slot: string; enemy_champion_id?: number };
+};
+
+function planView(
+    data: LolmixAnalyzeResponse,
+    plan: LolmixBuildPlan,
+    resolver: Resolver,
+): LolmixBuildView {
+    const choice = <T, U>(
+        value: LolmixPlanChoice<T> | undefined,
+        map: (option: T) => U,
+    ): LolmixBuildChoice<U> | undefined =>
+        value && {
+            pick: map(value.pick),
+            alternatives: value.alternatives.map(map),
+            pickedFor: value.pick_source
+                ? resolver.enemy(
+                      value.pick_source.slot,
+                      value.pick_source.enemy_champion_id,
+                  )
+                : undefined,
+        };
+    const itemOption = (option: LolmixPlanItemOption) => ({
+        ...planStats(option),
+        items: option.item_ids.map(resolver.item),
+        minute: option.minute,
+    });
+    const spellOption = (option: LolmixPlanSpellOption) => ({
+        ...planStats(option),
+        spellIds: option.spell_ids,
+        spells: option.spell_ids.map(resolver.spell),
+    });
+    const skillOption = (option: LolmixPlanSkillOption) => ({
+        ...planStats(option),
+        sequence: skillSlots(option.sequence),
+    });
+
+    const summoners = choice(plan.summoners, spellOption);
+    const start = choice(plan.skills?.start, skillOption);
+    const maxOrder = choice(plan.skills?.max_order, skillOption);
+    const bootIds = new Set(
+        [plan.boots?.pick, ...(plan.boots?.alternatives ?? [])].flatMap(
+            (option) => option?.item_ids ?? [],
+        ),
+    );
+
+    return {
+        source: "plan",
+        shareBasis: "slot",
+        championId: data.champion_id,
+        championName: data.champion_name,
+        lane: data.lane,
+        games: plan.games,
+        ...enemiesCount(plan.enemies_known, plan.enemies_total),
+        summoners,
+        summonerSpellIds: summoners?.pick.spellIds,
+        skills: {
+            start,
+            maxOrder,
+            sequence: start?.pick.sequence,
+            maxOrderSequence: maxOrder?.pick.sequence,
+        },
+        starter: choice(plan.starter, itemOption),
+        boots: choice(plan.boots, itemOption),
+        core: plan.core && planCore(plan.core, resolver, bootIds),
+        coreAlternatives: plan.core_alternatives.map((core) =>
+            planCore(core, resolver, bootIds),
+        ),
+        later: plan.later.map((slot) => ({
+            slot: slot.slot,
+            minute: slot.minute,
+            options: slot.options.map(itemOption),
+        })),
+        adaptations: plan.adaptations.map((adaptation) =>
+            planAdaptation(adaptation, resolver),
+        ),
+    };
+}
+
+function planStats(option: LolmixPlanOptionStats): LolmixBuildStats {
+    return {
+        share: option.share,
+        wr: option.wr,
+        n: option.n,
+        wrDelta: option.wr_delta,
+        wrFlag: option.wr_flag,
+    };
+}
+
+function planCore(
+    core: LolmixPlanCore,
+    resolver: Resolver,
+    bootIds: ReadonlySet<number>,
+): LolmixBuildCore {
+    return {
+        ...planStats(core),
+        items: core.item_ids.map(resolver.item),
+        minutes: core.minutes,
+        bootsPosition: core.boots_position,
+        path: core.path_item_ids.map((id, index) => ({
+            ...resolver.item(id),
+            minute:
+                core.path_minutes[index] ??
+                core.minutes[core.item_ids.indexOf(id)],
+            isBoots: bootIds.has(id) || core.boots_position === index + 1,
+        })),
+        pathShare: core.path_share,
+    };
+}
+
+function planAdaptation(
+    adaptation: LolmixPlanAdaptation,
+    resolver: Resolver,
+): LolmixBuildAdaptation {
+    const enemy = resolver.enemy(adaptation.slot, adaptation.enemy_champion_id);
+    const items = (adaptation.item_ids ?? []).map(resolver.item);
+    const spells = (adaptation.spell_ids ?? []).map(resolver.spell);
+    const sequence = adaptation.sequence ? skillSlots(adaptation.sequence) : [];
+    const label =
+        items.map((item) => item.name).join(" + ") ||
+        spells.map((spell) => spell.name).join(" + ") ||
+        sequence.join("");
+    const verb =
+        adaptation.kind === "swap" || adaptation.top_in_matchup
+            ? "top pick"
+            : adaptation.kind === "more"
+              ? "more common"
+              : "less common";
+
+    return {
+        section: adaptation.section,
+        sectionLabel: adaptationSectionLabel(adaptation.section),
+        enemy,
+        kind: adaptation.kind,
+        applied: adaptation.applied,
+        items,
+        spells,
+        sequence,
+        label,
+        text: `${verb} vs ${enemy.name}`,
+        shareFrom: adaptation.share_from,
+        shareTo: adaptation.share_to,
+        n: adaptation.n,
+        slotGames: adaptation.slot_games,
+        wrSignal: adaptation.wr_signal,
+    };
+}
+
+function adaptationSectionLabel(section: string) {
+    const known = ADAPTATION_SECTION_LABELS[section];
+    if (known) return known;
+    const slot = /^item_(\d+)$/.exec(section)?.[1];
+    return slot ? `Item ${slot}` : section;
+}
+
+// --- fallback (older servers) ----------------------------------------------
+
+function fallbackView(
+    data: LolmixAnalyzeResponse,
+    resolver: Resolver,
+): LolmixBuildView {
+    const section = (name: string) =>
+        data.sections.find((candidate) => candidate.name === name);
+
+    const summoners = fallbackChoice(
+        section("summoners"),
+        LOLMIX_FALLBACK_ALT_MIN_SHARE,
+        (entry) => {
+            const ids = decodeCompositeIds(entry.id);
+            if (!ids) return;
+            return {
+                ...entryStats(entry),
+                spellIds: ids,
+                spells: ids.map(resolver.spell),
+            };
+        },
+    );
+    const starter = fallbackChoice(
+        section("starters"),
+        LOLMIX_FALLBACK_STARTER_ALT_MIN_SHARE,
+        (entry) => fallbackItemOption(entry, resolver),
+    );
+    const boots = fallbackChoice(
+        section("boots"),
+        LOLMIX_FALLBACK_ALT_MIN_SHARE,
+        (entry) =>
+            LOLMIX_PSEUDO_BOOT_IDS.has(entry.id)
+                ? undefined
+                : fallbackItemOption(entry, resolver),
+    );
+    const maxOrder = fallbackChoice(
+        section("skill_order"),
+        LOLMIX_FALLBACK_ALT_MIN_SHARE,
+        (entry) => {
+            const sequence = skillSlots(entry.name.trim().toUpperCase());
+            if (sequence.length === 0) return;
+            return { ...entryStats(entry), sequence };
+        },
+    );
+    const startSequence = greedySkillStart(section("skill_early"));
+    const start: LolmixBuildChoice<LolmixBuildSkillOption> | undefined =
+        startSequence && {
+            pick: {
+                share: undefined,
+                wr: undefined,
+                n: undefined,
+                wrDelta: undefined,
+                wrFlag: undefined,
+                sequence: startSequence,
+            },
+            alternatives: [],
+            pickedFor: undefined,
+        };
+
+    const bootIds = new Set(
+        (section("boots")?.entries ?? []).map((entry) => entry.id),
+    );
+    const cores = fallbackCores(data, bootIds, resolver);
+    const core = cores[0];
+    const coreIds = new Set(core?.items.map((item) => item.id) ?? []);
+    const later = fallbackLater(data, coreIds, bootIds, resolver);
+    const enemies = data.enemies.filter(
+        (enemy) =>
+            enemy.slot &&
+            !data.warnings.some((warning) => warning.slot === enemy.slot),
+    ).length;
+
+    return {
+        source: "fallback",
+        shareBasis: "games",
+        championId: data.champion_id,
+        championName: data.champion_name,
+        lane: data.lane,
+        games: undefined,
+        ...enemiesCount(enemies, LOLMIX_BUILD_ENEMIES_TOTAL),
+        summoners,
+        summonerSpellIds: summoners?.pick.spellIds,
+        skills: {
+            start,
+            maxOrder,
+            sequence: startSequence,
+            maxOrderSequence: maxOrder?.pick.sequence,
+        },
+        starter,
+        boots,
+        core,
+        coreAlternatives: cores
+            .slice(1)
+            .filter(
+                (alternative) =>
+                    core?.share !== undefined &&
+                    (alternative.share ?? 0) >=
+                        core.share * LOLMIX_FALLBACK_CORE_ALT_RATIO,
+            )
+            .slice(0, LOLMIX_FALLBACK_MAX_ALTERNATIVES),
+        later,
+        adaptations: [],
+    };
+}
+
+// The fallback picks by base-page popularity (overall pick rate), like the
+// plan: matchup-weighted rates would silently swap picks per enemy, which the
+// conservative plan only reports as notes.
+function basePickRate(entry: LolmixRecommendationEntry) {
+    return entry.overall_pr > 0 ? entry.overall_pr : entry.combined_pr;
+}
+
+function byPopularity(section: LolmixRecommendationSection | undefined) {
+    return [...(section?.entries ?? [])].sort(
+        (left, right) =>
+            basePickRate(right) - basePickRate(left) ||
+            right.combined_pr - left.combined_pr ||
+            right.total_n_max - left.total_n_max,
+    );
+}
+
+function fallbackChoice<T extends LolmixBuildStats>(
+    section: LolmixRecommendationSection | undefined,
+    altMinShare: number,
+    map: (entry: LolmixRecommendationEntry) => T | undefined,
+): LolmixBuildChoice<T> | undefined {
+    const options = byPopularity(section)
+        .map(map)
+        .filter((option): option is T => option !== undefined);
+    const [pick, ...rest] = options;
+    if (!pick) return;
+    return {
+        pick,
+        alternatives: rest
+            .filter((option) => (option.share ?? 0) >= altMinShare)
+            .slice(0, LOLMIX_FALLBACK_MAX_ALTERNATIVES),
+        pickedFor: undefined,
+    };
+}
+
+function entryStats(entry: LolmixRecommendationEntry): LolmixBuildStats {
+    return {
+        share: basePickRate(entry),
+        wr: entry.overall_wr,
+        n: Math.max(entry.overall_n, entry.total_n_max),
+        wrDelta: undefined,
+        wrFlag: undefined,
+    };
+}
+
+function fallbackItemOption(
+    entry: LolmixRecommendationEntry,
+    resolver: Resolver,
+): LolmixBuildItemOption | undefined {
+    const ids = decodeCompositeIds(entry.id);
+    if (!ids) return;
+    return {
+        ...entryStats(entry),
+        items: ids.map(resolver.item),
+        minute: undefined,
+    };
+}
+
+type FallbackCoreGroup = {
+    pickRate: number;
+    wins: number;
+    n: number;
+    orders: Map<string, { ids: number[]; pickRate: number }>;
+    paths: Map<string, { ids: number[]; pickRate: number }>;
+};
+
+function fallbackCores(
+    data: LolmixAnalyzeResponse,
+    bootIds: ReadonlySet<number>,
+    resolver: Resolver,
+): LolmixBuildCore[] {
+    const fullBuild = data.sections.find(
+        (section) => section.name === "full_build",
+    );
+    const groups = new Map<string, FallbackCoreGroup>();
+
+    for (const entry of byPopularity(fullBuild)) {
+        const ids = decodeCompositeIds(entry.id);
+        if (!ids) continue;
+        const nonBoots = ids.filter((id) => !bootIds.has(id)).slice(0, 2);
+        if (nonBoots.length < 2) continue;
+        const key = [...nonBoots].sort((a, b) => a - b).join("_");
+        const pickRate = basePickRate(entry);
+        const group = groups.get(key) ?? {
+            pickRate: 0,
+            wins: 0,
+            n: 0,
+            orders: new Map(),
+            paths: new Map(),
+        };
+        group.pickRate += pickRate;
+        group.wins += entry.overall_wr * pickRate;
+        group.n += Math.max(entry.overall_n, entry.total_n_max);
+        addWeighted(group.orders, nonBoots, pickRate);
+        addWeighted(group.paths, ids, pickRate);
+        groups.set(key, group);
+    }
+
+    if (groups.size === 0) {
+        return firstTwoItemsCore(data, bootIds, resolver);
+    }
+
+    return [...groups.values()]
+        .sort((left, right) => right.pickRate - left.pickRate)
+        .map((group) => {
+            const order = heaviest(group.orders)!;
+            const path = heaviest(group.paths)!;
+            const bootsIndex = path.ids.findIndex((id) => bootIds.has(id));
+            return {
+                share: group.pickRate,
+                wr:
+                    group.pickRate > 0
+                        ? group.wins / group.pickRate
+                        : undefined,
+                n: group.n,
+                wrDelta: undefined,
+                wrFlag: undefined,
+                items: order.ids.map(resolver.item),
+                minutes: order.ids.map(() => undefined),
+                bootsPosition: bootsIndex >= 0 ? bootsIndex + 1 : undefined,
+                path: path.ids.map((id) => ({
+                    ...resolver.item(id),
+                    minute: undefined,
+                    isBoots: bootIds.has(id),
+                })),
+                pathShare:
+                    group.pickRate > 0
+                        ? path.pickRate / group.pickRate
+                        : undefined,
+            };
+        });
+}
+
+function firstTwoItemsCore(
+    data: LolmixAnalyzeResponse,
+    bootIds: ReadonlySet<number>,
+    resolver: Resolver,
+): LolmixBuildCore[] {
+    const picks: LolmixRecommendationEntry[] = [];
+    for (const name of ["first_completed_item", "second_item"]) {
+        const section = data.sections.find(
+            (candidate) => candidate.name === name,
+        );
+        const pick = byPopularity(section).find(
+            (entry) =>
+                !bootIds.has(entry.id) &&
+                !picks.some((picked) => picked.id === entry.id),
+        );
+        if (pick) picks.push(pick);
+    }
+    if (picks.length < 2) return [];
+
+    return [
+        {
+            share: undefined,
+            wr: undefined,
+            n: undefined,
+            wrDelta: undefined,
+            wrFlag: undefined,
+            items: picks.map((entry) => resolver.item(entry.id)),
+            minutes: [undefined, undefined],
+            bootsPosition: undefined,
+            path: picks.map((entry) => ({
+                ...resolver.item(entry.id),
+                minute: undefined,
+                isBoots: false,
+            })),
+            pathShare: undefined,
+        },
+    ];
+}
+
+function fallbackLater(
+    data: LolmixAnalyzeResponse,
+    coreIds: ReadonlySet<number>,
+    bootIds: ReadonlySet<number>,
+    resolver: Resolver,
+): LolmixBuildLaterSlot[] {
+    const used = new Set([...coreIds, ...bootIds]);
+    const out: LolmixBuildLaterSlot[] = [];
+
+    for (const [slot, name] of [
+        [3, "third_item"],
+        [4, "fourth_item"],
+    ] as const) {
+        const section = data.sections.find(
+            (candidate) => candidate.name === name,
+        );
+        const candidates = byPopularity(section).filter(
+            (entry) => !used.has(entry.id),
+        );
+        const top = candidates[0];
+        if (!top) continue;
+        const floor = basePickRate(top) * LOLMIX_FALLBACK_LATER_RATIO;
+        const options = candidates
+            .filter((entry) => basePickRate(entry) >= floor)
+            .slice(0, LOLMIX_FALLBACK_MAX_LATER_OPTIONS)
+            .map((entry) => ({
+                ...entryStats(entry),
+                items: [resolver.item(entry.id)],
+                minute: undefined,
+            }));
+        out.push({ slot, minute: undefined, options });
+        used.add(top.id);
+    }
+
+    return out;
+}
+
+// Build a legal level 1-6 start from the per-level skill grid: at each level
+// take the most-picked skill that is still legal (a basic rank r needs level
+// 2r - 1; R needs level 6 unless the champion levels R like a basic).
+export function greedySkillStart(
+    section: LolmixRecommendationSection | undefined,
+): LolmixBuildSkillSlot[] | undefined {
+    const cells = new Map<string, number>();
+    for (const entry of section?.entries ?? []) {
+        const key = lolmixSkillEarlyKey(entry);
+        if (!key) continue;
+        const id = `${key.level}${key.slot}`;
+        cells.set(id, Math.max(cells.get(id) ?? 0, basePickRate(entry)));
+    }
+    if (cells.size === 0) return;
+
+    const rIsBasic = [1, 2, 3, 4, 5].some(
+        (level) => (cells.get(`${level}R`) ?? 0) >= LOLMIX_EARLY_R_PICK_RATE,
+    );
+    const ranks: Record<LolmixBuildSkillSlot, number> = {
+        Q: 0,
+        W: 0,
+        E: 0,
+        R: 0,
+    };
+    const sequence: LolmixBuildSkillSlot[] = [];
+
+    for (let level = 1; level <= 6; level++) {
+        const legal = (["Q", "W", "E", "R"] as const).filter((slot) => {
+            const next = ranks[slot] + 1;
+            if (slot === "R" && !rIsBasic) return level >= 6 && next === 1;
+            return level >= 2 * next - 1;
+        });
+        const best = [...legal].sort(
+            (left, right) =>
+                (cells.get(`${level}${right}`) ?? 0) -
+                (cells.get(`${level}${left}`) ?? 0),
+        )[0];
+        if (!best) return;
+        ranks[best] += 1;
+        sequence.push(best);
+    }
+
+    return sequence;
+}
+
+// Legacy composite rows pack ordered ids as base-10000 digits
+// ("1055_2003" -> 10552003).
+export function decodeCompositeIds(id: number): number[] | undefined {
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    const ids: number[] = [];
+    let rest = id;
+    while (rest > 0) {
+        const part = rest % 10000;
+        if (part === 0) return;
+        ids.unshift(part);
+        rest = Math.floor(rest / 10000);
+    }
+    return ids;
+}
+
+function addWeighted(
+    map: Map<string, { ids: number[]; pickRate: number }>,
+    ids: number[],
+    pickRate: number,
+) {
+    const key = ids.join("_");
+    const current = map.get(key);
+    if (current) current.pickRate += pickRate;
+    else map.set(key, { ids, pickRate });
+}
+
+function heaviest(map: Map<string, { ids: number[]; pickRate: number }>) {
+    let best: { ids: number[]; pickRate: number } | undefined;
+    for (const value of map.values()) {
+        if (!best || value.pickRate > best.pickRate) best = value;
+    }
+    return best;
+}
+
+// --- shared ----------------------------------------------------------------
+
+type Resolver = {
+    item: (id: number) => LolmixBuildItem;
+    spell: (id: number) => LolmixBuildSpell;
+    enemy: (slot: string, championId: number | undefined) => LolmixBuildEnemy;
+};
+
+function createResolver(
+    data: LolmixAnalyzeResponse,
+    dataset: Dataset | undefined,
+): Resolver {
+    const cdn = dataset ? `${DDRAGON_CDN}/${dataset.version}/img` : undefined;
+    return {
+        item: (id) => {
+            const item = dataset?.itemData[id];
+            return {
+                id,
+                name:
+                    item?.name ??
+                    (id === NO_BOOTS_ITEM_ID ? "No boots" : `Item ${id}`),
+                iconUrl: item && cdn ? `${cdn}/item/${id}.png` : undefined,
+            };
+        },
+        spell: (id) => {
+            const spell = dataset?.summonerSpellData[id];
+            return {
+                id,
+                name: spell?.name ?? `Spell ${id}`,
+                iconUrl:
+                    spell && cdn ? `${cdn}/spell/${spell.id}.png` : undefined,
+            };
+        },
+        enemy: (slot, championId) => {
+            const responseEnemy =
+                data.enemies.find(
+                    (enemy) =>
+                        championId !== undefined &&
+                        enemy.champion_id === championId,
+                ) ?? data.enemies.find((enemy) => enemy.slot === slot);
+            const id = championId ?? responseEnemy?.champion_id;
+            const champion =
+                id !== undefined
+                    ? dataset?.championData[String(id)]
+                    : undefined;
+            return {
+                slot,
+                slotLabel: lolmixLaneLabel(slot),
+                championId: id,
+                championKey: champion ? String(id) : undefined,
+                name:
+                    responseEnemy?.champion_name ??
+                    champion?.name ??
+                    lolmixLaneLabel(slot),
+            };
+        },
+    };
+}
+
+function enemiesCount(known: number, total: number) {
+    return {
+        enemiesKnown: known,
+        enemiesTotal: total,
+        enemiesLabel: `${known} of ${total} enemies known`,
+    };
+}
+
+function skillSlots(sequence: string): LolmixBuildSkillSlot[] {
+    return /^[QWER]+$/.test(sequence)
+        ? (sequence.split("") as LolmixBuildSkillSlot[])
+        : [];
+}
+
+function hasContent(view: LolmixBuildView) {
+    return Boolean(
+        view.summoners ||
+        view.skills.start ||
+        view.skills.maxOrder ||
+        view.starter ||
+        view.boots ||
+        view.core ||
+        view.later.length,
+    );
+}

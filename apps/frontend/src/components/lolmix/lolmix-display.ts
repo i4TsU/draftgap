@@ -6,7 +6,10 @@ import type {
 
 export type LolmixDecisionPhase = "now" | "core" | "matchup" | "details";
 
-export type LolmixHeadlineMetric = "score" | "combined_wr";
+// Build options rank by pick rate; win rate is shown as information only.
+// "score" is kept for existing callers and is a deprecated alias of
+// "pick_rate": the delta score no longer ranks build options.
+export type LolmixHeadlineMetric = "pick_rate" | "score" | "combined_wr";
 export type LolmixRunePageKind = "pick" | "win" | "optimal";
 type LolmixCompletedItemSection =
     | "first_completed_item"
@@ -35,7 +38,7 @@ export const LOLMIX_SECTION_META: Record<string, LolmixSectionMeta> = {
     summoners: {
         title: "Summoners",
         phase: "now",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "summoners",
         order: 10,
     },
@@ -49,69 +52,70 @@ export const LOLMIX_SECTION_META: Record<string, LolmixSectionMeta> = {
     starters: {
         title: "Starter",
         phase: "now",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "pathStep",
         order: 30,
     },
     skill_early: {
         title: "Early Skills",
         phase: "now",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "skillEarly",
         order: 40,
     },
     first_completed_item: {
         title: "First Item",
         phase: "core",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "pathStep",
         order: 50,
     },
     boots: {
         title: "Boots",
         phase: "core",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "pathStep",
         order: 60,
     },
     second_item: {
         title: "Second Item",
         phase: "core",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "pathStep",
         order: 70,
     },
     third_item: {
         title: "Third Item",
         phase: "core",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "pathStep",
         order: 80,
     },
     fourth_item: {
         title: "Fourth Item",
         phase: "core",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "pathStep",
         order: 90,
     },
     skill_order: {
         title: "Skill Order",
         phase: "core",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "skillOrder",
         order: 95,
     },
     full_build: {
         title: "Full Build",
         phase: "core",
-        headline: "score",
+        headline: "pick_rate",
         renderer: "fullBuild",
         order: 100,
     },
     winning_items: {
-        title: "Winning Items",
-        phase: "matchup",
+        // Information only: not a matchup adaptation, so not in that phase.
+        title: "Late-game items",
+        phase: "details",
         headline: "combined_wr",
         renderer: "winningItems",
         order: 110,
@@ -131,6 +135,20 @@ const LOLMIX_BACKING_RUNE_SECTIONS = new Set([
     "runes_secondary",
     "stat_shards",
 ]);
+
+// Request-only pseudo sections and top-level blocks never render as lists.
+const LOLMIX_HIDDEN_SECTIONS = new Set(["build_plan", "rune_recommendation"]);
+
+// Lolalytics pseudo rows in the boots table: no boots bought (9999), tier-1
+// Boots when the game ended before an upgrade (1001), rune-granted (2422).
+export const LOLMIX_PSEUDO_BOOT_IDS: ReadonlySet<number> = new Set([
+    9999, 1001, 2422,
+]);
+
+// Sections that list options for information only: no option is badged as
+// the pick (late-game items are sorted by win rate, which is survivorship-
+// biased towards long, already-won games).
+const LOLMIX_UNBADGED_SECTIONS = new Set(["winning_items"]);
 
 export const LOLMIX_MIN_RECOMMENDED_PICK_RATE = 0.0001;
 // Rune pages must meet the optimizer's component evidence floor. Item pick
@@ -230,7 +248,7 @@ export function lolmixSectionMeta(sectionName: string): LolmixSectionMeta {
         LOLMIX_SECTION_META[sectionName] ?? {
             title: titleCase(sectionName),
             phase: "details",
-            headline: "score",
+            headline: "pick_rate",
             renderer: "generic",
             order: 500,
         }
@@ -238,11 +256,7 @@ export function lolmixSectionMeta(sectionName: string): LolmixSectionMeta {
 }
 
 export function visibleLolmixSections(data: LolmixAnalyzeResponse) {
-    return data.sections.filter(
-        (section) =>
-            section.entries.length > 0 &&
-            !LOLMIX_BACKING_RUNE_SECTIONS.has(section.name),
-    );
+    return data.sections.filter(isTopLevelSection);
 }
 
 export function visibleLolmixEntries(section: LolmixRecommendationSection) {
@@ -252,7 +266,22 @@ export function visibleLolmixEntries(section: LolmixRecommendationSection) {
 export function isLolmixRecommendationEligible(
     entry: LolmixRecommendationEntry,
 ) {
-    return entry.combined_pr >= LOLMIX_MIN_RECOMMENDED_PICK_RATE;
+    return (
+        entry.combined_pr >= LOLMIX_MIN_RECOMMENDED_PICK_RATE &&
+        !isLolmixPseudoBootEntry(entry)
+    );
+}
+
+export function isLolmixPseudoBootEntry(entry: LolmixRecommendationEntry) {
+    return entry.section === "boots" && LOLMIX_PSEUDO_BOOT_IDS.has(entry.id);
+}
+
+export function lolmixSectionBadgesPick(sectionName: string) {
+    return !LOLMIX_UNBADGED_SECTIONS.has(sectionName);
+}
+
+export function lolmixEntryPickRate(entry: LolmixRecommendationEntry) {
+    return entry.combined_pr > 0 ? entry.combined_pr : entry.overall_pr;
 }
 
 export function groupLolmixSections(
@@ -384,8 +413,8 @@ export function sortedLolmixEntries(
         (left, right) =>
             lolmixEntryValue(right, headline) -
                 lolmixEntryValue(left, headline) ||
-            right.total_n_max - left.total_n_max ||
-            right.combined_pr - left.combined_pr,
+            right.overall_pr - left.overall_pr ||
+            right.total_n_max - left.total_n_max,
     );
 }
 
@@ -393,7 +422,7 @@ export function lolmixRecommendedEntry(
     section: LolmixRecommendationSection | undefined,
     headline?: LolmixHeadlineMetric,
 ) {
-    if (!section) return;
+    if (!section || !lolmixSectionBadgesPick(section.name)) return;
 
     return sortedLolmixEntries(section, headline).find(
         isLolmixRecommendationEligible,
@@ -415,13 +444,13 @@ export function lolmixViableEntries(
     );
     if (eligible.length === 0) return [];
 
-    const maxPickRate = Math.max(...eligible.map((entry) => entry.combined_pr));
+    const maxPickRate = Math.max(...eligible.map(lolmixEntryPickRate));
     const threshold = maxPickRate * LOLMIX_VIABLE_PICK_RATE_RATIO;
     const maxEntries =
         options.maxEntries ?? LOLMIX_MAX_COLLAPSED_VIABLE_ENTRIES;
 
     return eligible
-        .filter((entry) => entry.combined_pr >= threshold)
+        .filter((entry) => lolmixEntryPickRate(entry) >= threshold)
         .slice(0, maxEntries);
 }
 
@@ -433,9 +462,10 @@ export function lolmixDisplayEntries(
         collapsedEntries?: readonly LolmixRecommendationEntry[];
     } = {},
 ) {
-    const recommended =
-        options.recommended ??
-        lolmixRecommendedEntry(section, options.headline);
+    const recommended = lolmixSectionBadgesPick(section.name)
+        ? (options.recommended ??
+          lolmixRecommendedEntry(section, options.headline))
+        : undefined;
     const collapsed =
         options.collapsedEntries ??
         lolmixViableEntries(section, { headline: options.headline });
@@ -500,10 +530,12 @@ export function lolmixCollapsedDisplayEntries(
     );
 }
 
+// Each step recommends its most-picked option. Completed-item steps are walked
+// in buy order and skip items already recommended for an earlier slot.
 export function lolmixBuildPathSteps(
     sections: LolmixRecommendationSection[],
 ): LolmixBuildPathStep[] {
-    const completedSelections = lolmixOptimizedCompletedItemPath(sections);
+    const completedSelections = lolmixPopularCompletedItemPath(sections);
     const usedCompletedIds = new Set<number>();
 
     return sections
@@ -562,9 +594,9 @@ export function lolmixHeadlineMetric(
     }
 
     return {
-        label: "Score",
-        value: formatLolmixSignedPercent(entry.score),
-        class: lolmixScoreClass(entry.score),
+        label: "Pick Rate",
+        value: formatLolmixPercent(lolmixEntryPickRate(entry)),
+        class: "text-neutral-200",
     };
 }
 
@@ -826,98 +858,27 @@ export function lolmixSectionByName(data: LolmixAnalyzeResponse, name: string) {
     return data.sections.find((section) => section.name === name);
 }
 
-function lolmixOptimizedCompletedItemPath(
+function lolmixPopularCompletedItemPath(
     sections: LolmixRecommendationSection[],
 ) {
     const byName = new Map(sections.map((section) => [section.name, section]));
-    const pools = LOLMIX_COMPLETED_ITEM_SECTIONS.map((sectionName) => {
+    const selections = new Map<string, LolmixRecommendationEntry>();
+    const usedIds = new Set<number>();
+
+    for (const sectionName of LOLMIX_COMPLETED_ITEM_SECTIONS) {
         const section = byName.get(sectionName);
-        return section
-            ? {
-                  sectionName,
-                  candidates: lolmixViableEntries(section, {
-                      maxEntries: Number.POSITIVE_INFINITY,
-                  }),
-              }
-            : undefined;
-    }).filter(
-        (
-            value,
-        ): value is {
-            sectionName: LolmixCompletedItemSection;
-            candidates: LolmixRecommendationEntry[];
-        } => !!value,
-    );
+        if (!section) continue;
+        const entry = lolmixViableEntries(section, {
+            headline: "pick_rate",
+            maxEntries: Number.POSITIVE_INFINITY,
+            excludedIds: usedIds,
+        })[0];
+        if (!entry) continue;
+        selections.set(sectionName, entry);
+        usedIds.add(entry.id);
+    }
 
-    let best: {
-        sectionName: string;
-        entry: LolmixRecommendationEntry;
-    }[] = [];
-
-    const visit = (
-        index: number,
-        usedIds: Set<number>,
-        choices: {
-            sectionName: string;
-            entry: LolmixRecommendationEntry;
-        }[],
-    ) => {
-        if (index >= pools.length) {
-            if (isBetterCompletedPath(choices, best)) {
-                best = [...choices];
-            }
-            return;
-        }
-
-        const pool = pools[index];
-        let picked = false;
-        for (const entry of pool.candidates) {
-            if (usedIds.has(entry.id)) continue;
-
-            picked = true;
-            usedIds.add(entry.id);
-            choices.push({
-                sectionName: pool.sectionName,
-                entry,
-            });
-            visit(index + 1, usedIds, choices);
-            choices.pop();
-            usedIds.delete(entry.id);
-        }
-
-        if (!picked) {
-            visit(index + 1, usedIds, choices);
-        }
-    };
-
-    visit(0, new Set(), []);
-
-    return new Map(best.map((choice) => [choice.sectionName, choice.entry]));
-}
-
-function isBetterCompletedPath(
-    candidate: { entry: LolmixRecommendationEntry }[],
-    current: { entry: LolmixRecommendationEntry }[],
-) {
-    const left = completedPathMetrics(candidate);
-    const right = completedPathMetrics(current);
-
-    if (left.count !== right.count) return left.count > right.count;
-    if (left.score !== right.score) return left.score > right.score;
-    if (left.pickRate !== right.pickRate) return left.pickRate > right.pickRate;
-    return left.sampleSize > right.sampleSize;
-}
-
-function completedPathMetrics(path: { entry: LolmixRecommendationEntry }[]) {
-    return path.reduce(
-        (total, choice) => ({
-            count: total.count + 1,
-            score: total.score + choice.entry.score,
-            pickRate: total.pickRate + choice.entry.combined_pr,
-            sampleSize: total.sampleSize + lolmixSampleSize(choice.entry),
-        }),
-        { count: 0, score: 0, pickRate: 0, sampleSize: 0 },
-    );
+    return selections;
 }
 
 function isCompletedItemSection(
@@ -932,13 +893,16 @@ function lolmixEntryValue(
     entry: LolmixRecommendationEntry,
     headline: LolmixHeadlineMetric,
 ) {
-    return headline === "combined_wr" ? entry.combined_wr : entry.score;
+    return headline === "combined_wr"
+        ? entry.combined_wr
+        : lolmixEntryPickRate(entry);
 }
 
 function isTopLevelSection(section: LolmixRecommendationSection) {
     return (
         section.entries.length > 0 &&
-        !LOLMIX_BACKING_RUNE_SECTIONS.has(section.name)
+        !LOLMIX_BACKING_RUNE_SECTIONS.has(section.name) &&
+        !LOLMIX_HIDDEN_SECTIONS.has(section.name)
     );
 }
 
