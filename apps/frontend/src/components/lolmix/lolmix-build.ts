@@ -108,7 +108,10 @@ export type LolmixBuildAdaptation = {
     shareTo: number;
     n: number | undefined;
     slotGames: number | undefined;
+    // Change in the option's win-rate gap to the other choices, matchup vs
+    // overall (fraction). The signal is set only when that change is real.
     wrSignal: "better" | "worse" | undefined;
+    wrDid: number | undefined;
 };
 
 export type LolmixBuildView = {
@@ -344,6 +347,7 @@ function planAdaptation(
         n: adaptation.n,
         slotGames: adaptation.slot_games,
         wrSignal: adaptation.wr_signal,
+        wrDid: adaptation.wr_did,
     };
 }
 

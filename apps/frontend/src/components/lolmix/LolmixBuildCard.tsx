@@ -240,8 +240,16 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
     const size = () => rowSize(props.size, props.compact);
     const core = () => props.view.core;
     const boots = () => props.view.boots;
-    const bootsInPath = () =>
-        core()?.path.some((item) => item.isBoots) ?? false;
+    // The path already shows the boots pick only when it holds that same boot;
+    // an older server's exact path may hold a different one.
+    const bootsInPath = () => {
+        const pickIds = boots()?.pick.items.map((item) => item.id) ?? [];
+        return (
+            core()?.path.some(
+                (item) => item.isBoots && pickIds.includes(item.id),
+            ) ?? false
+        );
+    };
 
     return (
         <Show when={core() || boots() || props.view.coreNote}>
@@ -696,8 +704,11 @@ const AdaptationNote: Component<{
                                 ? "text-winrate-good"
                                 : "text-winrate-meh",
                         )}
+                        title={wrSignalTitle(signal(), adaptation().wrDid)}
                     >
-                        {signal() === "better" ? "wins more" : "wins less"}
+                        {signal() === "better"
+                            ? "does better here"
+                            : "does worse here"}
                     </span>
                 )}
             </Show>
@@ -807,26 +818,23 @@ function coreLabel(core: LolmixBuildCore) {
     return core.items.map((item) => item.name).join(" + ");
 }
 
-// What the path share means. Plan paths count any boot as one step, so the
-// share is how often boots come at that step (any boot), not one exact boot;
-// fallback paths are exact.
+// What the path share means: the share of these games bought in this order.
+// Plan paths count any boot as the boots step, so the shown boot is only the
+// boots pick; older servers' fallback paths are exact.
 function coreOrderText(core: LolmixBuildCore, anyBoot: boolean) {
     if (core.pathShare === undefined || core.path.length === 0) {
         return undefined;
     }
     const percent = shortPercent(core.pathShare);
     const bootsStep = core.path.findIndex((item) => item.isBoots);
+    const short = `this order ${percent}`;
     if (bootsStep < 0) {
-        return {
-            short: `this order ${percent}`,
-            long: `This buy order in ${percent} of these games`,
-        };
+        return { short, long: `This buy order in ${percent} of these games` };
     }
-    const step = ordinal(bootsStep + 1);
     return {
-        short: `boots ${step} ${percent}`,
+        short,
         long: anyBoot
-            ? `Boots (any) at the ${step} step in ${percent} of these games`
+            ? `This buy order, with any boots as the ${ordinal(bootsStep + 1)} purchase, in ${percent} of these games`
             : `This exact buy order in ${percent} of these games`,
     };
 }
@@ -861,6 +869,16 @@ function wrFlagTitle(stats: LolmixBuildStats) {
     return stats.wrFlag === "higher"
         ? `Wins more than the other options${delta}`
         : `Wins less than the other options${delta}`;
+}
+
+// The signal is a change in the option's gap to the other choices, not a
+// claim that it has the higher win rate.
+function wrSignalTitle(signal: "better" | "worse", did: number | undefined) {
+    const amount =
+        did !== undefined
+            ? `${Math.abs(did * 100).toFixed(1)} points ${signal}`
+            : signal;
+    return `Relative to the other choices, its win rate is ${amount} in this matchup than overall`;
 }
 
 function adaptationTitle(adaptation: LolmixBuildAdaptation) {

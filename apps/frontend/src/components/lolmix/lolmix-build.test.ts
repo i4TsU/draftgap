@@ -156,6 +156,7 @@ const plan = parseLolmixBuildPlan({
             share_from: 0.416,
             share_to: 0.504,
             wr_signal: "worse",
+            wr_did: -0.02,
             top_in_matchup: true,
         },
         {
@@ -224,6 +225,7 @@ describe("lolmixBuildView from a build plan", () => {
         expect(summoners.label).toBe("Exhaust + Flash");
         expect(summoners.enemy.championKey).toBe("238");
         expect(summoners.wrSignal).toBe("worse");
+        expect(summoners.wrDid).toBe(-0.02);
         expect(boots.text).toBe("more common vs Zed");
         expect(boots.sectionLabel).toBe("Boots");
         expect(boots.wrSignal).toBeUndefined();
