@@ -16,14 +16,18 @@ import type {
 // Rune card: at most three distinct tabs, one keystone-level stats line, and
 // the page drawn like the client's rune editor (primary tree left, secondary
 // tree and shards right; every option shown, the pick in full colour) so it
-// can be copied by position. Lays out inside a container; `compact` fits the
-// grid in roughly 340x300 px.
+// can be copied by position. Every option sits in a fixed-size cell of a real
+// grid (keystone row and minor rows spread over the same width, shards in
+// three columns under the secondary tree), so positions line up like the
+// client's. Sizes come from CSS variables: `compact` fits roughly 340x300 px;
+// otherwise the hero sizes apply once the card is at least 28rem wide.
 
 export function LolmixRuneCard(props: {
     view: LolmixRuneView;
     selectedPageId: string | undefined; // undefined or unknown id → view.defaultPageId
     onSelectPage: (id: string) => void;
     compact?: boolean; // tighter spacing, no secondary text
+    hideEnemiesLabel?: boolean; // the parent already shows the enemy count
 }): JSX.Element {
     const page = createMemo(
         () =>
@@ -121,12 +125,17 @@ export function LolmixRuneCard(props: {
             <Show
                 when={
                     !props.compact &&
-                    (props.view.note || props.view.enemiesLabel)
+                    (props.view.note ||
+                        (props.view.enemiesLabel && !props.hideEnemiesLabel))
                 }
             >
                 <div class="flex flex-wrap justify-between gap-x-3 text-xs text-neutral-500">
                     <span>{props.view.note}</span>
-                    <Show when={props.view.enemiesLabel}>
+                    <Show
+                        when={
+                            props.view.enemiesLabel && !props.hideEnemiesLabel
+                        }
+                    >
                         <span title="Matchup data is available for these enemies">
                             {props.view.enemiesLabel}
                         </span>
@@ -200,6 +209,7 @@ function StatsLine(props: { page: LolmixRuneViewPage; compact?: boolean }) {
                 : undefined,
         ].filter((part): part is string => !!part);
     const advantage = () => props.page.advantage;
+    const treeShare = () => props.page.treeShare;
     return (
         <div
             class="flex flex-wrap items-baseline gap-x-2 text-xs text-neutral-300"
@@ -232,6 +242,17 @@ function StatsLine(props: { page: LolmixRuneViewPage; compact?: boolean }) {
                     </span>
                 )}
             </Show>
+            <Show when={treeShare()}>
+                {(tree) => (
+                    <span
+                        class="tabular-nums text-neutral-400"
+                        title="Share of all games, over every keystone, that take this tree as secondary. Lolalytics has no numbers for this keystone with this tree."
+                    >
+                        {tree().tree} secondary in{" "}
+                        {formatLolmixPercent(tree().share)} of all games
+                    </span>
+                )}
+            </Show>
         </div>
     );
 }
@@ -255,39 +276,61 @@ function formatPp(pp: number) {
 
 // --- grid --------------------------------------------------------------------
 
+// Cell sizes. Compact keeps the small card (~340x300). Full size: medium in a
+// narrow column, hero (keystone 54, minor 40, shard 26 px) from 28rem up.
+const GRID_SIZE_VARS = {
+    compact:
+        "[--rune-ks:28px] [--rune-minor:24px] [--rune-shard:16px] [--rune-gap:4px] [--rune-tree:16px]",
+    full: "[--rune-ks:44px] [--rune-minor:34px] [--rune-shard:24px] [--rune-gap:8px] [--rune-tree:18px] @md:[--rune-ks:54px] @md:[--rune-minor:40px] @md:[--rune-shard:26px] @md:[--rune-gap:10px] @md:[--rune-tree:20px]",
+} as const;
+
+type CellSize = "ks" | "minor" | "shard";
+
+const CELL_SIZE: Record<CellSize, string> = {
+    ks: "var(--rune-ks)",
+    minor: "var(--rune-minor)",
+    shard: "var(--rune-shard)",
+};
+
+// Primary column: four keystones wide. Secondary column: three minor runes
+// with wider gaps; the shards share its three columns.
+const PRIMARY_WIDTH = "calc(4 * var(--rune-ks) + 3 * var(--rune-gap))";
+const SECONDARY_WIDTH = "calc(3 * var(--rune-minor) + 4 * var(--rune-gap))";
+
 function RuneGrid(props: { grid: LolmixRuneGrid; compact?: boolean }) {
     return (
         <div
             class={cn(
-                "grid grid-cols-[auto_auto] justify-start",
+                "flex items-start",
                 props.compact ? "gap-x-4" : "gap-x-6 @md:gap-x-8",
+                props.compact ? GRID_SIZE_VARS.compact : GRID_SIZE_VARS.full,
             )}
         >
             <TreeColumn
                 tree={props.grid.primary}
                 compact={props.compact}
+                width={PRIMARY_WIDTH}
                 primary
             />
             <div
-                class={cn("flex flex-col", props.compact ? "gap-1.5" : "gap-2")}
+                class={cn("flex flex-col", props.compact ? "gap-2" : "gap-3")}
+                style={{ width: SECONDARY_WIDTH }}
             >
                 <TreeColumn
                     tree={props.grid.secondary}
                     compact={props.compact}
+                    width={SECONDARY_WIDTH}
                 />
                 <div
                     class={cn(
                         "flex flex-col",
-                        props.compact ? "gap-0.5" : "gap-1",
+                        props.compact ? "gap-1" : "gap-1.5",
                     )}
+                    aria-label="Shards"
                 >
                     <For each={props.grid.shards}>
                         {(row) => (
-                            <OptionRow
-                                row={row}
-                                color="#a3a3a3"
-                                size={props.compact ? "xs" : "sm"}
-                            />
+                            <OptionRow row={row} color="#d4d4d4" size="shard" />
                         )}
                     </For>
                 </div>
@@ -300,17 +343,28 @@ function TreeColumn(props: {
     tree: LolmixRuneTreeView;
     compact?: boolean;
     primary?: boolean;
+    width: string;
 }) {
     return (
-        <div class={cn("flex flex-col", props.compact ? "gap-1" : "gap-1.5")}>
+        <div
+            class={cn("flex flex-col", props.compact ? "gap-1.5" : "gap-2.5")}
+            style={{ width: props.width }}
+        >
             <div class="flex items-center gap-1.5">
                 <RuneIcon
                     src={props.tree.icon}
                     name={props.tree.name}
-                    class="h-4 w-4"
+                    class="shrink-0"
+                    style={{
+                        width: "var(--rune-tree)",
+                        height: "var(--rune-tree)",
+                    }}
                 />
                 <span
-                    class="text-xs font-medium"
+                    class={cn(
+                        "truncate font-medium",
+                        props.compact ? "text-xs" : "text-sm",
+                    )}
                     style={{ color: props.tree.color }}
                 >
                     {props.tree.name}
@@ -321,15 +375,7 @@ function TreeColumn(props: {
                     <OptionRow
                         row={row}
                         color={props.tree.color}
-                        size={
-                            props.primary && index() === 0
-                                ? props.compact
-                                    ? "lg-compact"
-                                    : "lg"
-                                : props.compact
-                                  ? "md-compact"
-                                  : "md"
-                        }
+                        size={props.primary && index() === 0 ? "ks" : "minor"}
                     />
                 )}
             </For>
@@ -337,22 +383,25 @@ function TreeColumn(props: {
     );
 }
 
-const SIZE_CLASSES = {
-    lg: "h-9 w-9",
-    "lg-compact": "h-7 w-7",
-    md: "h-7 w-7",
-    "md-compact": "h-6 w-6",
-    sm: "h-5 w-5",
-    xs: "h-4 w-4",
-} as const;
-
+// One row: equal-width columns spread over the column width, one fixed-size
+// cell per option, so the same position means the same column in every row.
 function OptionRow(props: {
     row: LolmixRuneRow;
     color: string;
-    size: keyof typeof SIZE_CLASSES;
+    size: CellSize;
 }) {
     return (
-        <div class="flex items-center gap-1" aria-label={props.row.label}>
+        <div
+            class="grid items-center justify-items-center"
+            style={{
+                "grid-template-columns": `repeat(${Math.max(
+                    props.row.options.length,
+                    3,
+                )}, minmax(0, 1fr))`,
+                "column-gap": "var(--rune-gap)",
+            }}
+            aria-label={props.row.label}
+        >
             <For each={props.row.options}>
                 {(option) => (
                     <OptionIcon
@@ -366,10 +415,16 @@ function OptionRow(props: {
     );
 }
 
+const MARKER_GLYPH: Record<string, string> = {
+    suggestion: "!",
+    swapped: "⇄",
+    alternate: "+",
+};
+
 function OptionIcon(props: {
     option: LolmixRuneOption;
     color: string;
-    size: keyof typeof SIZE_CLASSES;
+    size: CellSize;
 }) {
     const title = () =>
         [
@@ -383,17 +438,20 @@ function OptionIcon(props: {
     return (
         <span
             class={cn(
-                "relative inline-flex items-center justify-center rounded-full",
-                SIZE_CLASSES[props.size],
-                props.option.picked && "ring-2",
+                "relative inline-flex shrink-0 items-center justify-center rounded-full",
+                // The ring sits above neighbouring cells.
+                props.option.picked &&
+                    "z-10 ring-2 ring-offset-1 ring-offset-neutral-900",
                 props.option.changed &&
-                    "outline outline-2 outline-offset-1 outline-sky-400",
+                    "z-10 outline outline-2 outline-offset-2 outline-sky-400",
             )}
-            style={
-                props.option.picked
+            style={{
+                width: CELL_SIZE[props.size],
+                height: CELL_SIZE[props.size],
+                ...(props.option.picked
                     ? { "--tw-ring-color": props.color }
-                    : undefined
-            }
+                    : {}),
+            }}
             title={title()}
             aria-label={title()}
         >
@@ -402,19 +460,23 @@ function OptionIcon(props: {
                 name={props.option.name}
                 class={cn(
                     "h-full w-full",
-                    !props.option.picked && "opacity-35 grayscale",
+                    !props.option.picked && "opacity-50 grayscale",
                 )}
             />
             <Show when={props.option.marker}>
                 {(marker) => (
                     <span
                         class={cn(
-                            "absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full border border-neutral-900",
+                            "absolute -right-1 -top-1 z-20 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border border-neutral-900 px-0.5 text-[9px] font-bold leading-none text-neutral-900",
                             marker().kind === "alternate"
-                                ? "bg-neutral-300"
+                                ? "bg-neutral-200"
                                 : "bg-amber-400",
                         )}
-                    />
+                        title={marker().title}
+                        aria-hidden="true"
+                    >
+                        {MARKER_GLYPH[marker().kind] ?? "•"}
+                    </span>
                 )}
             </Show>
         </span>
@@ -425,6 +487,7 @@ function RuneIcon(props: {
     src: string | undefined;
     name: string;
     class?: string;
+    style?: JSX.CSSProperties;
 }) {
     const [failed, setFailed] = createSignal<string>();
     return (
@@ -433,6 +496,7 @@ function RuneIcon(props: {
                 "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full",
                 props.class,
             )}
+            style={props.style}
         >
             <Show
                 when={props.src && failed() !== props.src}

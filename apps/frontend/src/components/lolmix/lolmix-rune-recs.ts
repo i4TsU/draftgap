@@ -46,8 +46,12 @@ export type LolmixRuneViewPage = {
     reason: string;
     recommended: boolean;
     keystone: LolmixRuneKeystoneStats;
-    // Versus the recommended keystone; undefined on the recommended page.
+    // Versus the recommended keystone; undefined on the recommended page and
+    // on secondary-tree alternatives (their numbers span every keystone).
     advantage: LolmixRuneAdvantageView | undefined;
+    // Secondary-tree alternatives: how often the tree is taken, over all
+    // keystones' games.
+    treeShare: LolmixRuneTreeShareView | undefined;
     grid: LolmixRuneGrid;
     // The page is exactly Lolalytics' highest-win page.
     matchesLolalyticsWin: boolean;
@@ -72,6 +76,12 @@ export type LolmixRuneAdvantageView = {
     // Contributions in pp: overall keystone gap (trust-weighted) and draft.
     levelPp: number | undefined;
     draftPp: number | undefined;
+};
+
+export type LolmixRuneTreeShareView = {
+    tree: string;
+    // 0..1, share of all games (every keystone) using the tree as secondary.
+    share: number;
 };
 
 export type LolmixRuneVariantView = {
@@ -171,6 +181,10 @@ function recommendationView(
         const grid = gridFromSlots(page, page.slots, dataset, {
             markers: true,
         });
+        // A secondary-tree alternative has only tree numbers over every
+        // keystone: no advantage line (older servers still send one).
+        const treeAlternative = reason === "alt_secondary";
+        const treeShare = page.secondary_tree?.share;
         return {
             id: page.id,
             label: labels[index]!,
@@ -179,7 +193,7 @@ function recommendationView(
             recommended,
             keystone: keystoneStats(page, dataset),
             advantage:
-                recommended || !page.advantage
+                recommended || treeAlternative || !page.advantage
                     ? undefined
                     : {
                           pp: page.advantage.total * 100,
@@ -200,6 +214,16 @@ function recommendationView(
                                   ? undefined
                                   : page.advantage.draft * 100,
                       },
+            treeShare:
+                treeAlternative && treeShare !== undefined
+                    ? {
+                          tree: lolmixRuneTreeName(
+                              page.secondary_tree_id,
+                              dataset,
+                          ),
+                          share: treeShare,
+                      }
+                    : undefined,
             grid,
             matchesLolalyticsWin:
                 reason === "lolalytics_highest_win" ||
@@ -211,12 +235,24 @@ function recommendationView(
                           differsIn: winVariant.differs_in.map((slot) =>
                               slotLabel(slot, page.slots, winVariant.slots),
                           ),
-                          grid: gridFromSlots(page, winVariant.slots, dataset, {
-                              markers: false,
-                              changed: new Set(
-                                  changedIds(page.slots, winVariant.slots),
-                              ),
-                          }),
+                          grid: gridFromSlots(
+                              {
+                                  primary_tree_id:
+                                      winVariant.primary_tree_id ??
+                                      page.primary_tree_id,
+                                  secondary_tree_id:
+                                      winVariant.secondary_tree_id ??
+                                      page.secondary_tree_id,
+                              },
+                              winVariant.slots,
+                              dataset,
+                              {
+                                  markers: false,
+                                  changed: new Set(
+                                      changedIds(page.slots, winVariant.slots),
+                                  ),
+                              },
+                          ),
                       }
                     : undefined,
             key: page.key,
@@ -252,21 +288,14 @@ function orderPages(recommendation: LolmixRuneRecommendation) {
     return [recommended!, ...pages];
 }
 
-// At most three tabs. The engine may send the recommended page, two family
-// alternatives and Lolalytics' highest-win page; the highest-win page must
-// stay reachable, so the weakest family alternative gives way.
+// Guard only: the engine already sends at most three pages, giving the
+// highest-win entry the last slot when it needs one.
 function capPages(pages: LolmixRunePage[]) {
-    const unique = pages.filter(
-        (page, index) => pages.findIndex((p) => p.id === page.id) === index,
-    );
-    if (unique.length <= LOLMIX_RUNE_MAX_PAGES) return unique;
-    const [recommended, ...rest] = unique;
-    const win = rest.find((page) => page.reason === "lolalytics_highest_win");
-    const others = rest.filter((page) => page !== win);
-    const kept = win
-        ? [...others.slice(0, LOLMIX_RUNE_MAX_PAGES - 2), win]
-        : others.slice(0, LOLMIX_RUNE_MAX_PAGES - 1);
-    return [recommended!, ...kept];
+    return pages
+        .filter(
+            (page, index) => pages.findIndex((p) => p.id === page.id) === index,
+        )
+        .slice(0, LOLMIX_RUNE_MAX_PAGES);
 }
 
 function keystoneName(page: LolmixRunePage, dataset: Dataset | undefined) {
@@ -568,6 +597,7 @@ function fallbackView(
                 recommended: kind === "pick",
                 keystone: legacyKeystone(entry, keystoneId, dataset),
                 advantage: undefined,
+                treeShare: undefined,
                 grid: gridFromSlots(
                     {
                         primary_tree_id: primaryTree,

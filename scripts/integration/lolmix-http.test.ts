@@ -11,7 +11,9 @@ import {
   parseLolmixResponse,
 } from "../../apps/frontend/src/api/lolmix-api";
 import {
+  lolmixRunePageDisplayEntries,
   lolmixRunePageRecommendedEntry,
+  parseLolmixReadableRunePage,
   lolmixWarningLines,
   parseLolmixRunePageKey,
   visibleLolmixSections,
@@ -218,16 +220,20 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     const runes = result.data.sections.find(
       (section) => section.name === "rune_page",
     )!;
-    // The server curates the legacy section to the overall Most Picked and
-    // Highest Win pages; equal keystone-level context keeps Most Picked first.
+    // This plan-unaware request is what the installed EXE sends. Lolalytics'
+    // highest-win page uses another keystone (Dark Harvest vs Electrocute), so
+    // the server sends only Most Picked: through the unchanged display helpers
+    // the default tab is "Most Picked", never another keystone's page.
     const recommended = lolmixRunePageRecommendedEntry(runes)!;
     expect(parseLolmixRunePageKey(recommended.name)?.kind).toBe("pick");
+    expect(parseLolmixReadableRunePage(recommended.name)?.kind).toBe(
+      "Most Picked",
+    );
     expect(
       runes.entries.map((page) => parseLolmixRunePageKey(page.name)?.kind),
-    ).toEqual(["pick", "win"]);
-    const [pickPage, winPage] = runes.entries;
-    expect(winPage!.context_wr).toBe(pickPage!.context_wr);
-    expect(winPage!.combined_wr).toBe(pickPage!.combined_wr);
+    ).toEqual(["pick"]);
+    const tabs = lolmixRunePageDisplayEntries(runes);
+    expect(tabs.map((tab) => tab.recommended)).toEqual([true]);
     expect(parseLolmixRunePageKey(recommended.name)?.shards).toEqual([
       5008, 5008, 5001,
     ]);
@@ -249,7 +255,7 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     const runes = parsed.sections.find(
       (section) => section.name === "rune_page",
     )!;
-    expect(runes.entries).toHaveLength(2);
+    expect(runes.entries).toHaveLength(1);
   });
 
   test("plan-aware request returns build_plan and rune_recommendation without a build_plan section", async () => {
@@ -278,6 +284,13 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
       raw.sections as { name: string; entries: { id: number }[] }[]
     ).find((section) => section.name === "summoners")!;
     expect(summoners.entries.map((entry) => entry.id)).toEqual([4, 32]);
+    // Plan-aware clients keep both legacy rune pages, pick first.
+    const runePages = (
+      raw.sections as { name: string; entries: { name: string }[] }[]
+    ).find((section) => section.name === "rune_page")!;
+    expect(
+      runePages.entries.map((page) => parseLolmixRunePageKey(page.name)?.kind),
+    ).toEqual(["pick", "win"]);
     expect(parseLolmixResponse(raw)).toBeDefined();
   });
 
@@ -321,9 +334,9 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
   });
 
   test("a response without the optional blocks still drives both cards from legacy sections", async () => {
-    // An older server sends neither block; simulate it by removing them from
-    // this server's response before the client parses it.
-    const raw = await postRaw(payload);
+    // An older server sends neither block, and both legacy rune pages; simulate
+    // it by removing the blocks from this server's plan-aware response.
+    const raw = await postRaw({ ...payload, sections: planAwareSections });
     delete raw.build_plan;
     delete raw.rune_recommendation;
     const parsed = parseLolmixResponse(raw)!;

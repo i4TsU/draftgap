@@ -257,6 +257,33 @@ describe("parseLolmixRuneRecommendation", () => {
         expect(parsed.draft?.failed_slots).toEqual(["lane"]);
     });
 
+    test("reads tree scope and a variant's own trees when sent", () => {
+        const page = runePage({
+            secondary_tree: {
+                tree_id: 8400,
+                share: 0.6,
+                wr: 0.5,
+                scope: "all_keystones",
+            },
+            variants: [
+                {
+                    id: "8008-8400:lolalytics_highest_win",
+                    kind: "lolalytics_highest_win",
+                    primary_tree_id: 8000,
+                    secondary_tree_id: 8300,
+                    slots: slots({ ...LT_PAGE, secondary: [8345, 8347] }),
+                    differs_in: ["secondary1", "secondary2"],
+                },
+            ],
+        });
+        const parsed = parseLolmixRuneRecommendation(recommendation([page]))!;
+        expect(parsed.pages[0]!.secondary_tree?.scope).toBe("all_keystones");
+        expect(parsed.pages[0]!.variants[0]!.secondary_tree_id).toBe(8300);
+        // Older servers send neither.
+        const old = parseLolmixRuneRecommendation(recommendation([GRASP]))!;
+        expect(old.pages[0]!.variants[0]!.secondary_tree_id).toBeUndefined();
+    });
+
     test("rejects unknown versions and non-objects without throwing", () => {
         expect(
             parseLolmixRuneRecommendation(
@@ -372,6 +399,13 @@ describe("lolmixRuneView from rune_recommendation", () => {
             reason: "alt_secondary",
             secondary_tree_id: 8300,
             slots: slots({ ...LT_PAGE, secondary: [8345, 8347] }),
+            secondary_tree: {
+                tree_id: 8300,
+                share: 0.43,
+                wr: 0.51,
+                scope: "all_keystones",
+            },
+            // Older servers sent an all-keystone tree advantage here.
             advantage: { total: 0.0003, z: 0.28 },
         });
         const view = lolmixRuneView(
@@ -385,8 +419,43 @@ describe("lolmixRuneView from rune_recommendation", () => {
             "Lethal Tempo · Inspiration",
         ]);
         expect(view.pages[1]!.tag).toBe("Alternative secondary");
-        expect(view.pages[1]!.advantage?.versus).toBe("Lethal Tempo · Resolve");
         expect(view.pages[1]!.grid.secondary.name).toBe("Inspiration");
+        // Tree numbers span every keystone: a share, never a pp advantage.
+        expect(view.pages[1]!.advantage).toBeUndefined();
+        expect(view.pages[1]!.treeShare).toEqual({
+            tree: "Inspiration",
+            share: 0.43,
+        });
+        expect(view.pages[0]!.treeShare).toBeUndefined();
+    });
+
+    test("a highest-win variant on another secondary tree draws that tree", () => {
+        const page = runePage({
+            id: "8021-8400",
+            reason: "alt_keystone",
+            variants: [
+                {
+                    id: "8021-8400:lolalytics_highest_win",
+                    kind: "lolalytics_highest_win",
+                    primary_tree_id: 8000,
+                    secondary_tree_id: 8300,
+                    slots: slots({ ...LT_PAGE, secondary: [8345, 8347] }),
+                    differs_in: ["secondary1", "secondary2"],
+                },
+            ],
+        });
+        const view = lolmixRuneView(
+            response({ rune_recommendation: recommendation([page]) }),
+            undefined,
+        )!;
+        const variant = view.pages[0]!.variant!;
+        expect(view.pages[0]!.grid.secondary.name).toBe("Resolve");
+        expect(variant.grid.secondary.name).toBe("Inspiration");
+        expect(picked(variant.grid).secondary).toEqual([undefined, 8345, 8347]);
+        expect(variant.differsIn).toEqual([
+            "Secondary row 2",
+            "Secondary row 3",
+        ]);
     });
 
     test("identical labels never reach two tabs", () => {
@@ -516,7 +585,7 @@ describe("lolmixRuneView from rune_recommendation", () => {
         expect(option.marker?.kind).toBe("swapped");
     });
 
-    test("caps at three tabs and keeps Lolalytics' highest-win entry", () => {
+    test("shows Lolalytics' highest-win entry and guards at three tabs", () => {
         const win = runePage({
             id: "lolalytics-win-8005-8400",
             role: "alternative",
@@ -534,16 +603,10 @@ describe("lolmixRuneView from rune_recommendation", () => {
         });
         const view = lolmixRuneView(
             response({
-                rune_recommendation: recommendation([
-                    runePage(),
-                    FF,
-                    GRASP,
-                    win,
-                ]),
+                rune_recommendation: recommendation([runePage(), FF, win]),
             }),
             undefined,
         )!;
-        expect(view.pages).toHaveLength(LOLMIX_RUNE_MAX_PAGES);
         expect(view.pages.map((page) => page.id)).toEqual([
             "8008-8400",
             "8021-8400",
@@ -553,6 +616,20 @@ describe("lolmixRuneView from rune_recommendation", () => {
         expect(last.label).toBe("Press the Attack");
         expect(last.tag).toBe("Lolalytics highest win");
         expect(last.matchesLolalyticsWin).toBe(true);
+
+        // The engine sends at most three; anything beyond is cut.
+        const guarded = lolmixRuneView(
+            response({
+                rune_recommendation: recommendation([
+                    runePage(),
+                    FF,
+                    GRASP,
+                    win,
+                ]),
+            }),
+            undefined,
+        )!;
+        expect(guarded.pages).toHaveLength(LOLMIX_RUNE_MAX_PAGES);
     });
 
     test("default_page_id decides which page comes first", () => {

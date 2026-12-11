@@ -68,6 +68,10 @@ export type LolmixRuneVariant = {
     kind: string;
     label: string | undefined;
     key: string | undefined;
+    // Sent by newer servers: a highest-win variant of a derived page may use
+    // another secondary tree than its page.
+    primary_tree_id: number | undefined;
+    secondary_tree_id: number | undefined;
     slots: LolmixRuneSlot[];
     differs_in: string[];
     keystone: LolmixRuneKeystone | undefined;
@@ -83,8 +87,14 @@ export type LolmixRunePage = {
     secondary_tree_id: number;
     slots: LolmixRuneSlot[];
     keystone: LolmixRuneKeystone | undefined;
+    // Tree numbers are marginal over every keystone ("all_keystones"), not
+    // this page's.
     secondary_tree:
-        | { tree_id: number | undefined; share: number | undefined }
+        | {
+              tree_id: number | undefined;
+              share: number | undefined;
+              scope: string | undefined;
+          }
         | undefined;
     advantage: LolmixRuneAdvantage | undefined;
     switch_eligible: boolean;
@@ -182,6 +192,7 @@ function parsePage(value: unknown): LolmixRunePage | undefined {
             ? {
                   tree_id: asNumber(secondary.tree_id),
                   share: asNumber(secondary.share),
+                  scope: asString(secondary.scope),
               }
             : undefined,
         advantage: parseAdvantage(record.advantage),
@@ -206,6 +217,8 @@ function parseVariant(value: unknown): LolmixRuneVariant | undefined {
         kind,
         label: asString(record.label),
         key: asString(record.key),
+        primary_tree_id: asNumber(record.primary_tree_id),
+        secondary_tree_id: asNumber(record.secondary_tree_id),
         slots,
         differs_in: asStrings(record.differs_in),
         keystone: parseKeystone(record.keystone),
