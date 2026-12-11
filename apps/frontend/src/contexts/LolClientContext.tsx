@@ -365,9 +365,37 @@ export const createLolClientContext = () => {
     const localSpells = createMemo(() =>
         localSummonerSpells(champSelectSession),
     );
+    // The client's timer is a snapshot that changes only when champ select
+    // itself changes, so count down locally from when each snapshot arrived.
+    const [timerSeenAtMs, setTimerSeenAtMs] = createSignal(Date.now());
+    const [clockMs, setClockMs] = createSignal(Date.now());
+    createEffect(
+        on(
+            () => [
+                champSelectSession.timer.phase,
+                champSelectSession.timer.adjustedTimeLeftInPhase,
+                champSelectSession.timer.internalNowInEpochMs,
+            ],
+            () => {
+                const now = Date.now();
+                batch(() => {
+                    setTimerSeenAtMs(now);
+                    setClockMs(now);
+                });
+            },
+        ),
+    );
+    createEffect(() => {
+        if (!inChampSelect()) return;
+        const interval = setInterval(() => setClockMs(Date.now()), 1000);
+        onCleanup(() => clearInterval(interval));
+    });
     const secondsLeft = () =>
         inChampSelect()
-            ? champSelectSecondsLeft(champSelectSession.timer)
+            ? champSelectSecondsLeft(
+                  champSelectSession.timer,
+                  Math.max(0, clockMs() - timerSeenAtMs()),
+              )
             : undefined;
 
     const autoStage = createMemo(() =>

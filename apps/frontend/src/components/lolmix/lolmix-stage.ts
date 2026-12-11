@@ -103,9 +103,11 @@ export function deriveAutoGameStage(input: {
             : "drafting";
     }
 
-    if (clientState === "MainMenu") {
+    if (clientState === "MainMenu" || clientState === "NotFound") {
         // Without a gameflow signal, a session that ended after every pick
-        // was locked is assumed to have started the game.
+        // was locked is assumed to have started the game. "NotFound" covers
+        // League's "close client during game" setting, where the client
+        // exits when the game starts.
         return GAME_STARTING_TIMER_PHASES.has(session.timer.phase) &&
             isLocalPickCompleted(session)
             ? "game"

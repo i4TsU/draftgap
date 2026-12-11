@@ -76,10 +76,10 @@ export function LolmixRuneCard(props: {
                                 page={tab}
                                 selected={tab.id === page().id}
                                 compact={props.compact}
-                                onSelect={() => {
-                                    setShowVariant(false);
-                                    props.onSelectPage(tab.id);
-                                }}
+                                // The highest-win choice is keyed by page,
+                                // so another tab shows its own page and the
+                                // choice is still there on the way back.
+                                onSelect={() => props.onSelectPage(tab.id)}
                             />
                         )}
                     </For>
