@@ -19,6 +19,7 @@ import {
     PickOptionsContextMenuContent,
 } from "./PickOptions";
 import { TeamOptions, TeamOptionsContextMenuContent } from "./TeamOptions";
+import { BanRow } from "./BanRow";
 
 function MobilePickSlot(props: { team: Team; index: number }) {
     const { allyTeam, opponentTeam, selection, select } = useDraft();
@@ -120,35 +121,42 @@ function MobileTeamRow(props: { team: Team }) {
             : opponentDraftAnalysis()?.totalRating;
 
     return (
-        <div class="relative flex items-center gap-1.5 pt-1.5 pb-1">
+        <div class="relative pt-1.5 pb-1">
             <DamageDistributionBar team={props.team} />
-            <ContextMenu>
-                <ContextMenuTrigger
-                    as="div"
-                    class="flex flex-col w-12 shrink-0 leading-tight uppercase"
-                >
-                    <span class="text-xs text-neutral-400">{props.team}</span>
-                    <CountUp
-                        value={rating() ? ratingToWinrate(rating()!) : 0.5}
-                        formatFn={(value) => (value * 100).toFixed(1)}
-                        class={`${getRatingClass(
-                            rating() ?? 0,
-                        )} text-lg transition-colors duration-500`}
-                        style={{
-                            "font-variant-numeric": "tabular-nums",
-                        }}
-                    />
-                </ContextMenuTrigger>
-                <TeamOptionsContextMenuContent team={props.team} />
-            </ContextMenu>
-            <div class="flex flex-1 gap-1 justify-between">
-                <For each={[0, 1, 2, 3, 4]}>
-                    {(index) => (
-                        <MobilePickSlot team={props.team} index={index} />
-                    )}
-                </For>
+            <div class="flex items-center gap-1.5">
+                <ContextMenu>
+                    <ContextMenuTrigger
+                        as="div"
+                        class="flex flex-col w-12 shrink-0 leading-tight uppercase"
+                    >
+                        <span class="text-xs text-neutral-400">
+                            {props.team}
+                        </span>
+                        <CountUp
+                            value={rating() ? ratingToWinrate(rating()!) : 0.5}
+                            formatFn={(value) => (value * 100).toFixed(1)}
+                            class={`${getRatingClass(
+                                rating() ?? 0,
+                            )} text-lg transition-colors duration-500`}
+                            style={{
+                                "font-variant-numeric": "tabular-nums",
+                            }}
+                        />
+                    </ContextMenuTrigger>
+                    <TeamOptionsContextMenuContent team={props.team} />
+                </ContextMenu>
+                <div class="flex flex-1 gap-1 justify-between">
+                    <For each={[0, 1, 2, 3, 4]}>
+                        {(index) => (
+                            <MobilePickSlot team={props.team} index={index} />
+                        )}
+                    </For>
+                </div>
+                <TeamOptions team={props.team} class="static shrink-0 -mr-1" />
             </div>
-            <TeamOptions team={props.team} class="static shrink-0 -mr-1" />
+            {/* The sidebar holds the ban slots on wide screens; this is the
+                only way into ban selection and per-slot resets here. */}
+            <BanRow team={props.team} class="mt-1 ml-[3.375rem] mr-8" />
         </div>
     );
 }

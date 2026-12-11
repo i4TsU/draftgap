@@ -8,7 +8,7 @@ import {
 } from "solid-heroicons/solid-mini";
 import { Role } from "@draftgap/core/src/models/Role";
 import { Team } from "@draftgap/core/src/models/Team";
-import { useDraft } from "../../contexts/DraftContext";
+import { getPickedChampionKey, useDraft } from "../../contexts/DraftContext";
 import { useDataset } from "../../contexts/DatasetContext";
 import { useUser } from "../../contexts/UserContext";
 import { championName } from "../../utils/i18n";
@@ -49,6 +49,11 @@ export function ChampionContextMenuContent(props: Props) {
         );
     const isBanned = () =>
         [...bans.ally, ...bans.opponent].includes(props.championKey);
+    // A locked pick can't also be banned (a hover can still be banned).
+    const isLockedPick = () =>
+        [...allyTeam, ...opponentTeam].some(
+            (p) => getPickedChampionKey(p) === props.championKey,
+        );
 
     const canPick = (team: Team) => getNextPick(team) !== -1;
     const canBan = (team: Team) => getNextBan(team) !== -1;
@@ -81,14 +86,18 @@ export function ChampionContextMenuContent(props: Props) {
                         <span>Pick for opponent</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                        disabled={!canBan("ally") || isBanned()}
+                        disabled={
+                            !canBan("ally") || isBanned() || isLockedPick()
+                        }
                         onSelect={() => addBan("ally", props.championKey)}
                     >
                         <DropdownMenuIcon path={noSymbol} />
                         <span>Ban for ally</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                        disabled={!canBan("opponent") || isBanned()}
+                        disabled={
+                            !canBan("opponent") || isBanned() || isLockedPick()
+                        }
                         onSelect={() => addBan("opponent", props.championKey)}
                     >
                         <DropdownMenuIcon path={noSymbol} />
@@ -107,9 +116,7 @@ export function ChampionContextMenuContent(props: Props) {
                         }
                     >
                         <DropdownMenuIcon path={star} />
-                        <span>
-                            {favourite() ? "Unfavourite" : "Favourite"}
-                        </span>
+                        <span>{favourite() ? "Unfavourite" : "Favourite"}</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
                         <a
