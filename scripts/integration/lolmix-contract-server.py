@@ -9,6 +9,7 @@ import threading
 
 from lolmix import server
 from lolmix.core import analyze, export
+from lolmix.core import runes as rune_data
 from lolmix.core.types import CombinedEntry, CombinedReport, Entry
 
 
@@ -22,14 +23,16 @@ class Catalog:
         return self.champions[key]
 
 
-def entry(entry_id: int, section: str, name: str) -> CombinedEntry:
+def entry(
+    entry_id: int, section: str, name: str, *, overall_pr: float = 0.42
+) -> CombinedEntry:
     return CombinedEntry(
         id=entry_id,
         name=name,
         section=section,
         score=0.034,
         overall_wr=0.512,
-        overall_pr=0.42,
+        overall_pr=overall_pr,
         overall_delta=0.012,
         overall_n=1200,
         combined_wr=0.527,
@@ -48,20 +51,87 @@ def entry(entry_id: int, section: str, name: str) -> CombinedEntry:
     )
 
 
-def synthetic_analysis(*_args, **_kwargs):
-    rune_key = (
-        "rune_page:v2;kind={kind};pri_path=1;sec_path=0;"
-        "primary=8112_8139_8140_8106;secondary=9105_8017;shards=5008_5008_5001"
+PICK_PAGE = ((8112, 8139, 8140, 8106), (9105, 8017), (5008, 5008, 5001))
+WIN_PAGE = ((8128, 8126, 8140, 8106), (9105, 8017), (5008, 5008, 5001))
+
+
+def rune_key(kind: str, page: tuple) -> str:
+    primary, secondary, shards = page
+    return rune_data.encode_rune_page(
+        rune_data.RunePage(
+            kind=kind,
+            primary_path=1,
+            secondary_path=0,
+            primary=primary,
+            secondary=secondary,
+            shards=shards,
+        )
     )
+
+
+def raw_payload(n: int, *, summaries: bool) -> dict:
+    """A small Lolalytics-shaped page: rune stats, summary pages, spells."""
+    stats: dict[str, list] = {}
+    for path in rune_data.RUNE_PATHS:
+        for slot in path.slots:
+            for rune_id in slot.rune_ids:
+                if slot.key != "keystone":
+                    stats[str(rune_id)] = [[1.0, 50.0, n // 100]] * 2
+    for rune_id, pr in ((8139, 60.0), (8140, 70.0), (8106, 60.0), (8126, 20.0)):
+        stats[str(rune_id)] = [[pr, 51.0, int(n * pr / 100)], [1.0, 50.0, n // 100]]
+    for rune_id in (9105, 8017):
+        stats[str(rune_id)] = [[1.0, 50.0, n // 100], [50.0, 51.0, n // 2]]
+    stats["8112"] = [[70.0, 51.0, int(n * 0.7)], [0, 0, 0]]
+    stats["8128"] = [[25.0, 52.0, n // 4], [0, 0, 0]]
+    stats.update(
+        {
+            "5008": [[80.0, 51.0, int(n * 0.8)]],
+            "5008f": [[90.0, 51.0, int(n * 0.9)]],
+            "5001": [[60.0, 51.0, int(n * 0.6)]],
+        }
+    )
+    raw: dict = {
+        "header": {"n": n, "wr": 51.2},
+        "runes": {"stats": stats},
+        "spells": [
+            ["4_14", 52.0, 60.0, n * 6 // 10],
+            ["4_12", 50.0, 30.0, n * 3 // 10],
+        ],
+    }
+    if summaries:
+        raw["summary"] = {
+            kind: {
+                "runes": {
+                    "n": n * share // 100,
+                    "wr": wr,
+                    "set": {"pri": list(pri), "sec": list(sec), "mod": list(mod)},
+                }
+            }
+            for kind, (pri, sec, mod), share, wr in (
+                ("pick", PICK_PAGE, 70, 51.0),
+                ("win", WIN_PAGE, 25, 52.0),
+            )
+        }
+    return raw
+
+
+def synthetic_analysis(*_args, **_kwargs):
     report = CombinedReport(
         sections={
-            "summoners": [entry(4, "summoners", "Flash + Ignite")],
-            "rune_page": [
-                entry(1, "rune_page", rune_key.format(kind="pick")),
-                entry(2, "rune_page", rune_key.format(kind="win")),
-                entry(3, "rune_page", rune_key.format(kind="optimal")),
+            "summoners": [
+                entry(4, "summoners", "Flash + Ignite"),
+                # Below the legacy pick floor: hidden from plan-unaware clients.
+                entry(32, "summoners", "Flash + Ghost", overall_pr=0.004),
             ],
-            "keystones": [entry(8112, "keystones", "Electrocute")],
+            "rune_page": [
+                entry(1, "rune_page", rune_key("pick", PICK_PAGE)),
+                entry(2, "rune_page", rune_key("win", WIN_PAGE)),
+                entry(3, "rune_page", rune_key("optimal", PICK_PAGE)),
+            ],
+            "keystones": [
+                entry(8112, "keystones", "Electrocute"),
+                entry(8128, "keystones", "Dark Harvest"),
+            ],
             "winning_items": [entry(3031, "winning_items", "Infinity Edge")],
         }
     )
@@ -70,7 +140,12 @@ def synthetic_analysis(*_args, **_kwargs):
             "jungle", "Kha'Zix", ValueError("synthetic matchup unavailable")
         )
     ]
-    return report, failures, {}, {}
+    overall_raw = raw_payload(200_000, summaries=True)
+    vs_raw = {
+        "lane": raw_payload(20_000, summaries=False),
+        "top": raw_payload(20_000, summaries=False),
+    }
+    return report, failures, overall_raw, vs_raw
 
 
 def main() -> None:
