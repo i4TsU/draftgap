@@ -4,12 +4,21 @@ import { cn } from "../../utils/style";
 
 const DDRAGON_CDN = "https://ddragon.leagueoflegends.com/cdn";
 
-type IconSize = "xs" | "sm" | "md";
+export type IconSize = "xs" | "sm" | "md" | "lg";
 
 const SIZE_CLASS: Record<IconSize, string> = {
     xs: "h-4 w-4 text-[8px]",
     sm: "h-5 w-5 text-[9px]",
     md: "h-7 w-7 text-[10px]",
+    lg: "h-10 w-10 text-xs",
+};
+
+// Skill badges are letters, not art: one step smaller than item icons at lg.
+const SKILL_SIZE_CLASS: Record<IconSize, string> = {
+    xs: SIZE_CLASS.xs,
+    sm: SIZE_CLASS.sm,
+    md: "h-7 w-7 text-xs",
+    lg: "h-8 w-8 text-sm",
 };
 
 const TILE_CLASS =
@@ -141,8 +150,7 @@ export const SkillBadge: Component<{
         class={cn(
             "relative grid shrink-0 place-items-center rounded-sm font-bold ring-1",
             SKILL_CLASS[props.slot],
-            SIZE_CLASS[props.size ?? "md"],
-            props.size === "md" || props.size === undefined ? "text-xs" : "",
+            SKILL_SIZE_CLASS[props.size ?? "md"],
             props.class,
         )}
         title={
@@ -152,7 +160,12 @@ export const SkillBadge: Component<{
     >
         {props.slot}
         <Show when={props.level}>
-            <span class="absolute -bottom-1 -right-1 rounded-sm bg-neutral-900 px-0.5 text-[8px] leading-none text-neutral-400">
+            <span
+                class={cn(
+                    "absolute -bottom-1 -right-1 rounded-sm bg-neutral-900 px-0.5 leading-none text-neutral-400",
+                    props.size === "lg" ? "text-[10px]" : "text-[8px]",
+                )}
+            >
                 {props.level}
             </span>
         </Show>

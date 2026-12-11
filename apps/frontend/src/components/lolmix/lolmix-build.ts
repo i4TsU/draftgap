@@ -134,6 +134,9 @@ export type LolmixBuildView = {
     starter: LolmixBuildChoice<LolmixBuildItemOption> | undefined;
     boots: LolmixBuildChoice<LolmixBuildItemOption> | undefined;
     core: LolmixBuildCore | undefined;
+    // Why the plan has no core: "boots_unknown" when the boots table was
+    // missing, so boots could not be told apart from core items.
+    coreNote?: "boots_unknown";
     coreAlternatives: LolmixBuildCore[];
     later: LolmixBuildLaterSlot[];
     adaptations: LolmixBuildAdaptation[];
@@ -257,6 +260,10 @@ function planView(
         starter: choice(plan.starter, itemOption),
         boots: choice(plan.boots, itemOption),
         core: plan.core && planCore(plan.core, resolver, bootIds),
+        coreNote:
+            !plan.core && plan.notes.includes("core_omitted_boots_unknown")
+                ? "boots_unknown"
+                : undefined,
         coreAlternatives: plan.core_alternatives.map((core) =>
             planCore(core, resolver, bootIds),
         ),

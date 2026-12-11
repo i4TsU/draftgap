@@ -229,6 +229,25 @@ describe("lolmixBuildView from a build plan", () => {
         expect(boots.wrSignal).toBeUndefined();
     });
 
+    test("says why the core is missing when boots were unknown", () => {
+        expect(view.coreNote).toBeUndefined();
+        const noBoots = lolmixBuildView(
+            {
+                ...base,
+                build_plan: {
+                    ...plan,
+                    core: undefined,
+                    core_alternatives: [],
+                    boots: undefined,
+                    notes: ["core_omitted_boots_unknown"],
+                },
+            },
+            dataset,
+        )!;
+        expect(noBoots.core).toBeUndefined();
+        expect(noBoots.coreNote).toBe("boots_unknown");
+    });
+
     test("works without a dataset", () => {
         const bare = lolmixBuildView({ ...base, build_plan: plan }, undefined)!;
         expect(bare.starter?.pick.items[0]).toEqual({

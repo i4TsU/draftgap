@@ -11,68 +11,146 @@ import type {
     LolmixBuildStats,
     LolmixBuildView,
 } from "./lolmix-build";
-import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
+import {
+    IconSize,
+    ItemIcon,
+    SkillBadge,
+    SummonerSpellIcon,
+} from "./LolmixIcons";
 
 // Build card rows. Popularity picks the build: icons come first, pick shares
 // and minutes are small text, win rate only shows as an up/down marker when
 // the gap is real, and sample sizes live in tooltips. Lay out inside a
 // container (480-1000 px wide); rows switch on container width, not viewport.
 
-type RowProps = { view: LolmixBuildView; compact?: boolean };
+// "large" is for the in-game layout, read at a glance from a second monitor.
+export type LolmixBuildSize = "compact" | "regular" | "large";
 
-export const LolmixBuildCard: Component<RowProps> = (props) => (
-    <div class="@container flex flex-col gap-2 text-sm text-neutral-200">
-        <div class="flex flex-wrap items-baseline justify-between gap-x-3 text-[11px] text-neutral-500">
-            <span>
-                {props.view.source === "plan"
-                    ? "Most common build"
-                    : "Most common build (from section lists)"}
-            </span>
-            <span title="Matchup data is available for these enemies">
-                {props.view.enemiesLabel}
-            </span>
+type RowProps = {
+    view: LolmixBuildView;
+    size?: LolmixBuildSize;
+    // Alias for size="compact", kept for existing callers.
+    compact?: boolean;
+};
+
+function rowSize(
+    size: LolmixBuildSize | undefined,
+    compact: boolean | undefined,
+): LolmixBuildSize {
+    return size ?? (compact ? "compact" : "regular");
+}
+
+// Icon sizes per build size: primary picks, then alternatives and secondary
+// details (max order, other cores, adaptation icons).
+const PRIMARY_ICON: Record<LolmixBuildSize, IconSize> = {
+    compact: "sm",
+    regular: "md",
+    large: "lg",
+};
+const SECONDARY_ICON: Record<LolmixBuildSize, IconSize> = {
+    compact: "sm",
+    regular: "sm",
+    large: "md",
+};
+const SECONDARY_SKILL_ICON: Record<LolmixBuildSize, IconSize> = {
+    compact: "xs",
+    regular: "xs",
+    large: "sm",
+};
+// Tailwind needs whole class names, so the text scale is spelled out.
+const SHARE_TEXT: Record<LolmixBuildSize, string> = {
+    compact: "text-[11px]",
+    regular: "text-[11px]",
+    large: "text-sm",
+};
+const MINUTE_TEXT: Record<LolmixBuildSize, string> = {
+    compact: "text-[10px]",
+    regular: "text-[10px]",
+    large: "text-xs",
+};
+const LABEL_TEXT: Record<LolmixBuildSize, string> = {
+    compact: "text-[11px]",
+    regular: "text-[11px]",
+    large: "text-xs",
+};
+const NOTE_TEXT: Record<LolmixBuildSize, string> = {
+    compact: "text-xs",
+    regular: "text-xs",
+    large: "text-sm",
+};
+const CHAMPION_ICON_PX: Record<LolmixBuildSize, number> = {
+    compact: 20,
+    regular: 20,
+    large: 28,
+};
+
+export const LolmixBuildCard: Component<RowProps> = (props) => {
+    const size = () => rowSize(props.size, props.compact);
+    return (
+        <div class="@container flex flex-col gap-2 text-sm text-neutral-200">
+            <div
+                class={cn(
+                    "flex flex-wrap items-baseline justify-between gap-x-3 text-neutral-500",
+                    LABEL_TEXT[size()],
+                )}
+            >
+                <span>
+                    {props.view.source === "plan"
+                        ? "Most common build"
+                        : "Most common build (from section lists)"}
+                </span>
+                <span title="Matchup data is available for these enemies">
+                    {props.view.enemiesLabel}
+                </span>
+            </div>
+            <BuildSummonersRow view={props.view} size={size()} />
+            <BuildSkillsRow view={props.view} size={size()} />
+            <BuildStarterRow view={props.view} size={size()} />
+            <BuildCoreRow view={props.view} size={size()} />
+            <BuildAlternativesRow view={props.view} size={size()} />
+            <BuildLaterRow view={props.view} size={size()} />
+            <BuildAdaptationsRow view={props.view} size={size()} />
         </div>
-        <BuildSummonersRow view={props.view} compact={props.compact} />
-        <BuildSkillsRow view={props.view} compact={props.compact} />
-        <BuildStarterRow view={props.view} compact={props.compact} />
-        <BuildCoreRow view={props.view} compact={props.compact} />
-        <BuildAlternativesRow view={props.view} compact={props.compact} />
-        <BuildLaterRow view={props.view} compact={props.compact} />
-        <BuildAdaptationsRow view={props.view} compact={props.compact} />
-    </div>
-);
+    );
+};
 
-export const BuildSummonersRow: Component<RowProps> = (props) => (
-    <Show when={props.view.summoners}>
-        {(summoners) => (
-            <BuildRow label="Summoners" compact={props.compact}>
-                <SpellOption
-                    option={summoners().pick}
-                    view={props.view}
-                    compact={props.compact}
-                    primary
-                />
-                <Alternatives>
-                    <For each={summoners().alternatives}>
-                        {(option) => (
-                            <SpellOption
-                                option={option}
-                                view={props.view}
-                                compact
-                            />
-                        )}
-                    </For>
-                </Alternatives>
-            </BuildRow>
-        )}
-    </Show>
-);
+export const BuildSummonersRow: Component<RowProps> = (props) => {
+    const size = () => rowSize(props.size, props.compact);
+    return (
+        <Show when={props.view.summoners}>
+            {(summoners) => (
+                <BuildRow label="Summoners" size={size()}>
+                    <SpellOption
+                        option={summoners().pick}
+                        view={props.view}
+                        icon={PRIMARY_ICON[size()]}
+                        size={size()}
+                        primary
+                    />
+                    <Alternatives>
+                        <For each={summoners().alternatives}>
+                            {(option) => (
+                                <SpellOption
+                                    option={option}
+                                    view={props.view}
+                                    icon={SECONDARY_ICON[size()]}
+                                    size={size()}
+                                />
+                            )}
+                        </For>
+                    </Alternatives>
+                </BuildRow>
+            )}
+        </Show>
+    );
+};
 
 export const BuildSkillsRow: Component<RowProps> = (props) => {
+    const size = () => rowSize(props.size, props.compact);
     const skills = () => props.view.skills;
     return (
         <Show when={skills().sequence || skills().maxOrderSequence}>
-            <BuildRow label="Skills" compact={props.compact}>
+            <BuildRow label="Skills" size={size()}>
                 <Show when={skills().sequence}>
                     {(sequence) => (
                         <div
@@ -88,11 +166,11 @@ export const BuildSkillsRow: Component<RowProps> = (props) => {
                                     <SkillBadge
                                         slot={slot}
                                         level={index() + 1}
-                                        size={props.compact ? "sm" : "md"}
+                                        size={PRIMARY_ICON[size()]}
                                     />
                                 )}
                             </For>
-                            <Share stats={skills().start?.pick} />
+                            <Share stats={skills().start?.pick} size={size()} />
                         </div>
                     )}
                 </Show>
@@ -106,11 +184,19 @@ export const BuildSkillsRow: Component<RowProps> = (props) => {
                                 "Max order",
                             )}
                         >
-                            <span class="text-[11px] text-neutral-500">
+                            <span
+                                class={cn(
+                                    "text-neutral-500",
+                                    LABEL_TEXT[size()],
+                                )}
+                            >
                                 Max
                             </span>
-                            <MaxOrder order={order()} />
-                            <Share stats={skills().maxOrder?.pick} />
+                            <MaxOrder order={order()} size={size()} />
+                            <Share
+                                stats={skills().maxOrder?.pick}
+                                size={size()}
+                            />
                         </div>
                     )}
                 </Show>
@@ -119,48 +205,68 @@ export const BuildSkillsRow: Component<RowProps> = (props) => {
     );
 };
 
-export const BuildStarterRow: Component<RowProps> = (props) => (
-    <Show when={props.view.starter}>
-        {(starter) => (
-            <BuildRow label="Starter" compact={props.compact}>
-                <ItemOption
-                    option={starter().pick}
-                    view={props.view}
-                    compact={props.compact}
-                    primary
-                />
-                <Alternatives>
-                    <For each={starter().alternatives}>
-                        {(option) => (
-                            <ItemOption
-                                option={option}
-                                view={props.view}
-                                compact
-                            />
-                        )}
-                    </For>
-                </Alternatives>
-            </BuildRow>
-        )}
-    </Show>
-);
+export const BuildStarterRow: Component<RowProps> = (props) => {
+    const size = () => rowSize(props.size, props.compact);
+    return (
+        <Show when={props.view.starter}>
+            {(starter) => (
+                <BuildRow label="Starter" size={size()}>
+                    <ItemOption
+                        option={starter().pick}
+                        view={props.view}
+                        icon={PRIMARY_ICON[size()]}
+                        size={size()}
+                    />
+                    <Alternatives>
+                        <For each={starter().alternatives}>
+                            {(option) => (
+                                <ItemOption
+                                    option={option}
+                                    view={props.view}
+                                    icon={SECONDARY_ICON[size()]}
+                                    size={size()}
+                                />
+                            )}
+                        </For>
+                    </Alternatives>
+                </BuildRow>
+            )}
+        </Show>
+    );
+};
 
 // Boots plus the core path (first three completed items in buy order).
 export const BuildCoreRow: Component<RowProps> = (props) => {
+    const size = () => rowSize(props.size, props.compact);
     const core = () => props.view.core;
     const boots = () => props.view.boots;
     const bootsInPath = () =>
         core()?.path.some((item) => item.isBoots) ?? false;
 
     return (
-        <Show when={core() || boots()}>
-            <BuildRow label="Core" compact={props.compact}>
-                <Show when={core()}>
+        <Show when={core() || boots() || props.view.coreNote}>
+            <BuildRow label="Core" size={size()}>
+                <Show
+                    when={core()}
+                    fallback={
+                        <Show when={props.view.coreNote === "boots_unknown"}>
+                            <span
+                                class={cn(
+                                    "text-neutral-500",
+                                    NOTE_TEXT[size()],
+                                )}
+                                title="Lolalytics sent no boots table, so boots could not be told apart from core items"
+                            >
+                                Core path unavailable: no boots data
+                            </span>
+                        </Show>
+                    }
+                >
                     {(current) => (
                         <CorePath
                             core={current()}
                             view={props.view}
-                            compact={props.compact}
+                            size={size()}
                         />
                     )}
                 </Show>
@@ -171,16 +277,21 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                     }
                 >
                     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span class="text-[11px] text-neutral-500">Boots</span>
+                        <span
+                            class={cn("text-neutral-500", LABEL_TEXT[size()])}
+                        >
+                            Boots
+                        </span>
                         <Show when={!bootsInPath()}>
                             <ItemOption
                                 option={boots()!.pick}
                                 view={props.view}
-                                compact={props.compact}
+                                icon={PRIMARY_ICON[size()]}
+                                size={size()}
                             />
                         </Show>
                         <Show when={bootsInPath()}>
-                            <Share stats={boots()!.pick} />
+                            <Share stats={boots()!.pick} size={size()} />
                         </Show>
                         <Alternatives>
                             <For each={boots()!.alternatives}>
@@ -188,7 +299,8 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                                     <ItemOption
                                         option={option}
                                         view={props.view}
-                                        compact
+                                        icon={SECONDARY_ICON[size()]}
+                                        size={size()}
                                     />
                                 )}
                             </For>
@@ -200,92 +312,140 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
     );
 };
 
-export const BuildAlternativesRow: Component<RowProps> = (props) => (
-    <Show when={props.view.coreAlternatives.length > 0}>
-        <BuildRow label="Other cores" compact={props.compact}>
-            <For each={props.view.coreAlternatives}>
-                {(core) => (
-                    <div
-                        class="flex items-center gap-1"
-                        title={statsTitle(props.view, core, coreLabel(core))}
-                    >
-                        <For each={core.items}>
-                            {(item) => <BuildItemIcon item={item} size="sm" />}
-                        </For>
-                        <Share stats={core} />
-                        <WrFlag stats={core} />
-                    </div>
-                )}
-            </For>
-        </BuildRow>
-    </Show>
-);
-
-export const BuildLaterRow: Component<RowProps> = (props) => (
-    <Show when={props.view.later.length > 0}>
-        <BuildRow label="Later" compact={props.compact}>
-            <div class="grid w-full grid-cols-1 gap-1 @lg:grid-cols-3">
-                <For each={props.view.later}>
-                    {(slot) => (
-                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span class="w-9 shrink-0 text-[11px] text-neutral-500">
-                                {ordinal(slot.slot)}
-                                <Show when={slot.minute}>
-                                    <span class="block text-[10px] text-neutral-600">
-                                        ~{Math.round(slot.minute!)}m
-                                    </span>
-                                </Show>
-                            </span>
-                            <For each={slot.options}>
-                                {(option, index) => (
-                                    <ItemOption
-                                        option={option}
-                                        view={props.view}
-                                        compact={props.compact || index() > 0}
-                                        hideMinute
+export const BuildAlternativesRow: Component<RowProps> = (props) => {
+    const size = () => rowSize(props.size, props.compact);
+    return (
+        <Show when={props.view.coreAlternatives.length > 0}>
+            <BuildRow label="Other cores" size={size()}>
+                <For each={props.view.coreAlternatives}>
+                    {(core) => (
+                        <div
+                            class="flex items-center gap-1"
+                            title={statsTitle(
+                                props.view,
+                                core,
+                                coreLabel(core),
+                            )}
+                        >
+                            <For each={core.items}>
+                                {(item) => (
+                                    <BuildItemIcon
+                                        item={item}
+                                        size={SECONDARY_ICON[size()]}
                                     />
                                 )}
                             </For>
+                            <Share stats={core} size={size()} />
+                            <WrFlag stats={core} size={size()} />
                         </div>
                     )}
                 </For>
-            </div>
-        </BuildRow>
-    </Show>
-);
+            </BuildRow>
+        </Show>
+    );
+};
 
-export const BuildAdaptationsRow: Component<RowProps> = (props) => (
-    <Show when={props.view.adaptations.length > 0}>
-        <BuildRow label="Vs this draft" compact={props.compact}>
-            <ul class="flex w-full flex-col gap-1">
-                <For each={props.view.adaptations}>
-                    {(adaptation) => (
-                        <AdaptationNote
-                            adaptation={adaptation}
-                            compact={props.compact}
-                        />
-                    )}
-                </For>
-            </ul>
-        </BuildRow>
-    </Show>
-);
+export const BuildLaterRow: Component<RowProps> = (props) => {
+    const size = () => rowSize(props.size, props.compact);
+    return (
+        <Show when={props.view.later.length > 0}>
+            <BuildRow label="Later" size={size()}>
+                <div class="grid w-full grid-cols-1 gap-1 @lg:grid-cols-3">
+                    <For each={props.view.later}>
+                        {(slot) => (
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span
+                                    class={cn(
+                                        "shrink-0 text-neutral-500",
+                                        size() === "large" ? "w-11" : "w-9",
+                                        LABEL_TEXT[size()],
+                                    )}
+                                >
+                                    {ordinal(slot.slot)}
+                                    <Show when={slot.minute}>
+                                        <span
+                                            class={cn(
+                                                "block text-neutral-600",
+                                                MINUTE_TEXT[size()],
+                                            )}
+                                        >
+                                            ~{Math.round(slot.minute!)}m
+                                        </span>
+                                    </Show>
+                                </span>
+                                <For each={slot.options}>
+                                    {(option, index) => (
+                                        <ItemOption
+                                            option={option}
+                                            view={props.view}
+                                            icon={
+                                                index() === 0
+                                                    ? PRIMARY_ICON[size()]
+                                                    : SECONDARY_ICON[size()]
+                                            }
+                                            size={size()}
+                                            hideMinute
+                                        />
+                                    )}
+                                </For>
+                            </div>
+                        )}
+                    </For>
+                </div>
+            </BuildRow>
+        </Show>
+    );
+};
+
+export const BuildAdaptationsRow: Component<RowProps> = (props) => {
+    const size = () => rowSize(props.size, props.compact);
+    return (
+        <Show when={props.view.adaptations.length > 0}>
+            <BuildRow label="Vs this draft" size={size()}>
+                <ul class="flex w-full flex-col gap-1">
+                    <For each={props.view.adaptations}>
+                        {(adaptation) => (
+                            <AdaptationNote
+                                adaptation={adaptation}
+                                size={size()}
+                            />
+                        )}
+                    </For>
+                </ul>
+            </BuildRow>
+        </Show>
+    );
+};
 
 // --- pieces ----------------------------------------------------------------
 
 const BuildRow: Component<{
     label: string;
-    compact?: boolean;
+    size: LolmixBuildSize;
     children: JSX.Element;
 }> = (props) => (
-    <section class="grid grid-cols-1 gap-1 border-t border-neutral-800 pt-2 @md:grid-cols-[6rem_minmax(0,1fr)] @md:gap-3">
-        <h4 class="text-[11px] font-semibold uppercase tracking-wide text-neutral-500 @md:pt-1">
+    <section
+        class={cn(
+            "grid grid-cols-1 gap-1 border-t border-neutral-800 pt-2 @md:gap-3",
+            props.size === "large"
+                ? "@md:grid-cols-[7rem_minmax(0,1fr)]"
+                : "@md:grid-cols-[6rem_minmax(0,1fr)]",
+        )}
+    >
+        <h4
+            class={cn(
+                "font-semibold uppercase tracking-wide text-neutral-500 @md:pt-1",
+                props.size === "large" ? "text-xs" : "text-[11px]",
+            )}
+        >
             {props.label}
         </h4>
         <div
             class={cn(
                 "flex min-w-0 flex-wrap items-center",
-                props.compact ? "gap-x-2 gap-y-1" : "gap-x-3 gap-y-1.5",
+                props.size === "compact"
+                    ? "gap-x-2 gap-y-1"
+                    : "gap-x-3 gap-y-1.5",
             )}
         >
             {props.children}
@@ -302,7 +462,8 @@ const Alternatives: Component<{ children: JSX.Element }> = (props) => (
 const SpellOption: Component<{
     option: LolmixBuildSpellOption;
     view: LolmixBuildView;
-    compact?: boolean;
+    icon: IconSize;
+    size: LolmixBuildSize;
     primary?: boolean;
 }> = (props) => (
     <div
@@ -314,7 +475,9 @@ const SpellOption: Component<{
         )}
     >
         <Show when={!props.primary}>
-            <span class="text-[11px] text-neutral-600">or</span>
+            <span class={cn("text-neutral-600", LABEL_TEXT[props.size])}>
+                or
+            </span>
         </Show>
         <For each={props.option.spells}>
             {(spell) => (
@@ -322,21 +485,21 @@ const SpellOption: Component<{
                     spellId={spell.id}
                     name={spell.name}
                     src={spell.iconUrl}
-                    size={props.compact ? "sm" : "md"}
+                    size={props.icon}
                     title={spell.name}
                 />
             )}
         </For>
-        <Share stats={props.option} />
-        <WrFlag stats={props.option} />
+        <Share stats={props.option} size={props.size} />
+        <WrFlag stats={props.option} size={props.size} />
     </div>
 );
 
 const ItemOption: Component<{
     option: LolmixBuildItemOption;
     view: LolmixBuildView;
-    compact?: boolean;
-    primary?: boolean;
+    icon: IconSize;
+    size: LolmixBuildSize;
     hideMinute?: boolean;
 }> = (props) => (
     <div
@@ -350,32 +513,36 @@ const ItemOption: Component<{
         <For each={compactItems(props.option.items)}>
             {(group) => (
                 <span class="relative">
-                    <BuildItemIcon
-                        item={group.item}
-                        size={props.compact ? "sm" : "md"}
-                    />
+                    <BuildItemIcon item={group.item} size={props.icon} />
                     <Show when={group.count > 1}>
-                        <span class="absolute -bottom-1 -right-1 rounded-sm bg-neutral-900 px-0.5 text-[9px] leading-none text-neutral-300">
+                        <span
+                            class={cn(
+                                "absolute -bottom-1 -right-1 rounded-sm bg-neutral-900 px-0.5 leading-none text-neutral-300",
+                                props.icon === "lg"
+                                    ? "text-[11px]"
+                                    : "text-[9px]",
+                            )}
+                        >
                             x{group.count}
                         </span>
                     </Show>
                 </span>
             )}
         </For>
-        <Share stats={props.option} />
+        <Share stats={props.option} size={props.size} />
         <Show when={!props.hideMinute && props.option.minute}>
-            <span class="text-[10px] text-neutral-600">
+            <span class={cn("text-neutral-600", MINUTE_TEXT[props.size])}>
                 ~{Math.round(props.option.minute!)}m
             </span>
         </Show>
-        <WrFlag stats={props.option} />
+        <WrFlag stats={props.option} size={props.size} />
     </div>
 );
 
 const CorePath: Component<{
     core: LolmixBuildCore;
     view: LolmixBuildView;
-    compact?: boolean;
+    size: LolmixBuildSize;
 }> = (props) => {
     const path = () =>
         props.core.path.length > 0
@@ -385,11 +552,18 @@ const CorePath: Component<{
                   minute: props.core.minutes[index],
                   isBoots: false,
               }));
+    const orderText = () =>
+        coreOrderText(props.core, props.view.source === "plan");
 
     return (
         <div
             class="flex flex-wrap items-center gap-x-1.5 gap-y-1"
-            title={statsTitle(props.view, props.core, coreLabel(props.core))}
+            title={[
+                statsTitle(props.view, props.core, coreLabel(props.core)),
+                orderText()?.long,
+            ]
+                .filter(Boolean)
+                .join(" · ")}
         >
             <For each={path()}>
                 {(item, index) => (
@@ -400,9 +574,16 @@ const CorePath: Component<{
                         <span class="flex flex-col items-center">
                             <BuildItemIcon
                                 item={item}
-                                size={props.compact ? "sm" : "md"}
+                                size={PRIMARY_ICON[props.size]}
                             />
-                            <span class="h-3 text-[10px] leading-3 text-neutral-500">
+                            <span
+                                class={cn(
+                                    "text-neutral-500",
+                                    props.size === "large"
+                                        ? "h-4 text-xs leading-4"
+                                        : "h-3 text-[10px] leading-3",
+                                )}
+                            >
                                 {item.minute
                                     ? `${Math.round(item.minute)}m`
                                     : ""}
@@ -412,21 +593,33 @@ const CorePath: Component<{
                 )}
             </For>
             <span class="flex flex-col pl-1 leading-tight">
-                <Share stats={props.core} />
-                <span class="text-[10px] text-neutral-600">
+                <Share stats={props.core} size={props.size} />
+                <span class={cn("text-neutral-600", MINUTE_TEXT[props.size])}>
                     {props.view.shareBasis === "slot"
                         ? "of 3-item games"
                         : "of games"}
                 </span>
+                <Show when={orderText()}>
+                    {(text) => (
+                        <span
+                            class={cn(
+                                "text-neutral-600",
+                                MINUTE_TEXT[props.size],
+                            )}
+                        >
+                            {text().short}
+                        </span>
+                    )}
+                </Show>
             </span>
-            <WrFlag stats={props.core} />
+            <WrFlag stats={props.core} size={props.size} />
         </div>
     );
 };
 
 const AdaptationNote: Component<{
     adaptation: LolmixBuildAdaptation;
-    compact?: boolean;
+    size: LolmixBuildSize;
 }> = (props) => {
     const adaptation = () => props.adaptation;
     return (
@@ -437,16 +630,33 @@ const AdaptationNote: Component<{
             <Show
                 when={adaptation().enemy.championKey}
                 fallback={
-                    <span class="w-6 shrink-0 text-[10px] text-neutral-500">
+                    <span
+                        class={cn(
+                            "shrink-0 text-neutral-500",
+                            props.size === "large"
+                                ? "w-7 text-xs"
+                                : "w-6 text-[10px]",
+                        )}
+                    >
                         {adaptation().enemy.slotLabel}
                     </span>
                 }
             >
-                {(key) => <ChampionIcon championKey={key()} size={20} />}
+                {(key) => (
+                    <ChampionIcon
+                        championKey={key()}
+                        size={CHAMPION_ICON_PX[props.size]}
+                    />
+                )}
             </Show>
             <span class="flex items-center gap-1">
                 <For each={adaptation().items}>
-                    {(item) => <BuildItemIcon item={item} size="sm" />}
+                    {(item) => (
+                        <BuildItemIcon
+                            item={item}
+                            size={SECONDARY_ICON[props.size]}
+                        />
+                    )}
                 </For>
                 <For each={adaptation().spells}>
                     {(spell) => (
@@ -454,16 +664,21 @@ const AdaptationNote: Component<{
                             spellId={spell.id}
                             name={spell.name}
                             src={spell.iconUrl}
-                            size="sm"
+                            size={SECONDARY_ICON[props.size]}
                         />
                     )}
                 </For>
                 <For each={adaptation().sequence}>
-                    {(slot) => <SkillBadge slot={slot} size="xs" />}
+                    {(slot) => (
+                        <SkillBadge
+                            slot={slot}
+                            size={SECONDARY_SKILL_ICON[props.size]}
+                        />
+                    )}
                 </For>
             </span>
-            <span class="text-xs text-neutral-300">
-                <Show when={!props.compact}>
+            <span class={cn("text-neutral-300", NOTE_TEXT[props.size])}>
+                <Show when={props.size !== "compact"}>
                     <span class="text-neutral-400">{adaptation().label} </span>
                 </Show>
                 {adaptation().text}{" "}
@@ -476,7 +691,7 @@ const AdaptationNote: Component<{
                 {(signal) => (
                     <span
                         class={cn(
-                            "text-[11px]",
+                            LABEL_TEXT[props.size],
                             signal() === "better"
                                 ? "text-winrate-good"
                                 : "text-winrate-meh",
@@ -487,7 +702,12 @@ const AdaptationNote: Component<{
                 )}
             </Show>
             <Show when={adaptation().applied}>
-                <span class="text-[10px] uppercase text-neutral-500">
+                <span
+                    class={cn(
+                        "uppercase text-neutral-500",
+                        MINUTE_TEXT[props.size],
+                    )}
+                >
                     applied
                 </span>
             </Show>
@@ -497,7 +717,7 @@ const AdaptationNote: Component<{
 
 const BuildItemIcon: Component<{
     item: LolmixBuildItem;
-    size: "xs" | "sm" | "md";
+    size: IconSize;
 }> = (props) => (
     <ItemIcon
         itemId={props.item.id}
@@ -507,35 +727,56 @@ const BuildItemIcon: Component<{
     />
 );
 
-const MaxOrder: Component<{ order: LolmixBuildSkillSlot[] }> = (props) => (
+const MaxOrder: Component<{
+    order: LolmixBuildSkillSlot[];
+    size: LolmixBuildSize;
+}> = (props) => (
     <span class="flex items-center gap-0.5">
         <For each={props.order}>
             {(slot, index) => (
                 <>
                     <Show when={index() > 0}>
-                        <span class="text-[10px] text-neutral-600">›</span>
+                        <span
+                            class={cn(
+                                "text-neutral-600",
+                                MINUTE_TEXT[props.size],
+                            )}
+                        >
+                            ›
+                        </span>
                     </Show>
-                    <SkillBadge slot={slot} size="sm" />
+                    <SkillBadge
+                        slot={slot}
+                        size={props.size === "large" ? "md" : "sm"}
+                    />
                 </>
             )}
         </For>
     </span>
 );
 
-const Share: Component<{ stats: LolmixBuildStats | undefined }> = (props) => (
+const Share: Component<{
+    stats: LolmixBuildStats | undefined;
+    size: LolmixBuildSize;
+}> = (props) => (
     <Show when={props.stats?.share !== undefined}>
-        <span class="text-[11px] tabular-nums text-neutral-400">
+        <span
+            class={cn("tabular-nums text-neutral-400", SHARE_TEXT[props.size])}
+        >
             {shortPercent(props.stats!.share!)}
         </span>
     </Show>
 );
 
-const WrFlag: Component<{ stats: LolmixBuildStats | undefined }> = (props) => (
+const WrFlag: Component<{
+    stats: LolmixBuildStats | undefined;
+    size: LolmixBuildSize;
+}> = (props) => (
     <Show when={props.stats?.wrFlag}>
         {(flag) => (
             <span
                 class={cn(
-                    "text-[10px]",
+                    props.size === "large" ? "text-xs" : "text-[10px]",
                     flag() === "higher"
                         ? "text-winrate-good"
                         : "text-winrate-meh",
@@ -564,6 +805,30 @@ function ordinal(slot: number) {
 
 function coreLabel(core: LolmixBuildCore) {
     return core.items.map((item) => item.name).join(" + ");
+}
+
+// What the path share means. Plan paths count any boot as one step, so the
+// share is how often boots come at that step (any boot), not one exact boot;
+// fallback paths are exact.
+function coreOrderText(core: LolmixBuildCore, anyBoot: boolean) {
+    if (core.pathShare === undefined || core.path.length === 0) {
+        return undefined;
+    }
+    const percent = shortPercent(core.pathShare);
+    const bootsStep = core.path.findIndex((item) => item.isBoots);
+    if (bootsStep < 0) {
+        return {
+            short: `this order ${percent}`,
+            long: `This buy order in ${percent} of these games`,
+        };
+    }
+    const step = ordinal(bootsStep + 1);
+    return {
+        short: `boots ${step} ${percent}`,
+        long: anyBoot
+            ? `Boots (any) at the ${step} step in ${percent} of these games`
+            : `This exact buy order in ${percent} of these games`,
+    };
 }
 
 function statsTitle(
