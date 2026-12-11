@@ -361,6 +361,9 @@ export function createDraftContext() {
 
         if (index === undefined && team !== undefined) {
             index = type === "ban" ? getNextBan(team) : getNextPick(team);
+            // A team with every ban slot filled has nothing to select; a
+            // selection at -1 would write a ban no slot ever shows.
+            if (type === "ban" && index === -1) return;
         }
 
         setSelection({ type, team, index: index ?? 0 });
