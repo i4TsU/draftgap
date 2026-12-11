@@ -224,12 +224,12 @@ describe("lolmixStageLayout", () => {
 });
 
 describe("lolmixRowSize", () => {
-    test("champ select rows go full size once labels fit beside them", () => {
+    test("champ select rows go large once labels fit beside them", () => {
         expect(lolmixRowSize({ stage: "champ-select", width: 600 })).toBe(
-            "regular",
+            "large",
         );
         expect(lolmixRowSize({ stage: "champ-select", width: 448 })).toBe(
-            "regular",
+            "large",
         );
         expect(lolmixRowSize({ stage: "champ-select", width: 447 })).toBe(
             "compact",
@@ -259,6 +259,12 @@ describe("lolmixAvailableBuildBlocks", () => {
             "later",
             "skills",
         ]);
+    });
+
+    test("a boots-unknown note keeps the Core row", () => {
+        const view = emptyBuildView();
+        view.coreNote = "boots_unknown";
+        expect(lolmixAvailableBuildBlocks(view).has("core")).toBe(true);
     });
 });
 

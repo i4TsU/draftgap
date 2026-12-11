@@ -71,6 +71,7 @@ import {
     lolmixSelectedRunePageId,
     lolmixStageLayout,
     type LolmixLayoutBlock,
+    type LolmixRowSize,
     type LolmixStageLayout,
 } from "./lolmix-layout";
 import { lolmixRuneView, type LolmixRuneView } from "./lolmix-rune-recs";
@@ -341,7 +342,7 @@ const LoadingState: Component = () => (
             Loading lolmix recommendations for the selected champion.
         </StateMessage>
         <div
-            class="grid grid-cols-1 gap-3 @4xl/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]"
+            class="grid grid-cols-1 gap-3 @min-[46rem]/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]"
             aria-hidden="true"
         >
             <div class="h-96 animate-pulse rounded-md border border-neutral-800 bg-neutral-900/30" />
@@ -496,7 +497,7 @@ const Recommendations: Component<{
                         "grid grid-cols-1 items-start gap-x-4 gap-y-2",
                         twoColumns() &&
                             layout().hero === "runes" &&
-                            "@4xl/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]",
+                            "@min-[46rem]/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]",
                         twoColumns() &&
                             layout().hero === "build" &&
                             "@3xl/lolmix:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
@@ -569,24 +570,20 @@ const BlockColumn: Component<BlockProps & { blocks: LolmixLayoutBlock[] }> = (
         observer.observe(element);
         onCleanup(() => observer.disconnect());
     });
-    // "large" renders as regular until LolmixBuildCard offers a bigger size.
-    const compact = () =>
-        lolmixRowSize({ stage: props.layout.stage, width: width() }) ===
-        "compact";
+    const size = () =>
+        lolmixRowSize({ stage: props.layout.stage, width: width() });
 
     return (
         <div ref={element} class="@container flex min-w-0 flex-col gap-2">
             <Index each={props.blocks}>
-                {(block) => (
-                    <Block {...props} block={block()} compact={compact()} />
-                )}
+                {(block) => <Block {...props} block={block()} size={size()} />}
             </Index>
         </div>
     );
 };
 
 const Block: Component<
-    BlockProps & { block: LolmixLayoutBlock; compact: boolean }
+    BlockProps & { block: LolmixLayoutBlock; size: LolmixRowSize }
 > = (props) => (
     <Switch>
         <Match when={props.block === "runes" && props.runeView}>
@@ -601,40 +598,32 @@ const Block: Component<
                         <div class="flex flex-col gap-1">
                             <BuildSummonersRow
                                 view={view()}
-                                compact={props.compact}
+                                size={props.size}
                             />
                             <ClientSpellHint
+                                size={props.size}
                                 dataset={props.dataset}
                                 recommended={view().summonerSpellIds}
                             />
                         </div>
                     </Match>
                     <Match when={props.block === "starter"}>
-                        <BuildStarterRow
-                            view={view()}
-                            compact={props.compact}
-                        />
+                        <BuildStarterRow view={view()} size={props.size} />
                     </Match>
                     <Match when={props.block === "skills"}>
-                        <BuildSkillsRow view={view()} compact={props.compact} />
+                        <BuildSkillsRow view={view()} size={props.size} />
                     </Match>
                     <Match when={props.block === "core"}>
-                        <BuildCoreRow view={view()} compact={props.compact} />
+                        <BuildCoreRow view={view()} size={props.size} />
                     </Match>
                     <Match when={props.block === "later"}>
-                        <BuildLaterRow view={view()} compact={props.compact} />
+                        <BuildLaterRow view={view()} size={props.size} />
                     </Match>
                     <Match when={props.block === "adaptations"}>
-                        <BuildAdaptationsRow
-                            view={view()}
-                            compact={props.compact}
-                        />
+                        <BuildAdaptationsRow view={view()} size={props.size} />
                     </Match>
                     <Match when={props.block === "alternatives"}>
-                        <BuildAlternativesRow
-                            view={view()}
-                            compact={props.compact}
-                        />
+                        <BuildAlternativesRow view={view()} size={props.size} />
                     </Match>
                 </Switch>
             )}
@@ -659,6 +648,8 @@ const RuneCard: Component<{ view: LolmixRuneView; compact: boolean }> = (
             selectedPageId={selectedPageId()}
             onSelectPage={selectRunePage}
             compact={props.compact}
+            // The panel header already shows the enemy count.
+            hideEnemiesLabel
         />
     );
 };
@@ -763,6 +754,7 @@ const StageStrip: Component<BlockProps> = (props) => {
 // "Client has Flash + Teleport": only for the local player's own pick during
 // champ select, and only when it differs from the recommended pair.
 const ClientSpellHint: Component<{
+    size: LolmixRowSize;
     dataset: Dataset | undefined;
     recommended: number[] | undefined;
 }> = (props) => {
@@ -788,7 +780,15 @@ const ClientSpellHint: Component<{
 
     return (
         <Show when={mismatch()}>
-            <p class="text-[11px] text-neutral-500 @md:pl-[6.75rem]">
+            <p
+                class={cn(
+                    "text-neutral-500",
+                    // Lines up with the row content after its label column.
+                    props.size === "large"
+                        ? "text-xs @md:pl-[7.75rem]"
+                        : "text-[11px] @md:pl-[6.75rem]",
+                )}
+            >
                 Client has {names()}
             </p>
         </Show>
@@ -1023,10 +1023,7 @@ const EntryLabel: Component<{
                         <For
                             each={
                                 props.entry.name.split("") as (
-                                    | "Q"
-                                    | "W"
-                                    | "E"
-                                    | "R"
+                                    "Q" | "W" | "E" | "R"
                                 )[]
                             }
                         >

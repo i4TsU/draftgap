@@ -1,4 +1,5 @@
 import type { LolmixBuildView } from "./lolmix-build";
+import type { LolmixBuildSize } from "./LolmixBuildCard";
 import type { LolmixRuneView } from "./lolmix-rune-recs";
 import type { GameStage } from "./lolmix-stage";
 
@@ -89,7 +90,8 @@ export function lolmixAvailableBuildBlocks(
     if (view.skills.sequence || view.skills.maxOrderSequence) {
         blocks.add("skills");
     }
-    if (view.core || view.boots) blocks.add("core");
+    // A boots-unknown note still renders the Core row.
+    if (view.core || view.boots || view.coreNote) blocks.add("core");
     if (view.later.length > 0) blocks.add("later");
     if (view.adaptations.length > 0) blocks.add("adaptations");
     if (view.coreAlternatives.length > 0) blocks.add("alternatives");
@@ -169,10 +171,15 @@ export function lolmixStageLayout(input: {
 // instead of above it, so a bigger row does not cost an extra line.
 export const LOLMIX_ROW_SIDE_LABEL_MIN_WIDTH = 448;
 
-// compact: small icons. regular: the rows' full size. large: bigger than the
-// rows offer today (asked of LolmixBuildCard); rendered as regular for now.
-export type LolmixRowSize = "compact" | "regular" | "large";
+// LolmixBuildCard's sizes: compact (20 px icons), regular (28 px), large
+// (40 px items, 32 px skill badges, larger text).
+export type LolmixRowSize = LolmixBuildSize;
 
+// Wide columns get large rows in both stages: beside the champ select rune
+// card (about 430-460 px tall at 1600x850) the four essentials plus up to
+// three matchup notes stay within the card's height. Narrow columns stack
+// their labels, so champ select drops to compact there to keep its height;
+// in game rows never go below regular.
 export function lolmixRowSize(input: {
     stage: LolmixLayoutStage;
     // Column content width in px; undefined before the first measurement.
@@ -181,8 +188,8 @@ export function lolmixRowSize(input: {
     const wide =
         input.width !== undefined &&
         input.width >= LOLMIX_ROW_SIDE_LABEL_MIN_WIDTH;
-    if (input.stage === "game") return wide ? "large" : "regular";
-    return wide ? "regular" : "compact";
+    if (wide) return "large";
+    return input.stage === "game" ? "regular" : "compact";
 }
 
 // --- rune page selection ---------------------------------------------------
