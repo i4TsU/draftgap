@@ -25,6 +25,7 @@ import { useBuild } from "../../contexts/BuildContext";
 import { useDataset } from "../../contexts/DatasetContext";
 import { ClientState, useLolClient } from "../../contexts/LolClientContext";
 import { useLolmix } from "../../contexts/LolmixContext";
+import { useUser } from "../../contexts/UserContext";
 import { cn } from "../../utils/style";
 import { Panel } from "../common/Panel";
 import {
@@ -45,13 +46,16 @@ import {
     LOLMIX_PHASES,
     LOLMIX_SKILL_EARLY_LEVELS,
     LOLMIX_SKILL_EARLY_SLOTS,
+    filterLolmixEntriesByPickRate,
     formatLolmixCompactCount,
     formatLolmixCount,
+    formatLolmixMinPickRate,
     formatLolmixPercent,
     groupLolmixSections,
     isLolmixRecommendationEligible,
     lolmixEntryPickRate,
     lolmixLaneLabel,
+    lolmixPickRateFilterApplies,
     lolmixSampleSize,
     lolmixSectionMeta,
     lolmixSectionTitle,
@@ -59,6 +63,7 @@ import {
     lolmixSkillEarlyKey,
     lolmixUnavailableSetupHint,
     lolmixWarningLines,
+    normalizeLolmixMinPickRate,
     parseLolmixReadableRunePage,
     sortedLolmixEntries,
 } from "./lolmix-display";
@@ -923,12 +928,22 @@ const ReferenceTable: Component<{
     section: LolmixRecommendationSection;
     dataset: Dataset | undefined;
 }> = (props) => {
+    const { config } = useUser();
     const renderer = () => lolmixSectionMeta(props.section.name).renderer;
-    const entries = () =>
-        sortedLolmixEntries(
-            props.section,
-            renderer() === "runes" ? "pick_rate" : undefined,
-        );
+    const minPickRate = () =>
+        lolmixPickRateFilterApplies(props.section.name)
+            ? normalizeLolmixMinPickRate(config.lolmixMinPickRate)
+            : 0;
+    const filtered = createMemo(() =>
+        filterLolmixEntriesByPickRate(
+            sortedLolmixEntries(
+                props.section,
+                renderer() === "runes" ? "pick_rate" : undefined,
+            ),
+            minPickRate(),
+        ),
+    );
+    const entries = () => filtered().shown;
     // Rune page rows carry their keystone's marginals (Lolalytics publishes
     // no page-level numbers), so two pages with one keystone show the same
     // figures; label them as the keystone's.
@@ -1012,6 +1027,13 @@ const ReferenceTable: Component<{
                         </For>
                     </tbody>
                 </table>
+                <Show when={filtered().hidden > 0}>
+                    <p class="mt-1 text-[11px] text-neutral-500">
+                        {filtered().hidden} hidden: picked in under{" "}
+                        {formatLolmixMinPickRate(minPickRate())} of games
+                        (minimum pick rate, in Settings)
+                    </p>
+                </Show>
             </Show>
         </section>
     );

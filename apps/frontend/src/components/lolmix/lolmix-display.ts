@@ -284,6 +284,52 @@ export function lolmixEntryPickRate(entry: LolmixRecommendationEntry) {
     return entry.combined_pr > 0 ? entry.combined_pr : entry.overall_pr;
 }
 
+// The user's "minimum pick rate" setting for the Details lists (0 = show
+// everything). Pick rate, not games: Lolalytics samples are large enough that
+// an option picked in 0.1% of games still has thousands of games.
+export const LOLMIX_MIN_PICK_RATE_OPTIONS = [0, 0.005, 0.01, 0.02, 0.05];
+export const LOLMIX_DEFAULT_MIN_PICK_RATE = 0.01;
+
+// "Off" for 0, otherwise a percentage without trailing zeros ("0.5%", "1%").
+export function formatLolmixMinPickRate(rate: number) {
+    return rate > 0 ? `${Number((rate * 100).toFixed(2))}%` : "Off";
+}
+
+export function normalizeLolmixMinPickRate(value: unknown) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0
+        ? value
+        : LOLMIX_DEFAULT_MIN_PICK_RATE;
+}
+
+// The skill grid needs every cell, and rune page rows carry their keystone's
+// pick rate, so neither list is filtered.
+export function lolmixPickRateFilterApplies(sectionName: string) {
+    const renderer = lolmixSectionMeta(sectionName).renderer;
+    return renderer !== "skillEarly" && renderer !== "runes";
+}
+
+// Drops options picked in fewer than `minPickRate` of games, keeping the
+// caller's order. The most-picked option always stays, so a list never comes
+// back empty.
+export function filterLolmixEntriesByPickRate(
+    entries: readonly LolmixRecommendationEntry[],
+    minPickRate: number,
+) {
+    if (!(minPickRate > 0) || entries.length === 0) {
+        return { shown: [...entries], hidden: 0 };
+    }
+
+    const mostPicked = entries.reduce((best, entry) =>
+        lolmixEntryPickRate(entry) > lolmixEntryPickRate(best) ? entry : best,
+    );
+    const shown = entries.filter(
+        (entry) =>
+            entry === mostPicked || lolmixEntryPickRate(entry) >= minPickRate,
+    );
+
+    return { shown, hidden: entries.length - shown.length };
+}
+
 export function groupLolmixSections(
     data: LolmixAnalyzeResponse,
 ): LolmixGroupedSections {

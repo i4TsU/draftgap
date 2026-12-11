@@ -34,4 +34,6 @@ export type DraftGapConfig = {
     lolmixServerHost: string;
     lolmixServerPort: number;
     lolmixUseCache: boolean;
+    // Details lists hide options picked in a smaller share of games (0 = off).
+    lolmixMinPickRate: number;
 };

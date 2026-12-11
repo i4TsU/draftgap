@@ -5,6 +5,10 @@ import type {
     LolmixRecommendationEntry,
 } from "../../api/lolmix-api";
 import {
+    LOLMIX_DEFAULT_MIN_PICK_RATE,
+    LOLMIX_MIN_PICK_RATE_OPTIONS,
+    filterLolmixEntriesByPickRate,
+    formatLolmixMinPickRate,
     formatLolmixPercent,
     formatLolmixSignedPercent,
     groupLolmixSections,
@@ -13,6 +17,7 @@ import {
     lolmixCollapsedDisplayEntries,
     lolmixDisplayEntries,
     lolmixHeadlineMetric,
+    lolmixPickRateFilterApplies,
     lolmixRecommendedEntry,
     lolmixRunePageMetrics,
     lolmixRunePageDisplayEntries,
@@ -23,6 +28,7 @@ import {
     lolmixUnavailableSetupHint,
     lolmixViableEntries,
     lolmixWarningLines,
+    normalizeLolmixMinPickRate,
     parseLolmixDisplayRunePageKey,
     parseLolmixReadableRunePage,
     parseLolmixRunePageKey,
@@ -656,5 +662,71 @@ describe("lolmix display helpers", () => {
         // recommended for an earlier slot; score plays no part.
         expect(recommended).toEqual([100, 300, 400]);
         expect(new Set(recommended).size).toBe(recommended.length);
+    });
+});
+
+describe("minimum pick rate filter for the detail lists", () => {
+    const rate = (id: number, pickRate: number) =>
+        entry(id, "winning_items", {
+            combined_pr: pickRate,
+            overall_pr: pickRate,
+        });
+
+    test("off returns every option in the caller's order", () => {
+        const entries = [rate(1, 0.001), rate(2, 0.4), rate(3, 0.02)];
+
+        const result = filterLolmixEntriesByPickRate(entries, 0);
+
+        expect(result.shown).toEqual(entries);
+        expect(result.hidden).toBe(0);
+    });
+
+    test("drops options under the minimum and reports how many", () => {
+        // Ordered by win rate, as the late-game items list is: the rarely
+        // picked option comes first and the most-picked one last.
+        const entries = [
+            rate(1, 0.004),
+            rate(2, 0.01),
+            rate(3, 0.009),
+            rate(4, 0.4),
+        ];
+
+        const result = filterLolmixEntriesByPickRate(entries, 0.01);
+
+        expect(result.shown.map((item) => item.id)).toEqual([2, 4]);
+        expect(result.hidden).toBe(2);
+    });
+
+    test("always keeps the most-picked option", () => {
+        const entries = [rate(1, 0.01), rate(2, 0.03), rate(3, 0.02)];
+
+        const result = filterLolmixEntriesByPickRate(entries, 0.05);
+
+        expect(result.shown.map((item) => item.id)).toEqual([2]);
+        expect(result.hidden).toBe(2);
+    });
+
+    test("leaves the skill grid and the rune pages alone", () => {
+        expect(lolmixPickRateFilterApplies("skill_early")).toBe(false);
+        expect(lolmixPickRateFilterApplies("rune_page")).toBe(false);
+        expect(lolmixPickRateFilterApplies("fourth_item")).toBe(true);
+        expect(lolmixPickRateFilterApplies("winning_items")).toBe(true);
+    });
+
+    test("a stored setting that is not a pick rate falls back to the default", () => {
+        expect(normalizeLolmixMinPickRate(undefined)).toBe(
+            LOLMIX_DEFAULT_MIN_PICK_RATE,
+        );
+        expect(normalizeLolmixMinPickRate("0.05")).toBe(
+            LOLMIX_DEFAULT_MIN_PICK_RATE,
+        );
+        expect(normalizeLolmixMinPickRate(0)).toBe(0);
+        expect(normalizeLolmixMinPickRate(0.02)).toBe(0.02);
+    });
+
+    test("labels each step without trailing zeros", () => {
+        expect(
+            LOLMIX_MIN_PICK_RATE_OPTIONS.map(formatLolmixMinPickRate),
+        ).toEqual(["Off", "0.5%", "1%", "2%", "5%"]);
     });
 });
