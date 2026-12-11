@@ -367,23 +367,25 @@ export const createLolClientContext = () => {
     );
     // The client's timer is a snapshot that changes only when champ select
     // itself changes, so count down locally from when each snapshot arrived.
+    // Every poll stores a new timer object; compare its values, not the
+    // object, or the countdown would restart on each poll.
     const [timerSeenAtMs, setTimerSeenAtMs] = createSignal(Date.now());
     const [clockMs, setClockMs] = createSignal(Date.now());
+    const timerSnapshot = createMemo(() =>
+        [
+            champSelectSession.timer.phase,
+            champSelectSession.timer.adjustedTimeLeftInPhase,
+            champSelectSession.timer.internalNowInEpochMs,
+        ].join("|"),
+    );
     createEffect(
-        on(
-            () => [
-                champSelectSession.timer.phase,
-                champSelectSession.timer.adjustedTimeLeftInPhase,
-                champSelectSession.timer.internalNowInEpochMs,
-            ],
-            () => {
-                const now = Date.now();
-                batch(() => {
-                    setTimerSeenAtMs(now);
-                    setClockMs(now);
-                });
-            },
-        ),
+        on(timerSnapshot, () => {
+            const now = Date.now();
+            batch(() => {
+                setTimerSeenAtMs(now);
+                setClockMs(now);
+            });
+        }),
     );
     createEffect(() => {
         if (!inChampSelect()) return;

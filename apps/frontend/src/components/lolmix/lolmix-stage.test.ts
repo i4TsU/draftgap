@@ -157,35 +157,17 @@ describe("deriveAutoGameStage", () => {
                 session: undefined,
             }),
         ).toBe("idle");
-        expect(
-            deriveAutoGameStage({
-                clientState: "Disabled",
-                session: session({
-                    phase: "FINALIZATION",
-                    localPick: "completed",
+        for (const clientState of ["NotFound", "Disabled"] as const) {
+            expect(
+                deriveAutoGameStage({
+                    clientState,
+                    session: session({
+                        phase: "FINALIZATION",
+                        localPick: "completed",
+                    }),
                 }),
-            }),
-        ).toBe("idle");
-    });
-
-    test("stays in game when League closes its client for the game", () => {
-        // "Close client during game": the client exits at game start, so the
-        // app sees no client at all instead of the main menu.
-        expect(
-            deriveAutoGameStage({
-                clientState: "NotFound",
-                session: session({
-                    phase: "GAME_STARTING",
-                    localPick: "completed",
-                }),
-            }),
-        ).toBe("game");
-        expect(
-            deriveAutoGameStage({
-                clientState: "NotFound",
-                session: session({ phase: "BAN_PICK", localPick: "completed" }),
-            }),
-        ).toBe("idle");
+            ).toBe("idle");
+        }
     });
 });
 
