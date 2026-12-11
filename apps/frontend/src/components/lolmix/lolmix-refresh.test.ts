@@ -9,6 +9,7 @@ import {
     lockedEnemyCount,
     lolmixDroppedEnemyCount,
     lolmixFetchAllowed,
+    lolmixIsUpdating,
     lolmixPlaceholder,
 } from "./lolmix-refresh";
 
@@ -52,19 +53,25 @@ describe("lolmixPlaceholder", () => {
     test("keeps the previous success for the same champion and lane", () => {
         const previous = success();
         expect(
-            lolmixPlaceholder(previous, {
-                ...request,
-                enemies: [
-                    ...request.enemies,
-                    { champion_id: 64, lane: "jungle" },
-                ],
-            }),
+            lolmixPlaceholder(
+                previous,
+                {
+                    ...request,
+                    enemies: [
+                        ...request.enemies,
+                        { champion_id: 64, lane: "jungle" },
+                    ],
+                },
+                true,
+            ),
         ).toBe(previous);
     });
 
     test("drops it for another champion or lane", () => {
-        expect(lolmixPlaceholder(success(238), request)).toBeUndefined();
-        expect(lolmixPlaceholder(success(157, "top"), request)).toBeUndefined();
+        expect(lolmixPlaceholder(success(238), request, true)).toBeUndefined();
+        expect(
+            lolmixPlaceholder(success(157, "top"), request, true),
+        ).toBeUndefined();
     });
 
     test("never keeps an error or a result without a request", () => {
@@ -72,10 +79,48 @@ describe("lolmixPlaceholder", () => {
             lolmixPlaceholder(
                 { status: "unavailable", message: "down" },
                 request,
+                true,
             ),
         ).toBeUndefined();
-        expect(lolmixPlaceholder(undefined, request)).toBeUndefined();
-        expect(lolmixPlaceholder(success(), undefined)).toBeUndefined();
+        expect(lolmixPlaceholder(undefined, request, true)).toBeUndefined();
+        expect(lolmixPlaceholder(success(), undefined, true)).toBeUndefined();
+    });
+
+    test("never serves old data when no fetch can run", () => {
+        // LoLMix unreachable or the view does not allow a fetch: the panel
+        // must fall back to its unavailable/idle state, not a stale result.
+        expect(lolmixPlaceholder(success(), request, false)).toBeUndefined();
+    });
+});
+
+describe("lolmixIsUpdating", () => {
+    const base = {
+        canFetch: true,
+        isPlaceholderData: false,
+        isFetching: false,
+        hasData: true,
+    };
+
+    test("reports a refresh only while a fetch can run", () => {
+        expect(lolmixIsUpdating({ ...base, isPlaceholderData: true })).toBe(
+            true,
+        );
+        expect(lolmixIsUpdating({ ...base, isFetching: true })).toBe(true);
+        expect(lolmixIsUpdating(base)).toBe(false);
+        expect(
+            lolmixIsUpdating({ ...base, isFetching: true, hasData: false }),
+        ).toBe(false);
+    });
+
+    test("is never updating when the query is disabled", () => {
+        expect(
+            lolmixIsUpdating({
+                ...base,
+                canFetch: false,
+                isPlaceholderData: true,
+                isFetching: true,
+            }),
+        ).toBe(false);
     });
 });
 

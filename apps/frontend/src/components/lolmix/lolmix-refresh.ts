@@ -4,12 +4,15 @@ import type {
 } from "../../api/lolmix-api";
 
 // Keep showing the previous result while a new draft is fetched, but only for
-// the same champion and lane. A different champion must never show stale data.
+// the same champion and lane, and only while a fetch can actually run. A
+// disabled query (LoLMix unreachable, view not allowed) must not keep serving
+// the old result as if it were updating.
 export function lolmixPlaceholder(
     previous: LolmixClientResult | undefined,
     request: LolmixAnalyzeRequest | undefined,
+    canFetch: boolean,
 ) {
-    if (!previous || previous.status !== "success" || !request) {
+    if (!canFetch || !previous || previous.status !== "success" || !request) {
         return undefined;
     }
     if (
@@ -49,4 +52,16 @@ export function lolmixFetchAllowed(
     localLockedPick: boolean,
 ) {
     return view.type === "builds" || localLockedPick;
+}
+
+export function lolmixIsUpdating(input: {
+    canFetch: boolean;
+    isPlaceholderData: boolean;
+    isFetching: boolean;
+    hasData: boolean;
+}) {
+    return (
+        input.canFetch &&
+        (input.isPlaceholderData || (input.isFetching && input.hasData))
+    );
 }

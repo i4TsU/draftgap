@@ -26,14 +26,45 @@ export function shouldOpenAnalysisOnDraftFinished(view: DraftViewLike) {
     return view.type === "draft";
 }
 
-// The suggestions role filter for the selected slot, taken from the
-// champ-select session. Only ally slots carry an assigned position.
-export function lcuRoleFilterDefault(
-    myTeam: readonly { assignedPosition: string }[],
-    selection: { team: Team | undefined; index: number },
+// The suggestions role filter during champ-select sync. Until the local
+// player locks in, the table is for their own pick, so it shows their assigned
+// position whichever slot is selected. Afterwards it follows the selected ally
+// slot. Only ally slots carry an assigned position.
+export function lcuRoleFilterDefault(input: {
+    myTeam: readonly { cellId: number; assignedPosition: string }[];
+    localPlayerCellId: number;
+    localPickCompleted: boolean;
+    selection: { team: Team | undefined; index: number };
+}) {
+    if (!input.localPickCompleted) {
+        const local = input.myTeam.find(
+            (player) => player.cellId === input.localPlayerCellId,
+        );
+        return lcuPositionToRole(local?.assignedPosition);
+    }
+    if (input.selection.team !== "ally") return undefined;
+    return lcuPositionToRole(
+        input.myTeam[input.selection.index]?.assignedPosition,
+    );
+}
+
+// A manual role choice only counts while the filter still shows it. If
+// something else changed the filter (a role was filled and cleared), the
+// champ-select default applies again.
+export function isRoleFilterUserChoiceActive(
+    choice: { role: Role | undefined } | undefined,
+    current: Role | undefined,
 ) {
-    if (selection.team !== "ally") return undefined;
-    return lcuPositionToRole(myTeam[selection.index]?.assignedPosition);
+    return choice !== undefined && choice.role === current;
+}
+
+// When champ-select sync ends, an automatic filter is cleared; a manual one
+// stays.
+export function roleFilterAfterChampSelectEnd(input: {
+    userChosen: boolean;
+    current: Role | undefined;
+}) {
+    return input.userChosen ? input.current : undefined;
 }
 
 export function roleFilterAfterReset(input: {

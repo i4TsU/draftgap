@@ -9,8 +9,7 @@ import {
     localSummonerSpells,
     pruneGameStageOverride,
     resolveGameStage,
-    shouldAutoOpenBuilds,
-    shouldAutoSelectLocalBuildPick,
+    planLocalLockIn,
     type ChampSelectSnapshot,
 } from "./lolmix-stage";
 
@@ -193,95 +192,100 @@ describe("stage override", () => {
     });
 });
 
-describe("shouldAutoOpenBuilds", () => {
+describe("planLocalLockIn", () => {
     const base = {
-        enabled: true,
-        previousStage: "drafting" as const,
-        stage: "locked" as const,
-        alreadyOpened: false,
-    };
-
-    test("opens on the transition to locked", () => {
-        expect(shouldAutoOpenBuilds(base)).toBe(true);
-        expect(
-            shouldAutoOpenBuilds({ ...base, previousStage: undefined }),
-        ).toBe(true);
-    });
-
-    test("never re-opens and respects the switch", () => {
-        expect(shouldAutoOpenBuilds({ ...base, alreadyOpened: true })).toBe(
-            false,
-        );
-        expect(shouldAutoOpenBuilds({ ...base, previousStage: "locked" })).toBe(
-            false,
-        );
-        expect(shouldAutoOpenBuilds({ ...base, stage: "drafting" })).toBe(
-            false,
-        );
-        expect(shouldAutoOpenBuilds({ ...base, enabled: false })).toBe(false);
-    });
-});
-
-describe("local build pick", () => {
-    const base = {
+        champSelectActive: true,
         localPickCompleted: true,
         localAllyIndex: 2,
+        localChampionKnown: true,
         currentBuildPick: undefined,
-        alreadyAutoSelected: false,
+        autoSelectDone: false,
+        autoOpenDone: false,
+        autoOpenEnabled: true,
     };
 
-    test("auto-selects the local pick once it is locked", () => {
-        expect(shouldAutoSelectLocalBuildPick(base)).toBe(true);
+    test("selects the local pick and opens Builds once it is locked", () => {
+        expect(planLocalLockIn(base)).toEqual({
+            selectBuildPick: true,
+            openBuilds: true,
+            done: true,
+        });
+        // App opened after lock-in: no drafting stage was ever observed, the
+        // first run with a locked pick still acts.
         expect(
-            shouldAutoSelectLocalBuildPick({
+            planLocalLockIn({
                 ...base,
                 currentBuildPick: { team: "ally", index: 2 },
             }),
-        ).toBe(true);
+        ).toEqual({ selectBuildPick: true, openBuilds: true, done: true });
     });
 
-    test("does not auto-select before lock-in or twice", () => {
-        expect(
-            shouldAutoSelectLocalBuildPick({
-                ...base,
-                localPickCompleted: false,
-            }),
-        ).toBe(false);
-        expect(
-            shouldAutoSelectLocalBuildPick({
-                ...base,
-                localAllyIndex: undefined,
-            }),
-        ).toBe(false);
-        expect(
-            shouldAutoSelectLocalBuildPick({
-                ...base,
-                alreadyAutoSelected: true,
-            }),
-        ).toBe(false);
+    test("stays pending until the champion is in the draft", () => {
+        const pending = {
+            selectBuildPick: false,
+            openBuilds: false,
+            done: false,
+        };
+        // Dataset still loading, so the pick has not landed yet.
+        expect(planLocalLockIn({ ...base, localChampionKnown: false })).toEqual(
+            pending,
+        );
+        expect(planLocalLockIn({ ...base, localPickCompleted: false })).toEqual(
+            pending,
+        );
+        expect(planLocalLockIn({ ...base, localAllyIndex: undefined })).toEqual(
+            pending,
+        );
+        expect(planLocalLockIn({ ...base, champSelectActive: false })).toEqual(
+            pending,
+        );
+        // Once the champion arrives the same inputs act.
+        expect(planLocalLockIn(base).done).toBe(true);
     });
 
-    test("a manual choice of another champion wins", () => {
+    test("acts only once per champ select", () => {
         expect(
-            shouldAutoSelectLocalBuildPick({
+            planLocalLockIn({
+                ...base,
+                autoSelectDone: true,
+                autoOpenDone: true,
+            }),
+        ).toEqual({ selectBuildPick: false, openBuilds: false, done: true });
+    });
+
+    test("a manual choice of another champion wins but still opens Builds", () => {
+        expect(
+            planLocalLockIn({
                 ...base,
                 currentBuildPick: { team: "opponent", index: 2 },
             }),
-        ).toBe(false);
+        ).toEqual({ selectBuildPick: false, openBuilds: true, done: true });
         expect(
-            shouldAutoSelectLocalBuildPick({
+            planLocalLockIn({
                 ...base,
                 currentBuildPick: { team: "ally", index: 0 },
-            }),
+            }).selectBuildPick,
         ).toBe(false);
     });
 
-    test("recognises the local locked build pick", () => {
-        const input = {
-            buildPick: { team: "ally" as const, index: 2 },
-            localAllyIndex: 2,
-            localPickCompleted: true,
-        };
+    test("respects the auto-open switch", () => {
+        expect(planLocalLockIn({ ...base, autoOpenEnabled: false })).toEqual({
+            selectBuildPick: true,
+            openBuilds: false,
+            done: true,
+        });
+    });
+});
+
+describe("isLocalLockedBuildPick", () => {
+    const input = {
+        champSelectActive: true,
+        buildPick: { team: "ally" as const, index: 2 },
+        localAllyIndex: 2,
+        localPickCompleted: true,
+    };
+
+    test("recognises the local locked pick during champ select", () => {
         expect(isLocalLockedBuildPick(input)).toBe(true);
         expect(
             isLocalLockedBuildPick({ ...input, localPickCompleted: false }),
@@ -295,5 +299,11 @@ describe("local build pick", () => {
         expect(isLocalLockedBuildPick({ ...input, buildPick: undefined })).toBe(
             false,
         );
+    });
+
+    test("does not count the retained session after champ select ends", () => {
+        expect(
+            isLocalLockedBuildPick({ ...input, champSelectActive: false }),
+        ).toBe(false);
     });
 });

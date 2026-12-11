@@ -131,52 +131,60 @@ export function pruneGameStageOverride(
     return override && override.autoStage === autoStage ? override : undefined;
 }
 
-export function shouldAutoOpenBuilds(input: {
-    enabled: boolean;
-    previousStage: GameStage | undefined;
-    stage: GameStage;
-    alreadyOpened: boolean;
-}) {
-    return (
-        input.enabled &&
-        !input.alreadyOpened &&
-        input.stage === "locked" &&
-        input.previousStage !== "locked"
-    );
-}
-
 type BuildPickLike = { team: "ally" | "opponent"; index: number };
 
-export function shouldAutoSelectLocalBuildPick(input: {
+export type LocalLockInState = {
+    // Nothing happens until all of these hold. Until then the plan stays
+    // pending, so a late champion (dataset still loading, app opened after
+    // lock-in) is picked up on a later run.
+    champSelectActive: boolean;
     localPickCompleted: boolean;
     localAllyIndex: number | undefined;
+    localChampionKnown: boolean;
     currentBuildPick: BuildPickLike | undefined;
-    alreadyAutoSelected: boolean;
-}) {
+    autoSelectDone: boolean;
+    autoOpenDone: boolean;
+    autoOpenEnabled: boolean;
+};
+
+export function planLocalLockIn(input: LocalLockInState) {
+    const idle = { selectBuildPick: false, openBuilds: false, done: false };
     if (
+        !input.champSelectActive ||
         !input.localPickCompleted ||
         input.localAllyIndex === undefined ||
-        input.alreadyAutoSelected
+        !input.localChampionKnown
     ) {
-        return false;
+        return idle;
     }
 
+    const localPick = { team: "ally" as const, index: input.localAllyIndex };
     // A champion the user opened manually during this champ select wins.
-    return (
-        input.currentBuildPick === undefined ||
-        isSameBuildPick(input.currentBuildPick, {
-            team: "ally",
-            index: input.localAllyIndex,
-        })
-    );
+    const selectBuildPick =
+        !input.autoSelectDone &&
+        (input.currentBuildPick === undefined ||
+            isSameBuildPick(input.currentBuildPick, localPick));
+    const buildPickAfter = selectBuildPick ? localPick : input.currentBuildPick;
+    const openBuilds =
+        input.autoOpenEnabled &&
+        !input.autoOpenDone &&
+        buildPickAfter !== undefined;
+
+    // `done` marks both one-time actions as settled for this champ select,
+    // whether they ran or were skipped because of a manual choice.
+    return { selectBuildPick, openBuilds, done: true };
 }
 
 export function isLocalLockedBuildPick(input: {
+    champSelectActive: boolean;
     buildPick: BuildPickLike | undefined;
     localAllyIndex: number | undefined;
     localPickCompleted: boolean;
 }) {
+    // The session store keeps the last session after champ select ends, so
+    // the local pick only counts while champ select is active.
     return (
+        input.champSelectActive &&
         input.localPickCompleted &&
         input.localAllyIndex !== undefined &&
         input.buildPick !== undefined &&

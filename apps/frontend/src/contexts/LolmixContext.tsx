@@ -23,6 +23,7 @@ import {
     lockedEnemyCount,
     lolmixDroppedEnemyCount,
     lolmixFetchAllowed,
+    lolmixIsUpdating,
     lolmixPlaceholder,
 } from "../components/lolmix/lolmix-refresh";
 import { isLocalLockedBuildPick } from "../components/lolmix/lolmix-stage";
@@ -31,7 +32,7 @@ import { useDataset } from "./DatasetContext";
 import { useDraft } from "./DraftContext";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDraftView } from "./DraftViewContext";
-import { useLolClient } from "./LolClientContext";
+import { ClientState, useLolClient } from "./LolClientContext";
 import { useUser } from "./UserContext";
 
 export type LolmixRecommendationsState =
@@ -62,11 +63,12 @@ export function createLolmixContext() {
     const { allyTeamComp, opponentTeamComp } = useDraftAnalysis();
     const { buildPick } = useBuild();
     const { currentDraftView } = useDraftView();
-    const { localAllyIndex, localPickCompleted } = useLolClient();
+    const { clientState, localAllyIndex, localPickCompleted } = useLolClient();
     const queryClient = useQueryClient();
 
     const localLockedPick = () =>
         isLocalLockedBuildPick({
+            champSelectActive: clientState() === ClientState.InChampSelect,
             buildPick: buildPick(),
             localAllyIndex: localAllyIndex(),
             localPickCompleted: localPickCompleted(),
@@ -131,6 +133,14 @@ export function createLolmixContext() {
         );
     });
 
+    const canFetch = createMemo(
+        () =>
+            request().ok &&
+            endpoint() !== undefined &&
+            connectionState().status === "connected" &&
+            fetchAllowed(),
+    );
+
     const query = createQuery<LolmixClientResult>(() => {
         const currentRequest = request();
         const currentEndpoint = endpoint();
@@ -162,19 +172,15 @@ export function createLolmixContext() {
                 );
             },
             get enabled() {
-                return (
-                    currentRequest.ok &&
-                    currentEndpoint !== undefined &&
-                    connectionState().status === "connected" &&
-                    fetchAllowed()
-                );
+                return canFetch();
             },
             // Keep the previous result on screen while a new enemy lock is
-            // fetched, for the same champion and lane only.
+            // fetched, for the same champion and lane, while a fetch can run.
             placeholderData: (previous: LolmixClientResult | undefined) =>
                 lolmixPlaceholder(
                     previous,
                     currentRequest.ok ? currentRequest.payload : undefined,
+                    canFetch(),
                 ),
             refetchInterval: false,
             refetchOnMount: false,
@@ -191,8 +197,12 @@ export function createLolmixContext() {
     });
 
     const isUpdating = () =>
-        query.isPlaceholderData ||
-        (query.isFetching && query.data !== undefined);
+        lolmixIsUpdating({
+            canFetch: canFetch(),
+            isPlaceholderData: query.isPlaceholderData,
+            isFetching: query.isFetching,
+            hasData: query.data !== undefined,
+        });
     const droppedEnemyCount = () => {
         const currentRequest = request();
         if (!currentRequest.ok) return 0;

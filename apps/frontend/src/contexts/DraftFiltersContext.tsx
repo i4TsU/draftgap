@@ -6,7 +6,11 @@ import {
     useContext,
 } from "solid-js";
 import { Role } from "@draftgap/core/src/models/Role";
-import { roleFilterAfterReset } from "../utils/champ-select";
+import {
+    isRoleFilterUserChoiceActive,
+    roleFilterAfterChampSelectEnd,
+    roleFilterAfterReset,
+} from "../utils/champ-select";
 
 export function createDraftFiltersContext() {
     const [search, setSearch] = createSignal("");
@@ -15,22 +19,38 @@ export function createDraftFiltersContext() {
     const [favouriteFilter, setFavouriteFilter] = createSignal(false);
 
     // While the League client syncs champ select, the role filter defaults to
-    // the selected ally's assigned position. A role the user picks by hand
-    // sticks until the champ select ends.
+    // the assigned position (see lcuRoleFilterDefault). A role the user picks
+    // by hand sticks until champ select ends, as long as the filter still
+    // shows it.
     let lcuRoleFilterSource: (() => Role | undefined) | undefined;
-    const [roleFilterUserChosen, setRoleFilterUserChosen] = createSignal(false);
+    const [roleFilterUserChoice, setRoleFilterUserChoice] = createSignal<{
+        role: Role | undefined;
+    }>();
+    const roleFilterUserChosen = () =>
+        isRoleFilterUserChoiceActive(roleFilterUserChoice(), roleFilter());
 
-    function setLcuRoleFilterSource(
-        source: (() => Role | undefined) | undefined,
-    ) {
+    function startLcuRoleFilterSync(source: () => Role | undefined) {
         lcuRoleFilterSource = source;
-        setRoleFilterUserChosen(false);
+        setRoleFilterUserChoice(undefined);
+    }
+
+    function endLcuRoleFilterSync() {
+        batch(() => {
+            setRoleFilter(
+                roleFilterAfterChampSelectEnd({
+                    userChosen: roleFilterUserChosen(),
+                    current: roleFilter(),
+                }),
+            );
+            lcuRoleFilterSource = undefined;
+            setRoleFilterUserChoice(undefined);
+        });
     }
 
     function setRoleFilterByUser(role: Role | undefined) {
         batch(() => {
             setRoleFilter(role);
-            if (lcuRoleFilterSource) setRoleFilterUserChosen(true);
+            if (lcuRoleFilterSource) setRoleFilterUserChoice({ role });
         });
     }
 
@@ -56,7 +76,8 @@ export function createDraftFiltersContext() {
         setRoleFilter,
         setRoleFilterByUser,
         roleFilterUserChosen,
-        setLcuRoleFilterSource,
+        startLcuRoleFilterSync,
+        endLcuRoleFilterSync,
         favouriteFilter,
         setFavouriteFilter,
         resetDraftFilters,

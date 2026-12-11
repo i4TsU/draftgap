@@ -4,7 +4,9 @@ import { Role } from "@draftgap/core/src/models/Role";
 import {
     autoSelectUpdatesView,
     lcuPositionToRole,
+    isRoleFilterUserChoiceActive,
     lcuRoleFilterDefault,
+    roleFilterAfterChampSelectEnd,
     roleFilterAfterReset,
     shouldOpenAnalysisOnDraftFinished,
 } from "./champ-select";
@@ -42,33 +44,97 @@ describe("view changes driven by the draft", () => {
 });
 
 describe("role filter default", () => {
+    // Local player is the support (cell 4).
     const myTeam = [
-        { assignedPosition: "top" },
-        { assignedPosition: "jungle" },
-        { assignedPosition: "" },
-        { assignedPosition: "bottom" },
-        { assignedPosition: "utility" },
+        { cellId: 0, assignedPosition: "top" },
+        { cellId: 1, assignedPosition: "jungle" },
+        { cellId: 2, assignedPosition: "" },
+        { cellId: 3, assignedPosition: "bottom" },
+        { cellId: 4, assignedPosition: "utility" },
     ];
+    const base = { myTeam, localPlayerCellId: 4 };
 
-    test("uses the selected ally's assigned position", () => {
-        expect(lcuRoleFilterDefault(myTeam, { team: "ally", index: 1 })).toBe(
-            Role.Jungle,
-        );
+    test("before lock-in, uses the local player's position whatever is selected", () => {
+        for (const selection of [
+            { team: "ally" as const, index: 0 },
+            { team: "ally" as const, index: 4 },
+            { team: "opponent" as const, index: 1 },
+            { team: undefined, index: 0 },
+        ]) {
+            expect(
+                lcuRoleFilterDefault({
+                    ...base,
+                    localPickCompleted: false,
+                    selection,
+                }),
+            ).toBe(Role.Support);
+        }
         expect(
-            lcuRoleFilterDefault(myTeam, { team: "ally", index: 2 }),
-        ).toBeUndefined();
-        expect(
-            lcuRoleFilterDefault(myTeam, { team: "ally", index: 9 }),
+            lcuRoleFilterDefault({
+                ...base,
+                localPlayerCellId: 2,
+                localPickCompleted: false,
+                selection: { team: "ally", index: 0 },
+            }),
         ).toBeUndefined();
     });
 
-    test("has no default for opponent or unselected slots", () => {
+    test("after lock-in, uses the selected ally's position", () => {
+        const after = { ...base, localPickCompleted: true };
         expect(
-            lcuRoleFilterDefault(myTeam, { team: "opponent", index: 1 }),
+            lcuRoleFilterDefault({
+                ...after,
+                selection: { team: "ally", index: 1 },
+            }),
+        ).toBe(Role.Jungle);
+        expect(
+            lcuRoleFilterDefault({
+                ...after,
+                selection: { team: "ally", index: 2 },
+            }),
         ).toBeUndefined();
         expect(
-            lcuRoleFilterDefault(myTeam, { team: undefined, index: 0 }),
+            lcuRoleFilterDefault({
+                ...after,
+                selection: { team: "ally", index: 9 },
+            }),
         ).toBeUndefined();
+        expect(
+            lcuRoleFilterDefault({
+                ...after,
+                selection: { team: "opponent", index: 1 },
+            }),
+        ).toBeUndefined();
+    });
+
+    test("a manual choice stops counting once something else changes the filter", () => {
+        expect(
+            isRoleFilterUserChoiceActive({ role: Role.Jungle }, Role.Jungle),
+        ).toBe(true);
+        // The jungler locked and the filled role was cleared automatically.
+        expect(
+            isRoleFilterUserChoiceActive({ role: Role.Jungle }, undefined),
+        ).toBe(false);
+        // Clearing the filter by hand is itself a choice that sticks.
+        expect(
+            isRoleFilterUserChoiceActive({ role: undefined }, undefined),
+        ).toBe(true);
+        expect(isRoleFilterUserChoiceActive(undefined, Role.Top)).toBe(false);
+    });
+
+    test("ending champ select clears an automatic filter but keeps a manual one", () => {
+        expect(
+            roleFilterAfterChampSelectEnd({
+                userChosen: false,
+                current: Role.Middle,
+            }),
+        ).toBeUndefined();
+        expect(
+            roleFilterAfterChampSelectEnd({
+                userChosen: true,
+                current: Role.Middle,
+            }),
+        ).toBe(Role.Middle);
     });
 
     test("reset clears the filter outside champ-select sync", () => {

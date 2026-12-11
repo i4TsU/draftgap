@@ -33,8 +33,7 @@ import {
     localSummonerSpells,
     pruneGameStageOverride,
     resolveGameStage,
-    shouldAutoOpenBuilds,
-    shouldAutoSelectLocalBuildPick,
+    planLocalLockIn,
     type GameStage,
     type GameStageOverride,
 } from "../components/lolmix/lolmix-stage";
@@ -127,8 +126,12 @@ export const createLolClientContext = () => {
     const { isFavourite, setFavourite } = useUser();
     const { currentDraftView, setCurrentDraftView } = useDraftView();
     const { buildPick, setBuildPick } = useBuild();
-    const { setRoleFilter, roleFilterUserChosen, setLcuRoleFilterSource } =
-        useDraftFilters();
+    const {
+        setRoleFilter,
+        roleFilterUserChosen,
+        startLcuRoleFilterSync,
+        endLcuRoleFilterSync,
+    } = useDraftFilters();
     const { setAnalysisPick } = useDraftAnalysis();
 
     const [clientState, setClientState] = createSignal<ClientState>(
@@ -329,24 +332,27 @@ export const createLolClientContext = () => {
 
     // Per-champ-select state. The session store keeps the last session after
     // champ select ends, which is what the stage fallback relies on.
-    let autoSelectedBuildPick = false;
-    let autoOpenedBuilds = false;
+    let localLockInSettled = false;
     let champSelectSyncActive = false;
 
     const lcuRoleForSelection = () =>
-        lcuRoleFilterDefault(champSelectSession.myTeam, selection);
+        lcuRoleFilterDefault({
+            myTeam: champSelectSession.myTeam,
+            localPlayerCellId: champSelectSession.localPlayerCellId,
+            localPickCompleted: isLocalPickCompleted(champSelectSession),
+            selection,
+        });
 
     function startChampSelectSync() {
-        autoSelectedBuildPick = false;
-        autoOpenedBuilds = false;
+        localLockInSettled = false;
         champSelectSyncActive = true;
-        setLcuRoleFilterSource(lcuRoleForSelection);
+        startLcuRoleFilterSync(lcuRoleForSelection);
     }
 
     function endChampSelectSync() {
         if (!champSelectSyncActive) return;
         champSelectSyncActive = false;
-        setLcuRoleFilterSource(undefined);
+        endLcuRoleFilterSync();
     }
 
     const inChampSelect = () => clientState() === ClientState.InChampSelect;
@@ -389,64 +395,56 @@ export const createLolClientContext = () => {
                 : { stage: next, autoStage: untrack(autoStage) },
         );
 
-    // Default the suggestions role filter to the selected ally's assigned
-    // position, unless the user chose a role by hand this champ select.
+    // Default the suggestions role filter during champ select (see
+    // lcuRoleFilterDefault), unless a manual choice is still showing. Tracking
+    // the manual flag reapplies the default when a filled role clears it.
     const lcuDefaultRole = createMemo(() =>
         inChampSelect() ? lcuRoleForSelection() : undefined,
     );
+    // Memoised so the effect reruns only when the flag flips, not on every
+    // filter change (a filled default role being cleared must not loop).
+    const userChoseRole = createMemo(roleFilterUserChosen);
     createEffect(
-        on(lcuDefaultRole, (role) => {
-            if (!inChampSelect() || roleFilterUserChosen()) return;
+        on([lcuDefaultRole, userChoseRole], ([role, userChosen]) => {
+            if (!inChampSelect() || userChosen) return;
             setRoleFilter(role);
         }),
     );
 
     // On a real lock-in (the pick action is completed), select the local
-    // player's champion for builds and open Builds once.
-    let previousStage: GameStage | undefined;
-    createEffect(() => {
-        const currentStage = autoStage();
+    // player's champion for builds and open Builds once. The plan stays pending
+    // until the champion is actually in the draft, which covers a dataset that
+    // loads late and an app opened after lock-in.
+    const localChampionKey = () => {
         const index = localAllyIndex();
-        const completed = localPickCompleted();
+        return index === undefined ? undefined : allyTeam[index]?.championKey;
+    };
+    createEffect(() => {
+        const plan = planLocalLockIn({
+            champSelectActive: inChampSelect(),
+            localPickCompleted: localPickCompleted(),
+            localAllyIndex: localAllyIndex(),
+            localChampionKnown: localChampionKey() !== undefined,
+            currentBuildPick: untrack(buildPick),
+            autoSelectDone: localLockInSettled,
+            autoOpenDone: localLockInSettled,
+            autoOpenEnabled: LOLMIX_AUTO_OPEN_BUILDS_ON_LOCK,
+        });
+        if (!plan.done) return;
 
-        untrack(() => {
-            if (!inChampSelect()) {
-                previousStage = currentStage;
-                return;
-            }
-
+        localLockInSettled = true;
+        untrack(() =>
             batch(() => {
-                if (
-                    shouldAutoSelectLocalBuildPick({
-                        localPickCompleted: completed,
-                        localAllyIndex: index,
-                        currentBuildPick: buildPick(),
-                        alreadyAutoSelected: autoSelectedBuildPick,
-                    }) &&
-                    allyTeam[index!]?.championKey !== undefined
-                ) {
-                    autoSelectedBuildPick = true;
-                    setBuildPick({ team: "ally", index: index! });
+                if (plan.selectBuildPick) {
+                    setBuildPick({ team: "ally", index: localAllyIndex()! });
                 }
-
-                if (
-                    buildPick() !== undefined &&
-                    shouldAutoOpenBuilds({
-                        enabled: LOLMIX_AUTO_OPEN_BUILDS_ON_LOCK,
-                        previousStage,
-                        stage: currentStage,
-                        alreadyOpened: autoOpenedBuilds,
-                    })
-                ) {
-                    autoOpenedBuilds = true;
+                if (plan.openBuilds) {
                     // The analysis dialog renders above every view.
                     setAnalysisPick(undefined);
                     setCurrentDraftView({ type: "builds" });
                 }
-            });
-
-            previousStage = currentStage;
-        });
+            }),
+        );
     });
 
     const [integrationTimeout, setIntegrationTimeout] = createSignal<
