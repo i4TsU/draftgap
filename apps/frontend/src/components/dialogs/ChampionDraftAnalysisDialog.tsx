@@ -103,12 +103,14 @@ export function ChampionDraftAnalysisDialog(props: Props) {
                             <>
                                 The individual champion winrates have been
                                 normalized (removed) before calculating the
-                                matchup winrates.
+                                matchup winrates. Each matchup is then shrunk
+                                toward its expected winrate by a prior measured
+                                for its pair of roles.
                             </>
                         ),
                     }}
                 >
-                    Champion winrates normalized · Lane-weighted contributions
+                    Champion winrates normalized · Role-pair priors
                 </p>
                 <MatchupResultTable
                     showAll={true}

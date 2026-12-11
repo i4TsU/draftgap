@@ -4,12 +4,8 @@ import { Role } from "../models/Role";
 import { winrateToRating, ratingToWinrate } from "../rating/ratings";
 import { RiskLevel, priorGamesByRiskLevel } from "../risk/risk-level";
 import { addStats, averageStats } from "../stats";
+import { getDuoPriorGames, getMatchupPriorGames } from "./role-pair-priors";
 import { getStats } from "./utils";
-
-// Same-role is the direct lane counter; cross-role data remains composition
-// context and receives a smaller contribution.
-export const DIRECT_LANE_MATCHUP_WEIGHT = 1.35;
-export const CROSS_ROLE_MATCHUP_WEIGHT = 0.85;
 
 function safeWinrate(wins: number, games: number) {
     return games > 0 ? wins / games : 0.5;
@@ -228,9 +224,10 @@ export function analyzeDuos(
             );
             const combinedStats = averageStats(duoStats, champion2DuoStats);
 
+            const duoPriorGames = getDuoPriorGames(role, role2, priorGames);
             const adjustedStats = addStats(combinedStats, {
-                wins: priorGames * expectedWinrate,
-                games: priorGames,
+                wins: duoPriorGames * expectedWinrate,
+                games: duoPriorGames,
             });
             const winrate = adjustedStats.wins / adjustedStats.games;
 
@@ -269,12 +266,11 @@ export type AnalyzeMatchupResult = {
     championKeyA: string;
     roleB: Role;
     championKeyB: string;
+    // Contribution to the draft total. It depends only on this pair, so rows
+    // add up the same way in every table and filtered view.
     rating: number;
-    // Contribution to the draft total after lane weighting and normalization.
-    weightedRating: number;
     wins: number;
     games: number;
-    weight: number;
 };
 
 export type AnalyzeMatchupsResult = {
@@ -334,14 +330,21 @@ export function analyzeMatchups(
             const wins = (matchupStats.wins + enemyLosses) / 2;
             const games = (matchupStats.games + enemyMatchupStats.games) / 2;
 
+            // Role pairs with more real signal (lanes, the 2v2 bot lane) have
+            // a smaller measured prior and keep more of their deviation.
+            const matchupPriorGames = getMatchupPriorGames(
+                allyRole,
+                enemyRole,
+                priorGames,
+            );
             const adjustedStats = addStats(
                 {
                     wins,
                     games,
                 },
                 {
-                    wins: priorGames * expectedWinrate,
-                    games: priorGames,
+                    wins: matchupPriorGames * expectedWinrate,
+                    games: matchupPriorGames,
                 },
             );
             const winrate = safeWinrate(
@@ -351,10 +354,6 @@ export function analyzeMatchups(
 
             const actualRating = winrateToRating(winrate);
             const rating = actualRating - expectedRating;
-            const weight =
-                allyRole === enemyRole
-                    ? DIRECT_LANE_MATCHUP_WEIGHT
-                    : CROSS_ROLE_MATCHUP_WEIGHT;
 
             matchupResults.push({
                 roleA: allyRole,
@@ -362,27 +361,16 @@ export function analyzeMatchups(
                 roleB: enemyRole,
                 championKeyB: enemyChampionKey,
                 rating,
-                weightedRating: 0,
                 wins:
                     ratingToWinrate(
                         winrateToRating(safeWinrate(wins, games)) -
                             expectedRating,
                     ) * games,
                 games,
-                weight,
             });
         }
     }
 
-    // Preserve the existing weighted-mean-times-row-count scale. Normalize
-    // once across the whole draft so champion and filtered table contributions
-    // remain additive without changing their weight when a view filters rows.
-    const totalWeight = matchupResults.reduce((acc, r) => acc + r.weight, 0);
-    const normalization =
-        totalWeight > 0 ? matchupResults.length / totalWeight : 0;
-    for (const result of matchupResults) {
-        result.weightedRating = result.rating * result.weight * normalization;
-    }
     const totalRating = sumMatchupRatings(matchupResults);
 
     return {
@@ -392,5 +380,5 @@ export function analyzeMatchups(
 }
 
 export function sumMatchupRatings(results: readonly AnalyzeMatchupResult[]) {
-    return results.reduce((total, result) => total + result.weightedRating, 0);
+    return results.reduce((total, result) => total + result.rating, 0);
 }

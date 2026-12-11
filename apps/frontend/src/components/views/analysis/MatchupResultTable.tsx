@@ -43,7 +43,6 @@ export function MatchupResultTable(
         games: number;
         wins: number;
         rating: number;
-        weightedRating: number;
     }>();
 
     const columns: ColumnDef<AnalyzeMatchupResult>[] = [
@@ -86,7 +85,7 @@ export function MatchupResultTable(
         },
         {
             header: "Impact",
-            accessorFn: (result) => result.weightedRating,
+            accessorFn: (result) => result.rating,
 
             cell: (info) => (
                 <RatingText
@@ -159,7 +158,7 @@ export function MatchupResultTable(
         {
             id: "opponent-winrate",
             header: "Impact",
-            accessorFn: (result) => -result.weightedRating,
+            accessorFn: (result) => -result.rating,
             cell: (info) => (
                 <RatingText
                     rating={info.getValue<number>()}
@@ -176,7 +175,6 @@ export function MatchupResultTable(
                     setChosenResult({
                         ...info.row.original,
                         rating: -info.row.original.rating,
-                        weightedRating: -info.row.original.weightedRating,
                         wins: info.row.original.games - info.row.original.wins,
                     });
                     setConfidenceAnalysisModalIsOpen(true);
