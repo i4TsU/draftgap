@@ -59,8 +59,6 @@ export type LolmixStageLayout = {
     // Behind a collapsed disclosure below the columns.
     more: LolmixLayoutBlock[];
     runeCompact: boolean;
-    mainCompact: boolean;
-    sideCompact: boolean;
 };
 
 export function lolmixLayoutStage(stage: GameStage): LolmixLayoutStage {
@@ -114,8 +112,6 @@ export function lolmixStageLayout(input: {
         side: [] as LolmixLayoutBlock[],
         more: [] as LolmixLayoutBlock[],
         runeCompact: false,
-        mainCompact: false,
-        sideCompact: false,
     };
 
     if (stage === "champ-select") {
@@ -124,9 +120,16 @@ export function lolmixStageLayout(input: {
                 ...base,
                 hero: "runes",
                 main: ["runes"],
-                side: build("summoners", "starter", "skills", "core"),
-                more: build("later", "adaptations", "alternatives"),
-                sideCompact: true,
+                // Matchup notes change summoners, starter and boots, so they
+                // stay in view before the game; later items can wait.
+                side: build(
+                    "summoners",
+                    "starter",
+                    "skills",
+                    "core",
+                    "adaptations",
+                ),
+                more: build("later", "alternatives"),
             };
         }
         if (hasBuild) {
@@ -135,7 +138,6 @@ export function lolmixStageLayout(input: {
                 hero: "build",
                 main: build("summoners", "starter", "skills", "core"),
                 side: build("adaptations", "later", "alternatives"),
-                sideCompact: true,
             };
         }
         return { ...base, hero: "none" };
@@ -157,6 +159,30 @@ export function lolmixStageLayout(input: {
         return { ...base, hero: "runes", main: ["runes"], runeCompact: true };
     }
     return { ...base, hero: "none" };
+}
+
+// --- row size ----------------------------------------------------------------
+
+// Build rows read at a glance (second monitor, alt-tab), so they use the
+// biggest size their column fits. The threshold is the rows' own @md
+// container step (28rem): from there the row label sits beside the content
+// instead of above it, so a bigger row does not cost an extra line.
+export const LOLMIX_ROW_SIDE_LABEL_MIN_WIDTH = 448;
+
+// compact: small icons. regular: the rows' full size. large: bigger than the
+// rows offer today (asked of LolmixBuildCard); rendered as regular for now.
+export type LolmixRowSize = "compact" | "regular" | "large";
+
+export function lolmixRowSize(input: {
+    stage: LolmixLayoutStage;
+    // Column content width in px; undefined before the first measurement.
+    width: number | undefined;
+}): LolmixRowSize {
+    const wide =
+        input.width !== undefined &&
+        input.width >= LOLMIX_ROW_SIDE_LABEL_MIN_WIDTH;
+    if (input.stage === "game") return wide ? "large" : "regular";
+    return wide ? "regular" : "compact";
 }
 
 // --- rune page selection ---------------------------------------------------

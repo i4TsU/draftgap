@@ -39,6 +39,7 @@ export const LolmixStageBar: Component = () => {
                             type="button"
                             role="radio"
                             aria-checked={choice() === item.id}
+                            aria-label={item.label}
                             title={
                                 item.id === "auto"
                                     ? `${item.title}. Now: ${autoLabel()}.`

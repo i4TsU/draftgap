@@ -9,6 +9,9 @@ import {
     Show,
     Switch,
     createMemo,
+    createSignal,
+    onCleanup,
+    onMount,
 } from "solid-js";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import type {
@@ -63,6 +66,7 @@ import {
     lolmixAvailableBuildBlocks,
     lolmixClientSpellMismatch,
     lolmixLayoutStage,
+    lolmixRowSize,
     lolmixRuneSummary,
     lolmixSelectedRunePageId,
     lolmixStageLayout,
@@ -337,10 +341,10 @@ const LoadingState: Component = () => (
             Loading lolmix recommendations for the selected champion.
         </StateMessage>
         <div
-            class="grid grid-cols-1 gap-3 @3xl/lolmix:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]"
+            class="grid grid-cols-1 gap-3 @4xl/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]"
             aria-hidden="true"
         >
-            <div class="h-64 animate-pulse rounded-md border border-neutral-800 bg-neutral-900/30" />
+            <div class="h-96 animate-pulse rounded-md border border-neutral-800 bg-neutral-900/30" />
             <div class="flex flex-col gap-2">
                 <For each={["w-24", "w-32", "w-28", "w-36"]}>
                     {(width) => (
@@ -441,11 +445,20 @@ const Recommendations: Component<{
     const moreSummary = () =>
         layout()
             .more.map((block) => {
-                if (block === "adaptations") {
-                    const count = props.buildView?.adaptations.length ?? 0;
-                    return `${count} adaptation${count === 1 ? "" : "s"}`;
+                if (block === "later") {
+                    const slots =
+                        props.buildView?.later.map((s) => s.slot) ?? [];
+                    const first = Math.min(...slots);
+                    const last = Math.max(...slots);
+                    return first === last
+                        ? `item ${first}`
+                        : `items ${first}–${last}`;
                 }
-                return block === "later" ? "later items" : "other cores";
+                if (block === "alternatives") {
+                    const count = props.buildView?.coreAlternatives.length ?? 0;
+                    return `${count} other core${count === 1 ? "" : "s"}`;
+                }
+                return block;
             })
             .join(", ");
 
@@ -483,25 +496,17 @@ const Recommendations: Component<{
                         "grid grid-cols-1 items-start gap-x-4 gap-y-2",
                         twoColumns() &&
                             layout().hero === "runes" &&
-                            "@3xl/lolmix:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]",
+                            "@4xl/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]",
                         twoColumns() &&
                             layout().hero === "build" &&
                             "@3xl/lolmix:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
                     )}
                 >
                     <Show when={layout().main.length > 0}>
-                        <BlockColumn
-                            {...blockProps()}
-                            blocks={layout().main}
-                            compact={layout().mainCompact}
-                        />
+                        <BlockColumn {...blockProps()} blocks={layout().main} />
                     </Show>
                     <Show when={layout().side.length > 0}>
-                        <BlockColumn
-                            {...blockProps()}
-                            blocks={layout().side}
-                            compact={layout().sideCompact}
-                        />
+                        <BlockColumn {...blockProps()} blocks={layout().side} />
                     </Show>
                 </div>
             </Show>
@@ -524,11 +529,7 @@ const Recommendations: Component<{
                     open={moreOpen()}
                     onToggle={setMoreOpen}
                 >
-                    <BlockColumn
-                        {...blockProps()}
-                        blocks={layout().more}
-                        compact={false}
-                    />
+                    <BlockColumn {...blockProps()} blocks={layout().more} />
                 </LolmixDisclosure>
             </Show>
 
@@ -553,17 +554,36 @@ type BlockProps = {
     layout: LolmixStageLayout;
 };
 
-const BlockColumn: Component<
-    BlockProps & { blocks: LolmixLayoutBlock[]; compact: boolean }
-> = (props) => (
-    <div class="@container flex min-w-0 flex-col gap-2">
-        <Index each={props.blocks}>
-            {(block) => (
-                <Block {...props} block={block()} compact={props.compact} />
-            )}
-        </Index>
-    </div>
-);
+// A column of blocks. It measures its own width so the build rows use the
+// biggest size that fits (see lolmixRowSize).
+const BlockColumn: Component<BlockProps & { blocks: LolmixLayoutBlock[] }> = (
+    props,
+) => {
+    let element: HTMLDivElement | undefined;
+    const [width, setWidth] = createSignal<number>();
+    onMount(() => {
+        if (!element || typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver((entries) =>
+            setWidth(entries[0]?.contentRect.width),
+        );
+        observer.observe(element);
+        onCleanup(() => observer.disconnect());
+    });
+    // "large" renders as regular until LolmixBuildCard offers a bigger size.
+    const compact = () =>
+        lolmixRowSize({ stage: props.layout.stage, width: width() }) ===
+        "compact";
+
+    return (
+        <div ref={element} class="@container flex min-w-0 flex-col gap-2">
+            <Index each={props.blocks}>
+                {(block) => (
+                    <Block {...props} block={block()} compact={compact()} />
+                )}
+            </Index>
+        </div>
+    );
+};
 
 const Block: Component<
     BlockProps & { block: LolmixLayoutBlock; compact: boolean }

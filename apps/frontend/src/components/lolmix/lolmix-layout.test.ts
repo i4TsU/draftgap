@@ -8,6 +8,7 @@ import {
     lolmixLayoutStage,
     lolmixNativeStatsState,
     lolmixRunePageScope,
+    lolmixRowSize,
     lolmixRuneSummary,
     lolmixSelectedRunePageId,
     lolmixShownRunePage,
@@ -55,6 +56,7 @@ function runePage(
             games: undefined,
         },
         advantage: undefined,
+        treeShare: undefined,
         grid: {
             primary: {
                 ...tree("Precision"),
@@ -148,10 +150,16 @@ describe("lolmixStageLayout", () => {
         });
         expect(layout.hero).toBe("runes");
         expect(layout.main).toEqual(["runes"]);
-        expect(layout.side).toEqual(["summoners", "starter", "skills", "core"]);
-        expect(layout.more).toEqual(["later", "adaptations", "alternatives"]);
+        // Matchup notes stay in view under Core; later items wait.
+        expect(layout.side).toEqual([
+            "summoners",
+            "starter",
+            "skills",
+            "core",
+            "adaptations",
+        ]);
+        expect(layout.more).toEqual(["later", "alternatives"]);
         expect(layout.runeCompact).toBe(false);
-        expect(layout.sideCompact).toBe(true);
         expect(layout.strip).toEqual([]);
     });
 
@@ -178,7 +186,6 @@ describe("lolmixStageLayout", () => {
         expect(layout.main).toEqual(["starter", "skills", "core"]);
         expect(layout.side).toEqual(["later", "adaptations", "alternatives"]);
         expect(layout.main).not.toContain("runes");
-        expect(layout.mainCompact).toBe(false);
     });
 
     test("missing blocks are left out", () => {
@@ -213,6 +220,31 @@ describe("lolmixStageLayout", () => {
             expect(layout.main).toEqual([]);
             expect(layout.side).toEqual([]);
         }
+    });
+});
+
+describe("lolmixRowSize", () => {
+    test("champ select rows go full size once labels fit beside them", () => {
+        expect(lolmixRowSize({ stage: "champ-select", width: 600 })).toBe(
+            "regular",
+        );
+        expect(lolmixRowSize({ stage: "champ-select", width: 448 })).toBe(
+            "regular",
+        );
+        expect(lolmixRowSize({ stage: "champ-select", width: 447 })).toBe(
+            "compact",
+        );
+        expect(lolmixRowSize({ stage: "champ-select", width: undefined })).toBe(
+            "compact",
+        );
+    });
+
+    test("in game rows are never compact", () => {
+        expect(lolmixRowSize({ stage: "game", width: 480 })).toBe("large");
+        expect(lolmixRowSize({ stage: "game", width: 300 })).toBe("regular");
+        expect(lolmixRowSize({ stage: "game", width: undefined })).toBe(
+            "regular",
+        );
     });
 });
 
