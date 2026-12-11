@@ -16,6 +16,8 @@ import {
   parseLolmixRunePageKey,
   visibleLolmixSections,
 } from "../../apps/frontend/src/components/lolmix/lolmix-display";
+import { lolmixBuildView } from "../../apps/frontend/src/components/lolmix/lolmix-build";
+import { lolmixRuneView } from "../../apps/frontend/src/components/lolmix/lolmix-rune-recs";
 import { lolmixRepo, requireRepositories } from "../lib/cross-repo";
 import { ownedSpawnOptions, stopOwned } from "../lib/owned-process";
 import { waitReady } from "../lib/wait-ready";
@@ -106,8 +108,19 @@ const request = buildLolmixAnalyzeRequest({
   dataset,
 });
 if (!request.ok) throw new Error(request.message);
-// The installed (plan-unaware) client asks for exactly the legacy sections;
-// a plan-aware client adds the "build_plan" pseudo-section.
+// The current client asks for the build_plan pseudo-section; the installed
+// (plan-unaware) client asks for exactly the legacy sections.
+const newClientPayload = request.payload;
+// The view models read names and icons from a full dataset; empty maps are
+// enough for these contract checks.
+const viewDataset = {
+  ...dataset,
+  itemData: {},
+  summonerSpellData: {},
+  runeData: {},
+  runePathData: {},
+  statShardData: {},
+} as Dataset;
 const payload = {
   ...request.payload,
   sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
@@ -266,6 +279,64 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     ).find((section) => section.name === "summoners")!;
     expect(summoners.entries.map((entry) => entry.id)).toEqual([4, 32]);
     expect(parseLolmixResponse(raw)).toBeDefined();
+  });
+
+  test("current client gets the build plan and rune recommendation through its own parser", async () => {
+    expect(newClientPayload.sections.at(-1)).toBe("build_plan");
+    const result = await fetchLolmixRecommendations(
+      lolmixAnalyzeEndpoint(server.host, server.port)!,
+      newClientPayload,
+    );
+    expect(result.status).toBe("success");
+    if (result.status !== "success") throw new Error(JSON.stringify(result));
+    expect(result.data.sections_requested).toEqual(newClientPayload.sections);
+    expect(result.data.sections_returned).not.toContain("build_plan");
+    expect(result.data.sections.map((section) => section.name)).not.toContain(
+      "build_plan",
+    );
+
+    const plan = result.data.build_plan!;
+    expect(plan.version).toBe(1);
+    expect(plan.enemies_known).toBeLessThanOrEqual(5);
+    const spellIds = plan.summoners?.pick.spell_ids;
+    expect(Array.isArray(spellIds)).toBe(true);
+    expect(spellIds!.every((id) => typeof id === "number")).toBe(true);
+    const itemIdLists = [
+      plan.starter?.pick.item_ids,
+      plan.core?.item_ids,
+      plan.boots?.pick.item_ids,
+    ].filter((ids): ids is number[] => ids !== undefined);
+    expect(plan.starter?.pick.item_ids).toEqual([1055, 2003]);
+    for (const ids of itemIdLists)
+      expect(ids.every((id) => typeof id === "number")).toBe(true);
+    expect(lolmixBuildView(result.data, viewDataset)?.source).toBe("plan");
+
+    const runes = lolmixRuneView(result.data, viewDataset)!;
+    expect(runes.source).toBe("recommendation");
+    expect(runes.pages.length).toBeLessThanOrEqual(3);
+    expect(new Set(runes.pages.map((page) => page.label)).size).toBe(
+      runes.pages.length,
+    );
+    expect(runes.defaultPageId).toBe(runes.pages[0]!.id);
+  });
+
+  test("a response without the optional blocks still drives both cards from legacy sections", async () => {
+    // An older server sends neither block; simulate it by removing them from
+    // this server's response before the client parses it.
+    const raw = await postRaw(payload);
+    delete raw.build_plan;
+    delete raw.rune_recommendation;
+    const parsed = parseLolmixResponse(raw)!;
+    expect(parsed).toBeDefined();
+    expect(parsed).not.toHaveProperty("build_plan");
+    expect(parsed).not.toHaveProperty("rune_recommendation");
+    expect(lolmixBuildView(parsed, viewDataset)?.source).toBe("fallback");
+    const runes = lolmixRuneView(parsed, viewDataset)!;
+    expect(runes.source).toBe("fallback");
+    expect(runes.pages.map((page) => [page.id, page.label])).toEqual([
+      ["pick", "Most played"],
+      ["win", "Lolalytics highest win"],
+    ]);
   });
 
   test("real server respects selected sections and surfaces field validation errors", async () => {

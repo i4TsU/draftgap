@@ -542,12 +542,22 @@ describe("parseLolmixResponse", () => {
                 adaptations: [],
                 notes: [],
             },
-            rune_recommendation: { keystone: 8008 },
+            rune_recommendation: {
+                version: 1,
+                pages: [
+                    {
+                        id: "8008-8400",
+                        primary_tree_id: 8000,
+                        secondary_tree_id: 8400,
+                        slots: [{ slot: "keystone", rune_id: 8008 }],
+                    },
+                ],
+            },
         });
 
         expect(parsed?.build_plan?.summoners?.pick.spell_ids).toEqual([4, 14]);
         expect(parsed?.build_plan?.enemies_known).toBe(1);
-        expect(parsed?.rune_recommendation).toEqual({ keystone: 8008 });
+        expect(parsed?.rune_recommendation?.pages[0]?.id).toBe("8008-8400");
     });
 
     test("keeps the response when the optional blocks are unreadable", () => {

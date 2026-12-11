@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
-import { lolmixRuneVisuals } from "./lolmix-runes";
+import {
+    LOLMIX_RUNE_TREE_LAYOUT,
+    lolmixRuneTreeRows,
+    lolmixRuneVisuals,
+} from "./lolmix-runes";
 import { shardIconUrl } from "../../utils/rune-icons";
 
 const dataset: Dataset = {
@@ -99,4 +103,35 @@ test("unknown metadata preserves readable names without substituting another run
         icon: undefined,
     });
     expect(page.shards.map((shard) => shard.id)).toEqual([5008, 5008, 5001]);
+});
+
+test("tree rows come from the dataset when it knows the whole tree", () => {
+    const runeData: Dataset["runeData"] = {};
+    LOLMIX_RUNE_TREE_LAYOUT[8000]!.rows.forEach((row, slot) =>
+        // Reverse the dataset order to prove `index` decides the position.
+        [...row].reverse().forEach((id, position) => {
+            runeData[id] = {
+                id,
+                key: String(id),
+                name: String(id),
+                icon: "",
+                pathId: 8000,
+                slot,
+                index: row.length - 1 - position,
+            };
+        }),
+    );
+    const rows = lolmixRuneTreeRows(8000, { ...dataset, runeData });
+    expect(rows).toEqual(LOLMIX_RUNE_TREE_LAYOUT[8000]!.rows);
+});
+
+test("tree rows fall back to the static client layout", () => {
+    expect(lolmixRuneTreeRows(8400, undefined)).toEqual(
+        LOLMIX_RUNE_TREE_LAYOUT[8400]!.rows,
+    );
+    // The fixture dataset only knows part of Precision.
+    expect(lolmixRuneTreeRows(8000, dataset)[0]).toEqual([
+        8005, 8008, 8021, 8010,
+    ]);
+    expect(lolmixRuneTreeRows(9999, undefined)).toEqual([[], [], [], []]);
 });
