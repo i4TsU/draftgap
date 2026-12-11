@@ -25,7 +25,8 @@ export function lolmixPlaceholder(
 }
 
 type BuildPickLike = { team: "ally" | "opponent"; index: number };
-type PickLike = { championKey: string | undefined };
+// A hover keeps its champion in championKey; it is not a locked enemy.
+type PickLike = { championKey: string | undefined; hover?: boolean };
 
 export function lockedEnemyCount(
     buildPick: BuildPickLike | undefined,
@@ -34,7 +35,9 @@ export function lockedEnemyCount(
 ) {
     if (!buildPick) return 0;
     const enemies = buildPick.team === "ally" ? opponentTeam : allyTeam;
-    return enemies.filter((pick) => pick.championKey !== undefined).length;
+    return enemies.filter(
+        (pick) => !pick.hover && pick.championKey !== undefined,
+    ).length;
 }
 
 // Locked enemies left out of the request because no role could be inferred.

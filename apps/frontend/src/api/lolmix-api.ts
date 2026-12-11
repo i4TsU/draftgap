@@ -212,8 +212,12 @@ export type CheckedLolmixConnectionState = Exclude<
 type DraftPickLike = {
     championKey: string | undefined;
     role: Role | undefined;
-    hoverKey?: string | undefined;
+    // A hover keeps its champion in championKey; only locked picks count here.
+    hover?: boolean;
 };
+
+const lockedChampionKey = (pick: DraftPickLike | undefined) =>
+    pick?.hover ? undefined : pick?.championKey;
 
 type DraftTeamLike = readonly DraftPickLike[];
 
@@ -448,8 +452,9 @@ export function buildLolmixAnalyzeRequest(
             ? input.opponentTeamComp
             : input.allyTeamComp;
     const pick = myTeam[input.buildPick.index];
+    const championKey = lockedChampionKey(pick);
 
-    if (!pick?.championKey) {
+    if (!championKey) {
         return {
             ok: false,
             reason: "missing-selected-champion",
@@ -457,7 +462,7 @@ export function buildLolmixAnalyzeRequest(
         };
     }
 
-    const champion = input.dataset.championData[pick.championKey];
+    const champion = input.dataset.championData[championKey];
     if (!champion) {
         return {
             ok: false,
@@ -466,8 +471,7 @@ export function buildLolmixAnalyzeRequest(
         };
     }
 
-    const selectedRole =
-        roleForChampion(pick.championKey, myTeamComp) ?? pick.role;
+    const selectedRole = roleForChampion(championKey, myTeamComp) ?? pick.role;
     if (selectedRole === undefined) {
         return {
             ok: false,
@@ -477,13 +481,13 @@ export function buildLolmixAnalyzeRequest(
     }
 
     const enemies = theirTeam
-        .filter((enemy) => enemy.championKey !== undefined)
-        .map((enemy) => {
-            const role =
-                roleForChampion(enemy.championKey!, theirTeamComp) ??
-                enemy.role;
-            const enemyChampion =
-                input.dataset!.championData[enemy.championKey!];
+        .flatMap((enemy) => {
+            const enemyKey = lockedChampionKey(enemy);
+            return enemyKey === undefined ? [] : [{ enemy, enemyKey }];
+        })
+        .map(({ enemy, enemyKey }) => {
+            const role = roleForChampion(enemyKey, theirTeamComp) ?? enemy.role;
+            const enemyChampion = input.dataset!.championData[enemyKey];
 
             if (role === undefined || !enemyChampion) {
                 return undefined;
@@ -508,7 +512,7 @@ export function buildLolmixAnalyzeRequest(
             sections: [...LOLMIX_REQUEST_SECTIONS],
             use_cache: input.useCache ?? true,
         },
-        championKey: pick.championKey,
+        championKey,
         championName: champion.name,
         lane: roleToLolmixLane(selectedRole),
         enemyCount: enemies.length,
