@@ -19,11 +19,19 @@ import {
     notConfiguredLolmixConnectionState,
 } from "../api/lolmix-api";
 import { createLolmixConnectionQuery } from "../api/lolmix-desktop";
+import {
+    lockedEnemyCount,
+    lolmixDroppedEnemyCount,
+    lolmixFetchAllowed,
+    lolmixPlaceholder,
+} from "../components/lolmix/lolmix-refresh";
+import { isLocalLockedBuildPick } from "../components/lolmix/lolmix-stage";
 import { useBuild } from "./BuildContext";
 import { useDataset } from "./DatasetContext";
 import { useDraft } from "./DraftContext";
 import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDraftView } from "./DraftViewContext";
+import { useLolClient } from "./LolClientContext";
 import { useUser } from "./UserContext";
 
 export type LolmixRecommendationsState =
@@ -54,7 +62,17 @@ export function createLolmixContext() {
     const { allyTeamComp, opponentTeamComp } = useDraftAnalysis();
     const { buildPick } = useBuild();
     const { currentDraftView } = useDraftView();
+    const { localAllyIndex, localPickCompleted } = useLolClient();
     const queryClient = useQueryClient();
+
+    const localLockedPick = () =>
+        isLocalLockedBuildPick({
+            buildPick: buildPick(),
+            localAllyIndex: localAllyIndex(),
+            localPickCompleted: localPickCompleted(),
+        });
+    const fetchAllowed = () =>
+        lolmixFetchAllowed(currentDraftView(), localLockedPick());
 
     const serverConfig = createMemo(() =>
         lolmixServerConfig(config.lolmixServerHost, config.lolmixServerPort),
@@ -113,7 +131,7 @@ export function createLolmixContext() {
         );
     });
 
-    const query = createQuery(() => {
+    const query = createQuery<LolmixClientResult>(() => {
         const currentRequest = request();
         const currentEndpoint = endpoint();
         return {
@@ -148,9 +166,16 @@ export function createLolmixContext() {
                     currentRequest.ok &&
                     currentEndpoint !== undefined &&
                     connectionState().status === "connected" &&
-                    currentDraftView().type === "builds"
+                    fetchAllowed()
                 );
             },
+            // Keep the previous result on screen while a new enemy lock is
+            // fetched, for the same champion and lane only.
+            placeholderData: (previous: LolmixClientResult | undefined) =>
+                lolmixPlaceholder(
+                    previous,
+                    currentRequest.ok ? currentRequest.payload : undefined,
+                ),
             refetchInterval: false,
             refetchOnMount: false,
             refetchOnWindowFocus: false,
@@ -160,10 +185,22 @@ export function createLolmixContext() {
     });
 
     createEffect(() => {
-        if (currentDraftView().type !== "builds") {
+        if (!fetchAllowed()) {
             void queryClient.cancelQueries({ queryKey: ["lolmix"] });
         }
     });
+
+    const isUpdating = () =>
+        query.isPlaceholderData ||
+        (query.isFetching && query.data !== undefined);
+    const droppedEnemyCount = () => {
+        const currentRequest = request();
+        if (!currentRequest.ok) return 0;
+        return lolmixDroppedEnemyCount(
+            lockedEnemyCount(buildPick(), allyTeam, opponentTeam),
+            currentRequest.enemyCount,
+        );
+    };
 
     const state = createMemo<LolmixRecommendationsState>(() => {
         const currentRequest = request();
@@ -208,6 +245,8 @@ export function createLolmixContext() {
         query,
         request,
         state,
+        isUpdating,
+        droppedEnemyCount,
         retryConnection: () => connectionQuery.refetch(),
         host: () => serverConfig().host,
         port: () => serverConfig().port,

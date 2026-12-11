@@ -8,7 +8,7 @@ import { cn } from "../../utils/style";
 
 export function RoleFilter(props: ComponentProps<"span">) {
     const { selection, draftFinished } = useDraft();
-    const { roleFilter, setRoleFilter } = useDraftFilters();
+    const { roleFilter, setRoleFilterByUser } = useDraftFilters();
     const { getFilledRoles } = useDraftAnalysis();
 
     const filledRoles = () =>
@@ -32,8 +32,8 @@ export function RoleFilter(props: ComponentProps<"span">) {
                         }}
                         onClick={() =>
                             roleFilter() === role
-                                ? setRoleFilter(undefined)
-                                : setRoleFilter(role)
+                                ? setRoleFilterByUser(undefined)
+                                : setRoleFilterByUser(role)
                         }
                         disabled={filledRoles().has(role) || draftFinished()}
                     >

@@ -38,8 +38,8 @@ render(
                                         <ExtraDraftAnalysisProvider>
                                             <DraftSuggestionsProvider>
                                                 <BuildProvider>
-                                                    <LolmixProvider>
-                                                        <LolClientProvider>
+                                                    <LolClientProvider>
+                                                        <LolmixProvider>
                                                             <App />
                                                             <Toaster
                                                                 position="bottom-right"
@@ -48,8 +48,8 @@ render(
                                                                         Infinity,
                                                                 }}
                                                             />
-                                                        </LolClientProvider>
-                                                    </LolmixProvider>
+                                                        </LolmixProvider>
+                                                    </LolClientProvider>
                                                 </BuildProvider>
                                             </DraftSuggestionsProvider>
                                         </ExtraDraftAnalysisProvider>

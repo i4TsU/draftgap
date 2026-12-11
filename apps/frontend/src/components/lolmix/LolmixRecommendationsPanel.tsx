@@ -3,6 +3,7 @@ import { arrowPath, chevronRight } from "solid-heroicons/solid";
 import {
     Component,
     For,
+    Index,
     JSX,
     Match,
     Show,
@@ -70,10 +71,22 @@ type Props = {
     host: string;
     port: number;
     onRefresh?: () => void;
+    onRetryConnection?: () => void;
+    isUpdating?: boolean;
+    droppedEnemyCount?: number;
 };
 
 export const LolmixRecommendationsPanel: Component = () => {
-    const { connectionState, host, port, query, state } = useLolmix();
+    const {
+        connectionState,
+        host,
+        port,
+        query,
+        state,
+        isUpdating,
+        droppedEnemyCount,
+        retryConnection,
+    } = useLolmix();
 
     return (
         <LolmixRecommendationsContent
@@ -82,6 +95,11 @@ export const LolmixRecommendationsPanel: Component = () => {
             host={host()}
             port={port()}
             onRefresh={() => query.refetch()}
+            onRetryConnection={() => {
+                void retryConnection().then(() => query.refetch());
+            }}
+            isUpdating={isUpdating()}
+            droppedEnemyCount={droppedEnemyCount()}
         />
     );
 };
@@ -118,7 +136,31 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                                 {validRequest()!.enemyCount} locked enemies
                             </span>
                         </Show>
+                        <Show when={props.isUpdating && validRequest()}>
+                            <span
+                                class="inline-flex items-center gap-1 text-xs uppercase text-blue-300"
+                                role="status"
+                            >
+                                <Icon
+                                    path={arrowPath}
+                                    class="w-3 animate-spin"
+                                />
+                                Updating vs {validRequest()!.enemyCount}{" "}
+                                enemies…
+                            </span>
+                        </Show>
                     </div>
+                    <Show when={(props.droppedEnemyCount ?? 0) > 0}>
+                        <p class="mt-1 text-xs text-amber-300">
+                            {props.droppedEnemyCount} locked{" "}
+                            {props.droppedEnemyCount === 1
+                                ? "enemy has"
+                                : "enemies have"}{" "}
+                            no inferable role and{" "}
+                            {props.droppedEnemyCount === 1 ? "was" : "were"}{" "}
+                            left out.
+                        </p>
+                    </Show>
                     <Show when={success()}>
                         <p class="mt-1 text-xs uppercase text-neutral-500">
                             Patch {success()!.data.patch} /{" "}
@@ -165,13 +207,18 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                         connectionStatus={props.connectionStatus}
                         host={props.host}
                         port={props.port}
+                        onRetry={props.onRetryConnection}
                     />
                 </Match>
                 <Match when={props.state.status === "loading"}>
                     <LoadingState />
                 </Match>
                 <Match when={props.state.status === "unavailable"}>
-                    <UnavailableState host={props.host} port={props.port} />
+                    <UnavailableState
+                        host={props.host}
+                        port={props.port}
+                        onRetry={props.onRetryConnection}
+                    />
                 </Match>
                 <Match when={props.state.status === "validation-error"}>
                     <StateMessage tone="warning" title="Request rejected">
@@ -218,6 +265,7 @@ const IdleState: Component<{
     connectionStatus: LolmixConnectionState["status"];
     host: string;
     port: number;
+    onRetry?: () => void;
 }> = (props) => {
     return (
         <Switch>
@@ -238,7 +286,11 @@ const IdleState: Component<{
                     props.connectionStatus === "error"
                 }
             >
-                <UnavailableState host={props.host} port={props.port} />
+                <UnavailableState
+                    host={props.host}
+                    port={props.port}
+                    onRetry={props.onRetry}
+                />
             </Match>
             <Match when={true}>
                 <StateMessage tone="muted" title="Connect lolmix-server">
@@ -276,7 +328,11 @@ const LoadingState: Component = () => (
     </div>
 );
 
-const UnavailableState: Component<{ host: string; port: number }> = (props) => (
+const UnavailableState: Component<{
+    host: string;
+    port: number;
+    onRetry?: () => void;
+}> = (props) => (
     <StateMessage tone="warning" title="lolmix-server is unreachable">
         <p>{lolmixUnavailableSetupHint(props.host, props.port)}</p>
         <ol class="mt-2 list-decimal space-y-1 pl-4 text-neutral-400">
@@ -284,6 +340,16 @@ const UnavailableState: Component<{ host: string; port: number }> = (props) => (
                 {(step) => <li>{step}</li>}
             </For>
         </ol>
+        <Show when={props.onRetry}>
+            <button
+                type="button"
+                class="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-400/40 px-2 py-1 text-xs font-semibold uppercase text-amber-200 transition hover:border-amber-300 hover:text-amber-100"
+                onClick={() => props.onRetry?.()}
+            >
+                <Icon path={arrowPath} class="w-3.5" />
+                Retry connection
+            </button>
+        </Show>
     </StateMessage>
 );
 
@@ -587,36 +653,38 @@ const PhaseContent: Component<{
             </div>
         </Match>
         <Match when={props.phase === "now"}>
+            {/* Index (not For) keeps each band mounted when a refetch
+                returns new section objects, so selections survive. */}
             <div class="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                <For each={props.sections}>
+                <Index each={props.sections}>
                     {(section) => (
                         <SectionBand
-                            title={lolmixSectionTitle(section.name)}
+                            title={lolmixSectionTitle(section().name)}
                             kicker="Pick this"
                         >
                             <SectionRenderer
                                 data={props.data}
                                 dataset={props.dataset}
-                                section={section}
+                                section={section()}
                             />
                         </SectionBand>
                     )}
-                </For>
+                </Index>
             </div>
         </Match>
         <Match when={true}>
             <div class="flex flex-col gap-3">
-                <For each={props.sections}>
+                <Index each={props.sections}>
                     {(section) => (
                         <SectionBand
-                            title={lolmixSectionTitle(section.name)}
+                            title={lolmixSectionTitle(section().name)}
                             kicker={
                                 props.phase === "matchup"
                                     ? "Vs this draft"
                                     : "Drill down"
                             }
                             headline={
-                                section.name === "winning_items"
+                                section().name === "winning_items"
                                     ? "Sorted by combined win rate"
                                     : undefined
                             }
@@ -624,11 +692,11 @@ const PhaseContent: Component<{
                             <SectionRenderer
                                 data={props.data}
                                 dataset={props.dataset}
-                                section={section}
+                                section={section()}
                             />
                         </SectionBand>
                     )}
-                </For>
+                </Index>
             </div>
         </Match>
     </Switch>
@@ -852,13 +920,16 @@ const RunePageSection: Component<{
     const entries = createMemo(() =>
         lolmixRunePageDisplayEntries(props.section),
     );
+    // Keyed by champion and lane rather than the section object, so the
+    // chosen page survives a refetch when another enemy locks in.
+    const selectionScope = () => `${props.data.champion_id}:${props.data.lane}`;
     const [selection, setSelection] = createSignal<{
-        section: LolmixRecommendationSection;
+        scope: string;
         name: string;
     }>();
     const activeIndex = () => {
         const selected = selection();
-        if (selected?.section === props.section) {
+        if (selected?.scope === selectionScope()) {
             const index = entries().findIndex(
                 (item) => item.entry.name === selected.name,
             );
@@ -905,7 +976,7 @@ const RunePageSection: Component<{
                                         )}
                                         onClick={() =>
                                             setSelection({
-                                                section: props.section,
+                                                scope: selectionScope(),
                                                 name: item.entry.name,
                                             })
                                         }
