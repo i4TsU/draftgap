@@ -146,6 +146,17 @@ describe("dropped enemies", () => {
         expect(lockedEnemyCount(undefined, [locked], [locked])).toBe(0);
     });
 
+    test("does not count a hovered enemy as locked", () => {
+        const hovered = { championKey: "2", hover: true };
+        expect(
+            lockedEnemyCount(
+                { team: "ally", index: 0 },
+                [locked],
+                [locked, hovered, empty],
+            ),
+        ).toBe(1);
+    });
+
     test("reports enemies left out of the request", () => {
         expect(lolmixDroppedEnemyCount(3, 2)).toBe(1);
         expect(lolmixDroppedEnemyCount(2, 2)).toBe(0);

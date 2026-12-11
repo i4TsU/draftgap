@@ -50,7 +50,7 @@ import {
     createImportFavouritePicksSuccessToast,
     createImportFavouritePicksToast,
 } from "../utils/toast";
-import { useDraft } from "./DraftContext";
+import { getPickedChampionKey, useDraft } from "./DraftContext";
 import { useMedia } from "../hooks/useMedia";
 import { useUser } from "./UserContext";
 import { LolalyticsRole } from "../../../dataset/src/lolalytics/roles";
@@ -118,10 +118,10 @@ export const createLolClientContext = () => {
         resetAll,
         allyTeam,
         opponentTeam,
-        bans,
-        setBans,
+        setTeamBans,
         setOwnedChampions,
         selection,
+        selectNextPick,
     } = useDraft();
     const { isFavourite, setFavourite } = useUser();
     const { currentDraftView, setCurrentDraftView } = useDraftView();
@@ -166,6 +166,8 @@ export const createLolClientContext = () => {
             privacy: "",
         });
 
+    let lastSelectedBanActionId: number | undefined;
+
     const updateChampSelectSession = (
         session: LolChampSelectChampSelectSession,
         firstTime = false,
@@ -173,6 +175,15 @@ export const createLolClientContext = () => {
         const nextPick = session.actions
             .flat()
             .find((a) => a.type === "pick" && !a.completed);
+        const allyBansInProgress = session.actions
+            .flat()
+            .filter(
+                (a) => a.type === "ban" && a.isInProgress && a.isAllyAction,
+            );
+        const currentBan =
+            allyBansInProgress.find(
+                (a) => a.actorCellId === session.localPlayerCellId,
+            ) ?? allyBansInProgress[0];
 
         const processSelection = (
             selection: LolChampSelectChampSelectPlayerSelection,
@@ -185,7 +196,7 @@ export const createLolClientContext = () => {
 
             if (selection.championId) {
                 const championKey = selection.championId.toString();
-                if (teamPicks[index].championKey === championKey) {
+                if (getPickedChampionKey(teamPicks[index]) === championKey) {
                     return false;
                 }
                 const resetFilters =
@@ -205,7 +216,9 @@ export const createLolClientContext = () => {
                 ) {
                     championKey = selection.championPickIntent.toString();
                 }
-                if (teamPicks[index].hoverKey !== championKey) {
+                const pick = teamPicks[index];
+                const hoverKey = pick.hover ? pick.championKey : undefined;
+                if (hoverKey !== championKey) {
                     hoverChampion(team, index, championKey, role);
                 }
             }
@@ -227,23 +240,69 @@ export const createLolClientContext = () => {
             }
 
             // Handle bans
-            const bannedChampions = session.actions
+            // Place each ban in the slot of the player who banned it, like the client does
+            const getBannedChampions = (isAllyAction: boolean) => {
+                const teamSelections = isAllyAction
+                    ? session.myTeam
+                    : session.theirTeam;
+                const banActions = session.actions
+                    .flat()
+                    .filter(
+                        (a) =>
+                            a.type === "ban" && a.isAllyAction === isAllyAction,
+                    );
+                const bans: (string | undefined)[] = [];
+                banActions.forEach((a, actionIndex) => {
+                    if (!a.completed || a.championId <= 0) return;
+                    const playerIndex = teamSelections.findIndex(
+                        (s) => s.cellId === a.actorCellId,
+                    );
+                    const index =
+                        playerIndex !== -1 ? playerIndex : actionIndex;
+                    bans[index] = String(a.championId);
+                });
+                return bans;
+            };
+            setTeamBans("ally", getBannedChampions(true));
+            setTeamBans("opponent", getBannedChampions(false));
+
+            // Move selection to the next pick once all ally bans are done
+            const allyBansRemaining = session.actions
                 .flat()
-                .map((a) =>
-                    a.completed && a.type === "ban"
-                        ? String(a.championId)
-                        : null,
-                )
-                .filter(Boolean) as string[];
+                .some(
+                    (a) => a.type === "ban" && a.isAllyAction && !a.completed,
+                );
             if (
-                bannedChampions.length !== bans.length ||
-                bannedChampions.some((b, i) => b !== bans[i])
+                !currentBan &&
+                !allyBansRemaining &&
+                lastSelectedBanActionId !== undefined
             ) {
-                setBans(bannedChampions);
+                lastSelectedBanActionId = undefined;
+                draftChanged = true;
             }
 
-            // Set next pick if draft has changed
-            if (nextPick && draftChanged) {
+            if (currentBan) {
+                if (currentBan.id !== lastSelectedBanActionId) {
+                    lastSelectedBanActionId = currentBan.id;
+                    select("ally", undefined, {
+                        type: "ban",
+                        resetFilters: false,
+                        updateView: autoSelectUpdatesView(currentDraftView()),
+                    });
+                }
+            } else if (
+                selection.type === "ban" &&
+                !session.actions
+                    .flat()
+                    .some((a) => a.type === "ban" && !a.completed)
+            ) {
+                // All bans are placed, move from banning to picking
+                selectNextPick("ally", {
+                    resetFilters: false,
+                    updateView: autoSelectUpdatesView(currentDraftView()),
+                });
+            } else if (nextPick && draftChanged) {
+                // Set next pick if draft has changed
                 const nextPickTeamSelection = nextPick.isAllyAction
                     ? session.myTeam
                     : session.theirTeam;
@@ -256,12 +315,10 @@ export const createLolClientContext = () => {
                 // Only the Draft view follows the selection; Builds and
                 // Draft Analysis stay open (and their fetches keep running).
                 if (nextPick.isAllyAction) {
-                    select(
-                        nextPick.isAllyAction ? "ally" : "opponent",
-                        index,
-                        false,
-                        autoSelectUpdatesView(currentDraftView()),
-                    );
+                    select(nextPick.isAllyAction ? "ally" : "opponent", index, {
+                        resetFilters: false,
+                        updateView: autoSelectUpdatesView(currentDraftView()),
+                    });
                 }
             }
 
@@ -447,7 +504,8 @@ export const createLolClientContext = () => {
     // loads late and an app opened after lock-in.
     const localChampionKey = () => {
         const index = localAllyIndex();
-        return index === undefined ? undefined : allyTeam[index]?.championKey;
+        const pick = index === undefined ? undefined : allyTeam[index];
+        return pick ? getPickedChampionKey(pick) : undefined;
     };
     createEffect(() => {
         const plan = planLocalLockIn({
@@ -503,7 +561,8 @@ export const createLolClientContext = () => {
                 const session = await getChampSelectSession();
                 if (session == null) {
                     if (clientState() !== ClientState.MainMenu) {
-                        setBans([]);
+                        setTeamBans("ally", []);
+                        setTeamBans("opponent", []);
                         setOwnedChampions(new Set<string>());
                     }
 
@@ -519,7 +578,7 @@ export const createLolClientContext = () => {
                             // Disabled: favourites import prompt repeats, likely because WebView2 drops recent localStorage writes.
                             // checkImportFavourites();
                             resetAll();
-                            setBans([]);
+                            lastSelectedBanActionId = undefined;
                         }
 
                         updateChampSelectSession(

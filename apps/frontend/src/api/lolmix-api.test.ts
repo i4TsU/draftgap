@@ -46,7 +46,7 @@ const dataset = {
 const emptyPick = {
     championKey: undefined,
     role: undefined,
-    hoverKey: undefined,
+    hover: false,
 };
 
 const minimalResponse = {
@@ -153,7 +153,7 @@ describe("buildLolmixAnalyzeRequest", () => {
             ],
             opponentTeam: [
                 { championKey: "122", role: Role.Top },
-                { championKey: undefined, role: Role.Jungle, hoverKey: "64" },
+                { championKey: "64", role: Role.Jungle, hover: true },
                 { championKey: "238", role: undefined },
                 emptyPick,
                 emptyPick,
@@ -212,6 +212,33 @@ describe("buildLolmixAnalyzeRequest", () => {
         ]);
     });
 
+    test("does not request builds for a hovered champion", () => {
+        const result = buildLolmixAnalyzeRequest({
+            buildPick: { team: "ally", index: 0 },
+            allyTeam: [
+                { championKey: "157", role: Role.Middle, hover: true },
+                emptyPick,
+                emptyPick,
+                emptyPick,
+                emptyPick,
+            ],
+            opponentTeam: [
+                emptyPick,
+                emptyPick,
+                emptyPick,
+                emptyPick,
+                emptyPick,
+            ],
+            allyTeamComp: new Map([[Role.Middle, "157"]]),
+            opponentTeamComp: new Map(),
+            dataset,
+        });
+
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.reason).toBe("missing-selected-champion");
+    });
+
     test("does not send hover-only opponent champions", () => {
         const result = buildLolmixAnalyzeRequest({
             buildPick: { team: "ally", index: 0 },
@@ -223,7 +250,7 @@ describe("buildLolmixAnalyzeRequest", () => {
                 emptyPick,
             ],
             opponentTeam: [
-                { championKey: undefined, role: Role.Jungle, hoverKey: "64" },
+                { championKey: "64", role: Role.Jungle, hover: true },
                 emptyPick,
                 emptyPick,
                 emptyPick,
