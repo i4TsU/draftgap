@@ -28,6 +28,11 @@ export function LolmixRuneCard(props: {
     onSelectPage: (id: string) => void;
     compact?: boolean; // tighter spacing, no secondary text
     hideEnemiesLabel?: boolean; // the parent already shows the enemy count
+    // Whether the shown page's variant is drawn. When the parent passes
+    // onShowVariantChange it owns the choice (kept per page across refetches
+    // and remounts); otherwise the card keeps it locally.
+    showVariant?: boolean;
+    onShowVariantChange?: (pageId: string, show: boolean) => void;
 }): JSX.Element {
     const page = createMemo(
         () =>
@@ -35,7 +40,18 @@ export function LolmixRuneCard(props: {
             props.view.pages.find((p) => p.id === props.view.defaultPageId) ??
             props.view.pages[0]!,
     );
-    const [showVariant, setShowVariant] = createSignal(false);
+    const [localVariant, setLocalVariant] = createSignal<string>();
+    const showVariant = () =>
+        props.onShowVariantChange
+            ? !!props.showVariant
+            : localVariant() === page().id;
+    const setShowVariant = (show: boolean) => {
+        if (props.onShowVariantChange) {
+            props.onShowVariantChange(page().id, show);
+        } else {
+            setLocalVariant(show ? page().id : undefined);
+        }
+    };
     const grid = createMemo(() => {
         const variant = page().variant;
         return showVariant() && variant ? variant.grid : page().grid;
@@ -96,7 +112,7 @@ export function LolmixRuneCard(props: {
                                     : "border-neutral-600 text-neutral-300 hover:border-neutral-400",
                             )}
                             aria-pressed={showVariant()}
-                            onClick={() => setShowVariant((value) => !value)}
+                            onClick={() => setShowVariant(!showVariant())}
                         >
                             {showVariant()
                                 ? "Back to this page"

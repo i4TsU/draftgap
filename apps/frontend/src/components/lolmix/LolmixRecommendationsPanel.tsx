@@ -68,7 +68,9 @@ import {
     lolmixLayoutStage,
     lolmixRowSize,
     lolmixRuneSummary,
+    lolmixRuneVariantShown,
     lolmixSelectedRunePageId,
+    lolmixShownRunePage,
     lolmixStageLayout,
     type LolmixLayoutBlock,
     type LolmixRowSize,
@@ -634,12 +636,24 @@ const Block: Component<
 const RuneCard: Component<{ view: LolmixRuneView; compact: boolean }> = (
     props,
 ) => {
-    const { runePageScope, runePageSelection, selectRunePage } = useLolmix();
+    const {
+        runePageScope,
+        runePageSelection,
+        selectRunePage,
+        runeVariantSelection,
+        setRuneVariantShown,
+    } = useLolmix();
     const selectedPageId = () =>
         lolmixSelectedRunePageId(
             runePageSelection(),
             runePageScope(),
             props.view,
+        );
+    const showVariant = () =>
+        lolmixRuneVariantShown(
+            runeVariantSelection(),
+            runePageScope(),
+            lolmixShownRunePage(props.view, selectedPageId()),
         );
 
     return (
@@ -650,23 +664,37 @@ const RuneCard: Component<{ view: LolmixRuneView; compact: boolean }> = (
             compact={props.compact}
             // The panel header already shows the enemy count.
             hideEnemiesLabel
+            showVariant={showVariant()}
+            onShowVariantChange={setRuneVariantShown}
         />
     );
 };
 
 // In game: one line with the rune page (fixed by now) and the summoners.
 const StageStrip: Component<BlockProps> = (props) => {
-    const { runePageScope, runePageSelection, runeCardOpen, setRuneCardOpen } =
-        useLolmix();
+    const {
+        runePageScope,
+        runePageSelection,
+        runeVariantSelection,
+        runeCardOpen,
+        setRuneCardOpen,
+    } = useLolmix();
+    // Describes the same version the card draws, variant included.
     const summary = () => {
         const view = props.runeView;
         if (!view) return;
+        const pageId = lolmixSelectedRunePageId(
+            runePageSelection(),
+            runePageScope(),
+            view,
+        );
         return lolmixRuneSummary(
             view,
-            lolmixSelectedRunePageId(
-                runePageSelection(),
+            pageId,
+            lolmixRuneVariantShown(
+                runeVariantSelection(),
                 runePageScope(),
-                view,
+                lolmixShownRunePage(view, pageId),
             ),
         );
     };
@@ -901,6 +929,12 @@ const ReferenceTable: Component<{
             props.section,
             renderer() === "runes" ? "pick_rate" : undefined,
         );
+    // Rune page rows carry their keystone's marginals (Lolalytics publishes
+    // no page-level numbers), so two pages with one keystone show the same
+    // figures; label them as the keystone's.
+    const keystoneFigures = () => renderer() === "runes";
+    const column = (label: string) =>
+        keystoneFigures() ? `Keystone ${label}` : label;
 
     return (
         <section class="min-w-0 rounded-md border border-neutral-800 bg-neutral-900/25 p-2">
@@ -912,6 +946,13 @@ const ReferenceTable: Component<{
                     </span>
                 </Show>
             </h3>
+            <Show when={keystoneFigures()}>
+                <p class="mb-1 text-[11px] text-neutral-500">
+                    Pick rate, win rate and games are the keystone&apos;s, not
+                    the page&apos;s: pages with the same keystone show the same
+                    figures.
+                </p>
+            </Show>
             <Show
                 when={renderer() !== "skillEarly"}
                 fallback={<SkillEarlyGrid section={props.section} />}
@@ -920,16 +961,16 @@ const ReferenceTable: Component<{
                     <thead>
                         <tr class="text-[10px] uppercase tracking-wider text-neutral-500">
                             <th class="py-0.5 pr-2 text-left font-medium">
-                                Option
+                                {keystoneFigures() ? "Page" : "Option"}
                             </th>
                             <th class="px-1 py-0.5 text-right font-medium">
-                                PR
+                                {column("PR")}
                             </th>
                             <th class="px-1 py-0.5 text-right font-medium">
-                                WR
+                                {column("WR")}
                             </th>
                             <th class="py-0.5 pl-1 text-right font-medium">
-                                Games
+                                {column("games")}
                             </th>
                         </tr>
                     </thead>
@@ -960,7 +1001,7 @@ const ReferenceTable: Component<{
                                     </td>
                                     <td
                                         class="py-1 pl-1 text-right tabular-nums text-neutral-500"
-                                        title={`${formatLolmixCount(lolmixSampleSize(entry))} games`}
+                                        title={`${formatLolmixCount(lolmixSampleSize(entry))} games${keystoneFigures() ? " with this keystone" : ""}`}
                                     >
                                         {formatLolmixCompactCount(
                                             lolmixSampleSize(entry),
@@ -1023,7 +1064,10 @@ const EntryLabel: Component<{
                         <For
                             each={
                                 props.entry.name.split("") as (
-                                    "Q" | "W" | "E" | "R"
+                                    | "Q"
+                                    | "W"
+                                    | "E"
+                                    | "R"
                                 )[]
                             }
                         >

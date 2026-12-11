@@ -1,6 +1,6 @@
 import type { LolmixBuildView } from "./lolmix-build";
 import type { LolmixBuildSize } from "./LolmixBuildCard";
-import type { LolmixRuneView } from "./lolmix-rune-recs";
+import type { LolmixRuneView, LolmixRuneViewPage } from "./lolmix-rune-recs";
 import type { GameStage } from "./lolmix-stage";
 
 // Pure layout decisions for the LoLMix panel: which blocks show for the
@@ -225,6 +225,33 @@ export function lolmixShownRunePage(
     );
 }
 
+// "Show Lolalytics' highest-win version" is remembered per page: same scope
+// as the page selection plus the page id, so it never carries over to another
+// page, champion or lane, and survives the switch to the in-game layout.
+export type LolmixRuneVariantSelection = { scope: string; pageId: string };
+
+export function lolmixRuneVariantShown(
+    selection: LolmixRuneVariantSelection | undefined,
+    scope: string | undefined,
+    page: Pick<LolmixRuneViewPage, "id" | "variant"> | undefined,
+) {
+    return (
+        !!selection &&
+        !!scope &&
+        !!page?.variant &&
+        selection.scope === scope &&
+        selection.pageId === page.id
+    );
+}
+
+export function lolmixRuneVariantSelectionAfter(
+    scope: string | undefined,
+    pageId: string,
+    show: boolean,
+): LolmixRuneVariantSelection | undefined {
+    return show && scope ? { scope, pageId } : undefined;
+}
+
 export type LolmixRuneSummary = {
     pageId: string | undefined;
     // "Conqueror · Resolve"; the page label when a name is missing.
@@ -235,16 +262,24 @@ export type LolmixRuneSummary = {
 
 // One-line rune summary for the in-game layout: keystone and secondary tree
 // of the page the card would show.
+// When the variant is shown, the summary describes the variant's grid, so it
+// always matches what the card draws.
 export function lolmixRuneSummary(
     view: LolmixRuneView,
     selectedPageId: string | undefined,
+    showVariant = false,
 ): LolmixRuneSummary {
     const page = lolmixShownRunePage(view, selectedPageId);
-    const keystone = page?.keystone.name || undefined;
-    const secondaryTree = page?.grid.secondary.name || undefined;
-    const keystoneOption = page?.grid.primary.rows[0]?.options.find(
+    const variant = showVariant ? page?.variant : undefined;
+    const grid = variant?.grid ?? page?.grid;
+    const keystoneOption = grid?.primary.rows[0]?.options.find(
         (option) => option.picked,
     );
+    const keystone =
+        (variant ? keystoneOption?.name : page?.keystone.name) ||
+        keystoneOption?.name ||
+        undefined;
+    const secondaryTree = grid?.secondary.name || undefined;
     const text =
         keystone && secondaryTree
             ? `${keystone} · ${secondaryTree}`
@@ -253,7 +288,8 @@ export function lolmixRuneSummary(
         pageId: page?.id,
         text,
         keystoneIcon: keystoneOption?.icon,
-        pageLabel: page?.label,
+        pageLabel:
+            page && variant ? `${page.label}: ${variant.label}` : page?.label,
     };
 }
 

@@ -30,7 +30,9 @@ import {
 } from "../components/lolmix/lolmix-refresh";
 import {
     lolmixRunePageScope,
+    lolmixRuneVariantSelectionAfter,
     type LolmixRunePageSelection,
+    type LolmixRuneVariantSelection,
 } from "../components/lolmix/lolmix-layout";
 import { isLocalLockedBuildPick } from "../components/lolmix/lolmix-stage";
 import { useBuild } from "./BuildContext";
@@ -269,6 +271,8 @@ export function createLolmixContext() {
     });
     const [runePageSelection, setRunePageSelection] =
         createSignal<LolmixRunePageSelection>();
+    const [runeVariantSelection, setRuneVariantSelection] =
+        createSignal<LolmixRuneVariantSelection>();
     // A new champion or lane starts from the default page again, also when
     // the previous one comes back later.
     createEffect(
@@ -278,6 +282,9 @@ export function createLolmixContext() {
                 if (runePageSelection()?.scope !== scope) {
                     setRunePageSelection(undefined);
                 }
+                if (runeVariantSelection()?.scope !== scope) {
+                    setRuneVariantSelection(undefined);
+                }
             },
             { defer: true },
         ),
@@ -286,6 +293,10 @@ export function createLolmixContext() {
         const scope = runePageScope();
         if (scope) setRunePageSelection({ scope, pageId });
     };
+    const setRuneVariantShown = (pageId: string, show: boolean) =>
+        setRuneVariantSelection(
+            lolmixRuneVariantSelectionAfter(runePageScope(), pageId, show),
+        );
 
     return {
         endpoint,
@@ -310,6 +321,8 @@ export function createLolmixContext() {
         runePageScope,
         runePageSelection,
         selectRunePage,
+        runeVariantSelection,
+        setRuneVariantShown,
     };
 }
 

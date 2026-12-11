@@ -10,6 +10,8 @@ import {
     lolmixRunePageScope,
     lolmixRowSize,
     lolmixRuneSummary,
+    lolmixRuneVariantSelectionAfter,
+    lolmixRuneVariantShown,
     lolmixSelectedRunePageId,
     lolmixShownRunePage,
     lolmixStageChoice,
@@ -319,7 +321,98 @@ describe("rune page selection", () => {
     });
 });
 
+function withVariant(page: LolmixRuneViewPage): LolmixRuneViewPage {
+    return {
+        ...page,
+        variant: {
+            label: "Lolalytics' highest-win version",
+            differsIn: ["Keystone"],
+            grid: {
+                ...page.grid,
+                primary: {
+                    ...page.grid.primary,
+                    rows: [
+                        {
+                            key: "keystone",
+                            label: "Keystone",
+                            options: [
+                                {
+                                    id: 8008,
+                                    name: "Lethal Tempo",
+                                    icon: "Lethal Tempo.png",
+                                    picked: true,
+                                },
+                            ],
+                        },
+                    ],
+                },
+                secondary: { ...page.grid.secondary, name: "Inspiration" },
+            },
+        },
+    };
+}
+
+describe("rune variant selection", () => {
+    const scope = lolmixRunePageScope("Yasuo", "middle");
+    const p1 = withVariant(runeView.pages[0]!);
+    const p2 = withVariant(runeView.pages[1]!);
+
+    test("shows the variant only for the page it was chosen on", () => {
+        const selection = lolmixRuneVariantSelectionAfter(scope, "p1", true);
+        expect(lolmixRuneVariantShown(selection, scope, p1)).toBe(true);
+        // A refetch that makes p2 the shown page does not carry it over.
+        expect(lolmixRuneVariantShown(selection, scope, p2)).toBe(false);
+    });
+
+    test("never carries over to another champion or lane", () => {
+        const selection = lolmixRuneVariantSelectionAfter(scope, "p1", true);
+        expect(
+            lolmixRuneVariantShown(
+                selection,
+                lolmixRunePageScope("Yone", "middle"),
+                p1,
+            ),
+        ).toBe(false);
+        expect(
+            lolmixRuneVariantShown(
+                selection,
+                lolmixRunePageScope("Yasuo", "top"),
+                p1,
+            ),
+        ).toBe(false);
+    });
+
+    test("needs a variant on the page, and clears when hidden", () => {
+        const selection = lolmixRuneVariantSelectionAfter(scope, "p1", true);
+        expect(
+            lolmixRuneVariantShown(selection, scope, runeView.pages[0]),
+        ).toBe(false);
+        expect(lolmixRuneVariantSelectionAfter(scope, "p1", false)).toBe(
+            undefined,
+        );
+        expect(lolmixRuneVariantSelectionAfter(undefined, "p1", true)).toBe(
+            undefined,
+        );
+    });
+});
+
 describe("lolmixRuneSummary", () => {
+    test("describes the variant when it is shown", () => {
+        const view = {
+            ...runeView,
+            pages: [withVariant(runeView.pages[0]!), runeView.pages[1]!],
+        };
+        expect(lolmixRuneSummary(view, undefined, true)).toEqual({
+            pageId: "p1",
+            text: "Lethal Tempo · Inspiration",
+            keystoneIcon: "Lethal Tempo.png",
+            pageLabel: "Most played: Lolalytics' highest-win version",
+        });
+        expect(lolmixRuneSummary(view, undefined, false).text).toBe(
+            "Conqueror · Resolve",
+        );
+    });
+
     test("names keystone and secondary tree of the shown page", () => {
         expect(lolmixRuneSummary(runeView, undefined)).toEqual({
             pageId: "p1",
