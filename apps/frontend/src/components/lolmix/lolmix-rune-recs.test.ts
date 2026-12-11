@@ -487,6 +487,32 @@ describe("lolmixRuneView from rune_recommendation", () => {
         expect(view.pages[0]!.matchesLolalyticsWin).toBe(false);
     });
 
+    test("a variant sharing one secondary rune names only the row it adds", () => {
+        // Page: Resolve rows 1 and 2. Variant: rows 2 and 3, same row-2 rune.
+        const withVariant = runePage({
+            slots: slots(
+                { ...LT_PAGE, secondary: [8401, 8444] },
+                { secondary1: { row: 1 }, secondary2: { row: 2 } },
+            ),
+            variants: [
+                {
+                    id: "8008-8400:lolalytics_highest_win",
+                    kind: "lolalytics_highest_win",
+                    label: "Lolalytics Highest Win",
+                    key: "x",
+                    slots: slots({ ...LT_PAGE, secondary: [8444, 8451] }),
+                    differs_in: ["secondary1", "secondary2"],
+                },
+            ],
+        });
+        const view = lolmixRuneView(
+            response({ rune_recommendation: recommendation([withVariant]) }),
+            undefined,
+        )!;
+
+        expect(view.pages[0]!.variant!.differsIn).toEqual(["Secondary row 3"]);
+    });
+
     test("a highest-win variant with differences is a toggle on its page", () => {
         const winSlots = slots({
             primary: [8008, 9111, 9104, 8017],

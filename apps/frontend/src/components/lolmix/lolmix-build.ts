@@ -426,7 +426,12 @@ function fallbackView(
     const bootsKnown = [...bootIds].some(
         (id) => !LOLMIX_PSEUDO_BOOT_IDS.has(id),
     );
-    const derivedCores = fallbackCores(data, bootIds, resolver);
+    const derivedCores = fallbackCores(
+        data,
+        bootIds,
+        boots?.pick.items[0]?.id,
+        resolver,
+    );
     const cores = bootsKnown ? derivedCores : [];
     const core = cores[0];
     const coreIds = new Set(core?.items.map((item) => item.id) ?? []);
@@ -537,12 +542,22 @@ type FallbackCoreGroup = {
     wins: number;
     n: number;
     orders: Map<string, { ids: number[]; pickRate: number }>;
+    // Buy paths with every pair of boots written as FALLBACK_BOOTS_STEP, so
+    // when boots are bought does not depend on which boots they are.
     paths: Map<string, { ids: number[]; pickRate: number }>;
+    boots: Map<string, { ids: number[]; pickRate: number }>;
 };
 
+const FALLBACK_BOOTS_STEP = 0;
+
+// `bootsPickId` is the boots pick shown on the card. The core path names it
+// in its boots step, as the server's plan does: taking the boots from the
+// single most common build row can show another pair than the pick when two
+// pairs are close.
 function fallbackCores(
     data: LolmixAnalyzeResponse,
     bootIds: ReadonlySet<number>,
+    bootsPickId: number | undefined,
     resolver: Resolver,
 ): LolmixBuildCore[] {
     const fullBuild = data.sections.find(
@@ -563,12 +578,20 @@ function fallbackCores(
             n: 0,
             orders: new Map(),
             paths: new Map(),
+            boots: new Map(),
         };
         group.pickRate += pickRate;
         group.wins += entry.overall_wr * pickRate;
         group.n += Math.max(entry.overall_n, entry.total_n_max);
         addWeighted(group.orders, nonBoots, pickRate);
-        addWeighted(group.paths, ids, pickRate);
+        addWeighted(
+            group.paths,
+            ids.map((id) => (bootIds.has(id) ? FALLBACK_BOOTS_STEP : id)),
+            pickRate,
+        );
+        for (const id of ids) {
+            if (bootIds.has(id)) addWeighted(group.boots, [id], pickRate);
+        }
         groups.set(key, group);
     }
 
@@ -581,7 +604,13 @@ function fallbackCores(
         .map((group) => {
             const order = heaviest(group.orders)!;
             const path = heaviest(group.paths)!;
-            const bootsIndex = path.ids.findIndex((id) => bootIds.has(id));
+            const bootsIndex = path.ids.indexOf(FALLBACK_BOOTS_STEP);
+            const bootsId = bootsPickId ?? heaviest(group.boots)?.ids[0];
+            const pathIds = path.ids.map((id) =>
+                id === FALLBACK_BOOTS_STEP && bootsId !== undefined
+                    ? bootsId
+                    : id,
+            );
             return {
                 share: group.pickRate,
                 wr:
@@ -594,10 +623,10 @@ function fallbackCores(
                 items: order.ids.map(resolver.item),
                 minutes: order.ids.map(() => undefined),
                 bootsPosition: bootsIndex >= 0 ? bootsIndex + 1 : undefined,
-                path: path.ids.map((id) => ({
+                path: pathIds.map((id, index) => ({
                     ...resolver.item(id),
                     minute: undefined,
-                    isBoots: bootIds.has(id),
+                    isBoots: path.ids[index] === FALLBACK_BOOTS_STEP,
                 })),
                 pathShare:
                     group.pickRate > 0

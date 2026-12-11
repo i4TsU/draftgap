@@ -232,8 +232,10 @@ function recommendationView(
                 winVariant && winVariant.differs_in.length > 0
                     ? {
                           label: "Lolalytics' highest-win version",
-                          differsIn: winVariant.differs_in.map((slot) =>
-                              slotLabel(slot, page.slots, winVariant.slots),
+                          differsIn: variantDifferenceLabels(
+                              winVariant.differs_in,
+                              page.slots,
+                              winVariant.slots,
                           ),
                           grid: gridFromSlots(
                               {
@@ -316,6 +318,32 @@ function keystoneStats(
         pickRate: page.keystone?.pr,
         games: page.keystone?.n,
     };
+}
+
+// The server compares the two secondary runes by position, so a page on rows
+// 1+2 against a variant on rows 2+3 is reported as both positions differing
+// although row 2 holds the same rune. Name the rows of the runes the variant
+// adds instead.
+function variantDifferenceLabels(
+    differsIn: string[],
+    pageSlots: LolmixRuneSlot[],
+    variantSlots: LolmixRuneSlot[],
+) {
+    const isSecondary = (slot: LolmixRuneSlot) =>
+        slot.slot.startsWith("secondary");
+    const pageSecondary = new Set(
+        pageSlots.filter(isSecondary).map((slot) => slot.rune_id),
+    );
+    const added = new Set(
+        variantSlots
+            .filter(isSecondary)
+            .filter((slot) => !pageSecondary.has(slot.rune_id))
+            .map((slot) => slot.slot),
+    );
+    const labels = differsIn
+        .filter((slot) => !slot.startsWith("secondary") || added.has(slot))
+        .map((slot) => slotLabel(slot, pageSlots, variantSlots));
+    return [...new Set(labels)];
 }
 
 function slotLabel(

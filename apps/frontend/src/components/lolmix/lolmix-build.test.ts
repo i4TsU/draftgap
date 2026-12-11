@@ -404,6 +404,53 @@ describe("lolmixBuildView fallback for older servers", () => {
         expect(view.coreNote).toBeUndefined();
     });
 
+    test("names the boots pick in the core path when two boots are close", () => {
+        // Steelcaps are the boots pick (45% vs 42%), but the single most
+        // common build row is Mercury's bought second.
+        const split = lolmixBuildView(
+            {
+                ...legacy,
+                sections: [
+                    ...legacy.sections.filter(
+                        (section) =>
+                            section.name !== "boots" &&
+                            section.name !== "full_build",
+                    ),
+                    {
+                        name: "boots",
+                        entries: [
+                            entry("boots", 3111, 0.42),
+                            entry("boots", 3047, 0.45),
+                        ],
+                    },
+                    {
+                        name: "full_build",
+                        entries: [
+                            entry("full_build", 667331113031, 0.2),
+                            entry("full_build", 304766733031, 0.15),
+                            entry("full_build", 311166733031, 0.1),
+                        ],
+                    },
+                ],
+            },
+            dataset,
+        )!;
+
+        expect(split.boots?.pick.items[0].id).toBe(3047);
+        expect(split.core?.items.map((item) => item.id)).toEqual([6673, 3031]);
+        // Boots first in 25% of games against second in 20%.
+        expect(split.core?.bootsPosition).toBe(1);
+        expect(split.core?.path.map((step) => step.id)).toEqual([
+            3047, 6673, 3031,
+        ]);
+        expect(split.core?.path.map((step) => step.isBoots)).toEqual([
+            true,
+            false,
+            false,
+        ]);
+        expect(split.core?.pathShare).toBeCloseTo(0.25 / 0.45);
+    });
+
     test("uses the legacy sections when a plan has no usable parts", () => {
         const empty = parseLolmixBuildPlan({ version: 1, enemies_known: 1 })!;
         const fromEmptyPlan = lolmixBuildView(
