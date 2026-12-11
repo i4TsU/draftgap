@@ -4,6 +4,8 @@ import {
     createContext,
     createEffect,
     createMemo,
+    createSignal,
+    on,
     useContext,
 } from "solid-js";
 import type {
@@ -26,6 +28,10 @@ import {
     lolmixIsUpdating,
     lolmixPlaceholder,
 } from "../components/lolmix/lolmix-refresh";
+import {
+    lolmixRunePageScope,
+    type LolmixRunePageSelection,
+} from "../components/lolmix/lolmix-layout";
 import { isLocalLockedBuildPick } from "../components/lolmix/lolmix-stage";
 import { useBuild } from "./BuildContext";
 import { useDataset } from "./DatasetContext";
@@ -248,6 +254,39 @@ export function createLolmixContext() {
         };
     });
 
+    // Panel disclosures and the chosen rune page live here rather than in the
+    // panel: the Builds view unmounts on every view switch, and these are
+    // remembered for the app session.
+    const [detailsOpen, setDetailsOpen] = createSignal(false);
+    const [moreOpen, setMoreOpen] = createSignal(false);
+    const [runeCardOpen, setRuneCardOpen] = createSignal(false);
+    const [nativeStatsOpen, setNativeStatsOpen] = createSignal<boolean>();
+    const runePageScope = createMemo(() => {
+        const current = request();
+        return current.ok
+            ? lolmixRunePageScope(current.championKey, current.lane)
+            : undefined;
+    });
+    const [runePageSelection, setRunePageSelection] =
+        createSignal<LolmixRunePageSelection>();
+    // A new champion or lane starts from the default page again, also when
+    // the previous one comes back later.
+    createEffect(
+        on(
+            runePageScope,
+            (scope) => {
+                if (runePageSelection()?.scope !== scope) {
+                    setRunePageSelection(undefined);
+                }
+            },
+            { defer: true },
+        ),
+    );
+    const selectRunePage = (pageId: string) => {
+        const scope = runePageScope();
+        if (scope) setRunePageSelection({ scope, pageId });
+    };
+
     return {
         endpoint,
         connectionQuery,
@@ -260,6 +299,17 @@ export function createLolmixContext() {
         retryConnection: () => connectionQuery.refetch(),
         host: () => serverConfig().host,
         port: () => serverConfig().port,
+        detailsOpen,
+        setDetailsOpen,
+        moreOpen,
+        setMoreOpen,
+        runeCardOpen,
+        setRuneCardOpen,
+        nativeStatsOpen,
+        setNativeStatsOpen,
+        runePageScope,
+        runePageSelection,
+        selectRunePage,
     };
 }
 

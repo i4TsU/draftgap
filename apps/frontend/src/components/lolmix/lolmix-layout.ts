@@ -1,0 +1,280 @@
+import type { LolmixBuildView } from "./lolmix-build";
+import type { LolmixRuneView } from "./lolmix-rune-recs";
+import type { GameStage } from "./lolmix-stage";
+
+// Pure layout decisions for the LoLMix panel: which blocks show for the
+// current point in the game cycle, and the small pieces of remembered state.
+
+// Champ select (drafting, locked, or no client at all) puts runes first: they
+// are set under time pressure after lock-in. In game, runes are fixed and the
+// build becomes the hero.
+export type LolmixLayoutStage = "champ-select" | "game";
+
+export type LolmixStageChoice = "auto" | "champ-select" | "game";
+
+export const LOLMIX_STAGE_CHOICES: {
+    id: LolmixStageChoice;
+    label: string;
+    title: string;
+}[] = [
+    {
+        id: "auto",
+        label: "Auto",
+        title: "Follow the League client (champ select layout without a client)",
+    },
+    {
+        id: "champ-select",
+        label: "Champ select",
+        title: "Runes and summoners first",
+    },
+    { id: "game", label: "In game", title: "Build path first" },
+];
+
+export type LolmixBuildBlock =
+    | "summoners"
+    | "starter"
+    | "skills"
+    | "core"
+    | "later"
+    | "adaptations"
+    | "alternatives";
+
+export type LolmixLayoutBlock =
+    | LolmixBuildBlock
+    // The full rune card.
+    | "runes"
+    // One line: keystone + secondary tree, with a control to show the card.
+    | "runeSummary"
+    // One line of summoner icons.
+    | "summonersLine";
+
+export type LolmixStageLayout = {
+    stage: LolmixLayoutStage;
+    hero: "runes" | "build" | "none";
+    // A single line above the columns.
+    strip: LolmixLayoutBlock[];
+    // Left (wide) column, then right column; stacked when narrow.
+    main: LolmixLayoutBlock[];
+    side: LolmixLayoutBlock[];
+    // Behind a collapsed disclosure below the columns.
+    more: LolmixLayoutBlock[];
+    runeCompact: boolean;
+    mainCompact: boolean;
+    sideCompact: boolean;
+};
+
+export function lolmixLayoutStage(stage: GameStage): LolmixLayoutStage {
+    return stage === "game" ? "game" : "champ-select";
+}
+
+export function lolmixStageChoice(
+    override: GameStage | undefined,
+): LolmixStageChoice {
+    if (override === undefined) return "auto";
+    return override === "game" ? "game" : "champ-select";
+}
+
+export function lolmixStageOverrideFor(
+    choice: LolmixStageChoice,
+): GameStage | undefined {
+    if (choice === "auto") return undefined;
+    return choice === "game" ? "game" : "locked";
+}
+
+export function lolmixAvailableBuildBlocks(
+    view: LolmixBuildView | undefined,
+): Set<LolmixBuildBlock> {
+    const blocks = new Set<LolmixBuildBlock>();
+    if (!view) return blocks;
+    if (view.summoners) blocks.add("summoners");
+    if (view.starter) blocks.add("starter");
+    if (view.skills.sequence || view.skills.maxOrderSequence) {
+        blocks.add("skills");
+    }
+    if (view.core || view.boots) blocks.add("core");
+    if (view.later.length > 0) blocks.add("later");
+    if (view.adaptations.length > 0) blocks.add("adaptations");
+    if (view.coreAlternatives.length > 0) blocks.add("alternatives");
+    return blocks;
+}
+
+export function lolmixStageLayout(input: {
+    stage: LolmixLayoutStage;
+    hasRunes: boolean;
+    buildBlocks: ReadonlySet<LolmixBuildBlock>;
+}): LolmixStageLayout {
+    const { stage, hasRunes, buildBlocks } = input;
+    const build = (...blocks: LolmixBuildBlock[]) =>
+        blocks.filter((block) => buildBlocks.has(block));
+    const hasBuild = buildBlocks.size > 0;
+    const base = {
+        stage,
+        strip: [] as LolmixLayoutBlock[],
+        main: [] as LolmixLayoutBlock[],
+        side: [] as LolmixLayoutBlock[],
+        more: [] as LolmixLayoutBlock[],
+        runeCompact: false,
+        mainCompact: false,
+        sideCompact: false,
+    };
+
+    if (stage === "champ-select") {
+        if (hasRunes) {
+            return {
+                ...base,
+                hero: "runes",
+                main: ["runes"],
+                side: build("summoners", "starter", "skills", "core"),
+                more: build("later", "adaptations", "alternatives"),
+                sideCompact: true,
+            };
+        }
+        if (hasBuild) {
+            return {
+                ...base,
+                hero: "build",
+                main: build("summoners", "starter", "skills", "core"),
+                side: build("adaptations", "later", "alternatives"),
+                sideCompact: true,
+            };
+        }
+        return { ...base, hero: "none" };
+    }
+
+    if (hasBuild) {
+        const strip: LolmixLayoutBlock[] = [];
+        if (hasRunes) strip.push("runeSummary");
+        if (buildBlocks.has("summoners")) strip.push("summonersLine");
+        return {
+            ...base,
+            hero: "build",
+            strip,
+            main: build("starter", "skills", "core"),
+            side: build("later", "adaptations", "alternatives"),
+        };
+    }
+    if (hasRunes) {
+        return { ...base, hero: "runes", main: ["runes"], runeCompact: true };
+    }
+    return { ...base, hero: "none" };
+}
+
+// --- rune page selection ---------------------------------------------------
+
+// The chosen rune page is remembered per champion and lane, so it survives a
+// refetch when another enemy locks in, and resets when either changes.
+export type LolmixRunePageSelection = { scope: string; pageId: string };
+
+export function lolmixRunePageScope(championKey: string, lane: string) {
+    return `${championKey}:${lane}`;
+}
+
+export function lolmixSelectedRunePageId(
+    selection: LolmixRunePageSelection | undefined,
+    scope: string | undefined,
+    view: Pick<LolmixRuneView, "pages"> | undefined,
+) {
+    if (!selection || !scope || selection.scope !== scope) return;
+    return view?.pages.some((page) => page.id === selection.pageId)
+        ? selection.pageId
+        : undefined;
+}
+
+// The page the card shows: the remembered one, else the view's default.
+export function lolmixShownRunePage(
+    view: LolmixRuneView,
+    selectedPageId: string | undefined,
+) {
+    return (
+        view.pages.find((page) => page.id === selectedPageId) ??
+        view.pages.find((page) => page.id === view.defaultPageId) ??
+        view.pages[0]
+    );
+}
+
+export type LolmixRuneSummary = {
+    pageId: string | undefined;
+    // "Conqueror · Resolve"; the page label when a name is missing.
+    text: string;
+    keystoneIcon: string | undefined;
+    pageLabel: string | undefined;
+};
+
+// One-line rune summary for the in-game layout: keystone and secondary tree
+// of the page the card would show.
+export function lolmixRuneSummary(
+    view: LolmixRuneView,
+    selectedPageId: string | undefined,
+): LolmixRuneSummary {
+    const page = lolmixShownRunePage(view, selectedPageId);
+    const keystone = page?.keystone.name || undefined;
+    const secondaryTree = page?.grid.secondary.name || undefined;
+    const keystoneOption = page?.grid.primary.rows[0]?.options.find(
+        (option) => option.picked,
+    );
+    const text =
+        keystone && secondaryTree
+            ? `${keystone} · ${secondaryTree}`
+            : (keystone ?? page?.label ?? "Rune page");
+    return {
+        pageId: page?.id,
+        text,
+        keystoneIcon: keystoneOption?.icon,
+        pageLabel: page?.label,
+    };
+}
+
+// --- summoner hint ---------------------------------------------------------
+
+// The spells currently set in the client, when they differ from the
+// recommended pair. Only for the local player's own pick during an active
+// champ select: the session store keeps the last session after it ends.
+export function lolmixClientSpellMismatch(input: {
+    champSelectActive: boolean;
+    showingLocalPick: boolean;
+    recommended: readonly number[] | undefined;
+    client: readonly number[] | undefined;
+}) {
+    const { champSelectActive, showingLocalPick, recommended, client } = input;
+    if (!champSelectActive || !showingLocalPick) return;
+    if (!recommended || recommended.length !== 2) return;
+    if (!client || client.length !== 2 || client.some((id) => !(id > 0))) {
+        return;
+    }
+    const sorted = (ids: readonly number[]) =>
+        [...ids].sort((left, right) => left - right).join(",");
+    return sorted(client) === sorted(recommended) ? undefined : [...client];
+}
+
+// --- disclosures -----------------------------------------------------------
+
+export type LolmixPanelStatus =
+    | "not-configured"
+    | "invalid-draft"
+    | "loading"
+    | "idle"
+    | "success"
+    | "unavailable"
+    | "validation-error"
+    | "unexpected-error";
+
+// LoLMix has data, or is about to: the native DraftGap build stats then sit
+// behind a collapsed disclosure. Otherwise they stay open so nothing is lost.
+export function lolmixCoversBuild(
+    status: LolmixPanelStatus,
+    connectionStatus: string,
+) {
+    if (status === "success" || status === "loading") return true;
+    return (
+        status === "idle" &&
+        (connectionStatus === "connected" || connectionStatus === "checking")
+    );
+}
+
+export function lolmixNativeStatsState(input: {
+    lolmixCovers: boolean;
+    userOpen: boolean | undefined;
+}) {
+    if (!input.lolmixCovers) return { collapsible: false, open: true };
+    return { collapsible: true, open: input.userOpen ?? false };
+}

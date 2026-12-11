@@ -1,0 +1,389 @@
+/// <reference types="bun" />
+import { describe, expect, test } from "bun:test";
+import type { LolmixBuildView } from "./lolmix-build";
+import {
+    lolmixAvailableBuildBlocks,
+    lolmixClientSpellMismatch,
+    lolmixCoversBuild,
+    lolmixLayoutStage,
+    lolmixNativeStatsState,
+    lolmixRunePageScope,
+    lolmixRuneSummary,
+    lolmixSelectedRunePageId,
+    lolmixShownRunePage,
+    lolmixStageChoice,
+    lolmixStageLayout,
+    lolmixStageOverrideFor,
+    type LolmixBuildBlock,
+} from "./lolmix-layout";
+import type { LolmixRuneView, LolmixRuneViewPage } from "./lolmix-rune-recs";
+
+const ALL_BLOCKS = new Set<LolmixBuildBlock>([
+    "summoners",
+    "starter",
+    "skills",
+    "core",
+    "later",
+    "adaptations",
+    "alternatives",
+]);
+
+function runePage(
+    id: string,
+    label: string,
+    keystone: string,
+    secondaryTree: string,
+): LolmixRuneViewPage {
+    const tree = (name: string) => ({
+        id: 0,
+        name,
+        icon: undefined,
+        color: "#fff",
+        rows: [],
+    });
+    return {
+        id,
+        label,
+        tag: undefined,
+        reason: "",
+        recommended: id === "p1",
+        keystone: {
+            id: 8010,
+            name: keystone,
+            winRate: undefined,
+            pickRate: undefined,
+            games: undefined,
+        },
+        advantage: undefined,
+        grid: {
+            primary: {
+                ...tree("Precision"),
+                rows: [
+                    {
+                        key: "keystone",
+                        label: "Keystone",
+                        options: [
+                            {
+                                id: 8010,
+                                name: keystone,
+                                icon: `${keystone}.png`,
+                                picked: true,
+                            },
+                        ],
+                    },
+                ],
+            },
+            secondary: tree(secondaryTree),
+            shards: [],
+        },
+        matchesLolalyticsWin: false,
+        variant: undefined,
+        key: undefined,
+    };
+}
+
+const runeView: LolmixRuneView = {
+    source: "recommendation",
+    defaultPageId: "p1",
+    pages: [
+        runePage("p1", "Most played", "Conqueror", "Resolve"),
+        runePage("p2", "Vs this draft", "Lethal Tempo", "Domination"),
+    ],
+};
+
+function emptyBuildView(): LolmixBuildView {
+    return {
+        source: "plan",
+        shareBasis: "slot",
+        championId: 157,
+        championName: "Yasuo",
+        lane: "middle",
+        games: 1000,
+        enemiesKnown: 2,
+        enemiesTotal: 5,
+        enemiesLabel: "2 of 5 enemies known",
+        summoners: undefined,
+        summonerSpellIds: undefined,
+        skills: {
+            start: undefined,
+            maxOrder: undefined,
+            sequence: undefined,
+            maxOrderSequence: undefined,
+        },
+        starter: undefined,
+        boots: undefined,
+        core: undefined,
+        coreAlternatives: [],
+        later: [],
+        adaptations: [],
+    };
+}
+
+describe("stage", () => {
+    test("only the game stage uses the in-game layout", () => {
+        expect(lolmixLayoutStage("game")).toBe("game");
+        expect(lolmixLayoutStage("locked")).toBe("champ-select");
+        expect(lolmixLayoutStage("drafting")).toBe("champ-select");
+        // No client (web, or desktop before champ select): champ select.
+        expect(lolmixLayoutStage("idle")).toBe("champ-select");
+    });
+
+    test("stage control maps to and from the override", () => {
+        expect(lolmixStageChoice(undefined)).toBe("auto");
+        expect(lolmixStageChoice("game")).toBe("game");
+        expect(lolmixStageChoice("locked")).toBe("champ-select");
+        expect(lolmixStageChoice("drafting")).toBe("champ-select");
+        expect(lolmixStageOverrideFor("auto")).toBeUndefined();
+        expect(lolmixStageOverrideFor("champ-select")).toBe("locked");
+        expect(lolmixStageOverrideFor("game")).toBe("game");
+    });
+});
+
+describe("lolmixStageLayout", () => {
+    test("champ select puts the rune card first and the essentials beside it", () => {
+        const layout = lolmixStageLayout({
+            stage: "champ-select",
+            hasRunes: true,
+            buildBlocks: ALL_BLOCKS,
+        });
+        expect(layout.hero).toBe("runes");
+        expect(layout.main).toEqual(["runes"]);
+        expect(layout.side).toEqual(["summoners", "starter", "skills", "core"]);
+        expect(layout.more).toEqual(["later", "adaptations", "alternatives"]);
+        expect(layout.runeCompact).toBe(false);
+        expect(layout.sideCompact).toBe(true);
+        expect(layout.strip).toEqual([]);
+    });
+
+    test("champ select without runes promotes the build", () => {
+        const layout = lolmixStageLayout({
+            stage: "champ-select",
+            hasRunes: false,
+            buildBlocks: ALL_BLOCKS,
+        });
+        expect(layout.hero).toBe("build");
+        expect(layout.main).toEqual(["summoners", "starter", "skills", "core"]);
+        expect(layout.side).toEqual(["adaptations", "later", "alternatives"]);
+        expect(layout.more).toEqual([]);
+    });
+
+    test("in game the build is the hero and runes shrink to one line", () => {
+        const layout = lolmixStageLayout({
+            stage: "game",
+            hasRunes: true,
+            buildBlocks: ALL_BLOCKS,
+        });
+        expect(layout.hero).toBe("build");
+        expect(layout.strip).toEqual(["runeSummary", "summonersLine"]);
+        expect(layout.main).toEqual(["starter", "skills", "core"]);
+        expect(layout.side).toEqual(["later", "adaptations", "alternatives"]);
+        expect(layout.main).not.toContain("runes");
+        expect(layout.mainCompact).toBe(false);
+    });
+
+    test("missing blocks are left out", () => {
+        const layout = lolmixStageLayout({
+            stage: "champ-select",
+            hasRunes: true,
+            buildBlocks: new Set(["skills", "later"]),
+        });
+        expect(layout.side).toEqual(["skills"]);
+        expect(layout.more).toEqual(["later"]);
+    });
+
+    test("in game without a build the rune card stays, compact", () => {
+        const layout = lolmixStageLayout({
+            stage: "game",
+            hasRunes: true,
+            buildBlocks: new Set(),
+        });
+        expect(layout.hero).toBe("runes");
+        expect(layout.main).toEqual(["runes"]);
+        expect(layout.runeCompact).toBe(true);
+    });
+
+    test("nothing to show reports no hero", () => {
+        for (const stage of ["champ-select", "game"] as const) {
+            const layout = lolmixStageLayout({
+                stage,
+                hasRunes: false,
+                buildBlocks: new Set(),
+            });
+            expect(layout.hero).toBe("none");
+            expect(layout.main).toEqual([]);
+            expect(layout.side).toEqual([]);
+        }
+    });
+});
+
+describe("lolmixAvailableBuildBlocks", () => {
+    test("reads which rows have content", () => {
+        expect(lolmixAvailableBuildBlocks(undefined).size).toBe(0);
+        const view = emptyBuildView();
+        expect(lolmixAvailableBuildBlocks(view).size).toBe(0);
+        view.skills.maxOrderSequence = ["Q", "E", "W"];
+        view.later = [{ slot: 4, minute: undefined, options: [] }];
+        expect([...lolmixAvailableBuildBlocks(view)].sort()).toEqual([
+            "later",
+            "skills",
+        ]);
+    });
+});
+
+describe("rune page selection", () => {
+    const scope = lolmixRunePageScope("Yasuo", "middle");
+
+    test("keeps the chosen page for the same champion and lane", () => {
+        expect(
+            lolmixSelectedRunePageId({ scope, pageId: "p2" }, scope, runeView),
+        ).toBe("p2");
+    });
+
+    test("resets when the champion or lane changes", () => {
+        expect(
+            lolmixSelectedRunePageId(
+                { scope, pageId: "p2" },
+                lolmixRunePageScope("Yasuo", "top"),
+                runeView,
+            ),
+        ).toBeUndefined();
+        expect(
+            lolmixSelectedRunePageId(
+                { scope, pageId: "p2" },
+                lolmixRunePageScope("Yone", "middle"),
+                runeView,
+            ),
+        ).toBeUndefined();
+    });
+
+    test("drops a page id the view no longer offers", () => {
+        expect(
+            lolmixSelectedRunePageId(
+                { scope, pageId: "gone" },
+                scope,
+                runeView,
+            ),
+        ).toBeUndefined();
+        expect(lolmixSelectedRunePageId(undefined, scope, runeView)).toBe(
+            undefined,
+        );
+    });
+
+    test("shown page falls back to the default, then the first", () => {
+        expect(lolmixShownRunePage(runeView, "p2")?.id).toBe("p2");
+        expect(lolmixShownRunePage(runeView, undefined)?.id).toBe("p1");
+        expect(
+            lolmixShownRunePage(
+                { ...runeView, defaultPageId: "missing" },
+                undefined,
+            )?.id,
+        ).toBe("p1");
+    });
+});
+
+describe("lolmixRuneSummary", () => {
+    test("names keystone and secondary tree of the shown page", () => {
+        expect(lolmixRuneSummary(runeView, undefined)).toEqual({
+            pageId: "p1",
+            text: "Conqueror · Resolve",
+            keystoneIcon: "Conqueror.png",
+            pageLabel: "Most played",
+        });
+        expect(lolmixRuneSummary(runeView, "p2").text).toBe(
+            "Lethal Tempo · Domination",
+        );
+    });
+
+    test("falls back to the page label when names are missing", () => {
+        const page = runePage("p1", "Most played", "", "");
+        expect(
+            lolmixRuneSummary({ ...runeView, pages: [page] }, undefined).text,
+        ).toBe("Most played");
+    });
+});
+
+describe("lolmixClientSpellMismatch", () => {
+    const base = {
+        champSelectActive: true,
+        showingLocalPick: true,
+        recommended: [4, 14],
+    };
+
+    test("reports the client spells when they differ", () => {
+        expect(lolmixClientSpellMismatch({ ...base, client: [4, 12] })).toEqual(
+            [4, 12],
+        );
+    });
+
+    test("ignores order", () => {
+        expect(
+            lolmixClientSpellMismatch({ ...base, client: [14, 4] }),
+        ).toBeUndefined();
+    });
+
+    test("stays quiet outside the local pick or champ select", () => {
+        expect(
+            lolmixClientSpellMismatch({
+                ...base,
+                showingLocalPick: false,
+                client: [4, 12],
+            }),
+        ).toBeUndefined();
+        expect(
+            lolmixClientSpellMismatch({
+                ...base,
+                champSelectActive: false,
+                client: [4, 12],
+            }),
+        ).toBeUndefined();
+    });
+
+    test("ignores unset spells and a missing recommendation", () => {
+        expect(
+            lolmixClientSpellMismatch({ ...base, client: [0, 4] }),
+        ).toBeUndefined();
+        expect(
+            lolmixClientSpellMismatch({ ...base, client: undefined }),
+        ).toBeUndefined();
+        expect(
+            lolmixClientSpellMismatch({
+                ...base,
+                recommended: undefined,
+                client: [4, 12],
+            }),
+        ).toBeUndefined();
+    });
+});
+
+describe("native build stats disclosure", () => {
+    test("collapses when LoLMix has or is fetching data", () => {
+        expect(lolmixCoversBuild("success", "connected")).toBe(true);
+        expect(lolmixCoversBuild("loading", "connected")).toBe(true);
+        expect(lolmixCoversBuild("idle", "checking")).toBe(true);
+        expect(
+            lolmixNativeStatsState({ lolmixCovers: true, userOpen: undefined }),
+        ).toEqual({ collapsible: true, open: false });
+    });
+
+    test("an explicit toggle wins while LoLMix covers the build", () => {
+        expect(
+            lolmixNativeStatsState({ lolmixCovers: true, userOpen: true }),
+        ).toEqual({ collapsible: true, open: true });
+    });
+
+    test("stays open when LoLMix is missing or failing", () => {
+        for (const status of [
+            "not-configured",
+            "unavailable",
+            "unexpected-error",
+            "validation-error",
+            "invalid-draft",
+        ] as const) {
+            expect(lolmixCoversBuild(status, "connected")).toBe(false);
+        }
+        expect(lolmixCoversBuild("idle", "unavailable")).toBe(false);
+        expect(
+            lolmixNativeStatsState({ lolmixCovers: false, userOpen: false }),
+        ).toEqual({ collapsible: false, open: true });
+    });
+});
