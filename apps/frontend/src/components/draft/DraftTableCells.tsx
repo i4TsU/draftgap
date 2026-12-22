@@ -78,6 +78,9 @@ export function ContentionRail(props: {
     standing: SuggestionStanding | undefined;
     landscape: RoleLandscape | undefined;
     run: RunPosition | undefined;
+    // Whether the cell leaves room for the rail. Without it the rail is
+    // drawn in the gap to the next cell, clear of the number.
+    room: boolean;
 }) {
     const name = useChampionName();
     const opens = () => props.run === "start" || props.run === "single";
@@ -86,8 +89,10 @@ export function ContentionRail(props: {
         <Show when={props.landscape && props.run && props.standing}>
             {(standing) => (
                 <span
-                    class="absolute right-0 w-2 border-r-2 border-neutral-500"
+                    class="absolute w-2 border-r-2 border-neutral-500"
                     classList={{
+                        "right-0": props.room,
+                        "-right-1": !props.room,
                         "top-2.5": opens(),
                         "-top-px": !opens(),
                         "bottom-2.5": closes(),

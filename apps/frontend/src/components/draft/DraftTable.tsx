@@ -478,6 +478,7 @@ export default function DraftTable() {
                         standing={standingOf(info.row.original)}
                         landscape={landscapeOf(info.row.original)}
                         run={runs().get(info.row.id)}
+                        room={layout().railRoom}
                     />
                 </div>
             ),
