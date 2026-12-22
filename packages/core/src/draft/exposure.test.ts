@@ -9,6 +9,7 @@ import {
     getCounterExposures,
     mixtureTailMean,
 } from "./exposure";
+import { RANK_OFFSETS_FIT_VERSION, withRankOffsets } from "./rank-offsets";
 import { getMatchupPriorGames } from "./role-pair-priors";
 import {
     Slot,
@@ -268,6 +269,42 @@ describe("getCounterExposure", () => {
         expect(exposure.counters.length).toBeLessThanOrEqual(
             MAX_COUNTERS_SHOWN,
         );
+    });
+
+    test("with rank offsets the data share is taken against the centred prior", () => {
+        const games = 1300;
+        const dataset = syntheticDataset({
+            champions: [
+                { key: "candidate", games: { [Role.Support]: 100_000 } },
+                { key: "answer", games: { [Role.Support]: 100_000 } },
+            ],
+            pairGames: () => games,
+        });
+        const centred = withRankOffsets(dataset, {
+            version: dataset.version,
+            date: dataset.date,
+            fit: RANK_OFFSETS_FIT_VERSION,
+            byChampion: {},
+        });
+        for (const [data, isCentred, status] of [
+            [dataset, false, "ok"],
+            [centred, true, "not-enough-data"],
+        ] as const) {
+            const prior = getMatchupPriorGames(
+                Role.Support,
+                Role.Support,
+                priorGamesByRiskLevel.medium,
+                isCentred,
+            );
+            const exposure = getCounterExposure(
+                data,
+                "candidate",
+                Role.Support,
+                Role.Support,
+            );
+            expect(exposure.dataShare).toBeCloseTo(games / (games + prior), 12);
+            expect(exposure.status).toBe(status);
+        }
     });
 
     test("unavailable champions are left out and the rest reweighted", () => {

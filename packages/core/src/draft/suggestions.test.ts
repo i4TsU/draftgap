@@ -363,6 +363,90 @@ describe("suggestion evidence", () => {
     });
 });
 
+describe("what the error of a pair is built from", () => {
+    // One candidate (and a filler, so that the role has a list) against one
+    // enemy support, no champion term.
+    function versusSupport(ownPageGames: number, enemyPageGames: number) {
+        const dataset = syntheticDataset({
+            champions: [
+                { key: "candidate", games: { [Role.Top]: 50_000 } },
+                { key: "filler", games: { [Role.Top]: 50_000 } },
+                { key: "support", games: { [Role.Support]: 50_000 } },
+            ],
+            pairGames: (_, __, kind) => (kind === "matchup" ? 1000 : 0),
+        });
+        const setCell = (
+            page: string,
+            role: Role,
+            otherRole: Role,
+            other: string,
+            games: number,
+        ) => {
+            dataset.championData[page]!.statsByRole[role].matchup[otherRole][
+                other
+            ] = { championKey: other, games, wins: games / 2 };
+        };
+        setCell("candidate", Role.Top, Role.Support, "support", ownPageGames);
+        setCell("support", Role.Support, Role.Top, "candidate", enemyPageGames);
+        return dataset;
+    }
+    const evidenceOf = (dataset: Dataset) =>
+        getSuggestions(
+            dataset,
+            dataset,
+            new Map(),
+            new Map([[Role.Support, "support"]]),
+            config("medium", true),
+        ).find((s) => s.championKey === "candidate" && s.role === Role.Top)!
+            .evidence!;
+
+    test("the larger page view carries the sampling part, whichever page it is", () => {
+        const prior = getMatchupPriorGames(Role.Top, Role.Support, 1000);
+        // Averaged games 2000, larger view 3000, every expectation 50%.
+        const kept = 2000 / (2000 + prior);
+        const variance =
+            (2 * RATING_PER_LOGIT) ** 2 *
+            (kept ** 2 / 3000 + (1 - kept) ** 2 / prior);
+        for (const [own, other] of [
+            [3000, 1000],
+            [1000, 3000],
+        ] as const) {
+            const evidence = evidenceOf(versusSupport(own, other));
+            expect(evidence.errorSd ** 2).toBeCloseTo(variance, 8);
+            expect(evidence.thinTerm!.games).toBe(2000);
+        }
+    });
+
+    test("with rank offsets the prior is the one measured on centred views", () => {
+        const dataset = versusSupport(2000, 2000);
+        const centred = withRankOffsets(dataset, {
+            version: dataset.version,
+            date: dataset.date,
+            fit: RANK_OFFSETS_FIT_VERSION,
+            byChampion: {},
+        });
+        const stored = getMatchupPriorGames(Role.Top, Role.Support, 1000);
+        const measured = getMatchupPriorGames(
+            Role.Top,
+            Role.Support,
+            1000,
+            true,
+        );
+        expect(measured).not.toBe(stored);
+        for (const [data, prior] of [
+            [dataset, stored],
+            [centred, measured],
+        ] as const) {
+            const evidence = evidenceOf(data);
+            expect(evidence.thinTerm!.priorGames).toBe(prior);
+            expect(evidence.errorSd ** 2).toBeCloseTo(
+                (2 * RATING_PER_LOGIT) ** 2 / (2000 + prior),
+                8,
+            );
+        }
+    });
+});
+
 describe("thin term", () => {
     // One candidate, one ally and two enemies with chosen pair games.
     function suggest(
