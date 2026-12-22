@@ -131,6 +131,8 @@ export function LolmixRuneCard(props: {
                     {(current) => (
                         <FieldToggle
                             field={current()}
+                            // Another keystone's page compares itself.
+                            showVerdict={page().recommended}
                             open={fieldOpen()}
                             onToggle={() => setFieldOpen(!fieldOpen())}
                         />
@@ -316,6 +318,7 @@ function OtherKeystones(props: {
 
 function FieldToggle(props: {
     field: LolmixRuneKeystoneField;
+    showVerdict: boolean;
     open: boolean;
     onToggle: () => void;
 }) {
@@ -335,7 +338,7 @@ function FieldToggle(props: {
                 )}
             />
             <span class="font-semibold uppercase tracking-wide">Keystones</span>
-            <Show when={props.field.verdictLabel}>
+            <Show when={props.showVerdict && props.field.verdictLabel}>
                 <span>{props.field.verdictLabel}</span>
             </Show>
         </button>
@@ -444,8 +447,6 @@ function PickShifts(props: { shifts: LolmixRunePickShiftView[] }) {
                         class="flex flex-wrap items-center gap-x-1.5"
                         title={shift.title}
                     >
-                        <span class="text-neutral-500">vs</span>
-                        <span>{shift.enemy}</span>
                         <RuneIcon
                             src={shift.icon}
                             name={shift.name}
@@ -459,7 +460,7 @@ function PickShifts(props: { shifts: LolmixRunePickShiftView[] }) {
                                     ({shift.place})
                                 </span>
                             </Show>{" "}
-                            is taken more often{" "}
+                            more common vs {shift.enemy}{" "}
                             <span class="tabular-nums text-neutral-500">
                                 {shift.from}→{shift.to}
                             </span>
@@ -662,10 +663,12 @@ function TreeColumn(props: {
                 <Show when={!props.compact && props.tree.share}>
                     {(share) => (
                         <span
-                            class="text-xs tabular-nums text-neutral-500"
+                            class="shrink-0 text-xs tabular-nums text-neutral-500"
                             title={share().title}
                         >
                             {share().text}
+                            {/* The narrow card has no room for the words. */}
+                            <span class="hidden @md:inline"> of players</span>
                         </span>
                     )}
                 </Show>
@@ -783,8 +786,8 @@ function OptionIcon(props: {
                             // Shards are too small to carry a number; the free
                             // space beside them holds it.
                             props.size === "shard"
-                                ? "left-full ml-1"
-                                : "-bottom-1.5 rounded-sm bg-neutral-900 px-1 py-0.5",
+                                ? "left-full ml-1.5"
+                                : "-bottom-2 rounded-sm bg-neutral-900 px-1",
                         )}
                         aria-hidden="true"
                     >
