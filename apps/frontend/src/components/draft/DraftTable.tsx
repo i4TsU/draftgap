@@ -11,9 +11,8 @@ import { useDraft } from "../../contexts/DraftContext";
 import { Role } from "@draftgap/core/src/models/Role";
 import { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { Table } from "../common/Table";
-import ChampionCell from "../common/ChampionCell";
 import { RoleCell } from "../common/RoleCell";
-import { createSignal, Show, untrack } from "solid-js";
+import { createMemo, createSignal, Show, untrack } from "solid-js";
 import { Icon } from "solid-heroicons";
 import { star } from "solid-heroicons/solid";
 import { star as starOutline } from "solid-heroicons/outline";
@@ -24,6 +23,7 @@ import { useDraftSuggestions } from "../../contexts/DraftSuggestionsContext";
 import { useDataset } from "../../contexts/DatasetContext";
 import { useDraftFilters } from "../../contexts/DraftFiltersContext";
 import { informationCircle } from "solid-heroicons/solid-mini";
+import { tooltip } from "../../directives/tooltip";
 import { Dialog } from "../common/Dialog";
 import { ChampionDraftAnalysisDialog } from "../dialogs/ChampionDraftAnalysisDialog";
 import { Team } from "@draftgap/core/src/models/Team";
@@ -36,6 +36,21 @@ import {
     PreviewPick,
     useDraftAnalysis,
 } from "../../contexts/DraftAnalysisContext";
+import { suggestionKey } from "@draftgap/core/src/draft/landscape";
+import { LANE_OPPONENT_ROLES } from "@draftgap/core/src/draft/exposure";
+import { DraftVerdict } from "./DraftVerdict";
+import {
+    AnswersCell,
+    CandidateCell,
+    ContentionRail,
+    EdgeCell,
+    EdgeHeader,
+    ThinMark,
+} from "./DraftTableCells";
+import { ROLE_WORD, contentionRuns, namedSuggestions } from "./draft-evidence";
+
+// eslint-disable-next-line
+tooltip;
 
 function PreviewDialogContent(props: { pick: PreviewPick }) {
     // Champion shown in the dialog; starts at the previewed champion and can
@@ -71,16 +86,64 @@ export default function DraftTable() {
         allBans,
         ownedChampions,
     } = useDraft();
-    const { allyTeamComp, opponentTeamComp } = useDraftAnalysis();
+    const {
+        allyTeamComp,
+        opponentTeamComp,
+        allySuggestionTeamComp,
+        opponentSuggestionTeamComp,
+    } = useDraftAnalysis();
     const { search, roleFilter, favouriteFilter, setFavouriteFilter } =
         useDraftFilters();
-    const { allySuggestions, opponentSuggestions } = useDraftSuggestions();
+    const {
+        allySuggestions,
+        opponentSuggestions,
+        suggestionLandscape,
+        counterExposures,
+    } = useDraftSuggestions();
     const { isFavourite, setFavourite, config } = useUser();
 
     const suggestions = () =>
         selection.team === "opponent"
             ? opponentSuggestions()
             : allySuggestions();
+
+    // Verdict, contenders and edges of the list shown, per role. One memo
+    // for the line above the table and every row; rows find themselves in it
+    // by champion and role, never by position.
+    const landscape = createMemo(() => suggestionLandscape());
+    const standingOf = (suggestion: Suggestion) =>
+        landscape().standings.get(
+            suggestionKey(suggestion.championKey, suggestion.role),
+        );
+    const landscapeOf = (suggestion: Suggestion) =>
+        landscape().byRole.get(suggestion.role);
+    const poolName = (suggestion: Suggestion) =>
+        `${ROLE_WORD[suggestion.role]} ${favouriteFilter() ? "favourites" : "candidates"}`;
+
+    // The team the rows are compared against, as the suggestions see it.
+    const otherTeamComp = () =>
+        selection.team === "opponent"
+            ? allySuggestionTeamComp()
+            : opponentSuggestionTeamComp();
+    const ownTeamComp = () =>
+        selection.team === "opponent"
+            ? opponentSuggestionTeamComp()
+            : allySuggestionTeamComp();
+    // Rows can be answered while the other team has a lane role open against
+    // one of the roles listed. The answers column is there only then.
+    const hasOpenAnswers = createMemo(() =>
+        [...landscape().byRole.keys()].some((role) =>
+            LANE_OPPONENT_ROLES[role].some(
+                (enemyRole) => !otherTeamComp().has(enemyRole),
+            ),
+        ),
+    );
+    // Computed on request, and only for the rows the line above names.
+    const named = createMemo(() => namedSuggestions(landscape()));
+    const exposuresOf = (suggestion: Suggestion) =>
+        named().has(suggestionKey(suggestion.championKey, suggestion.role))
+            ? counterExposures(suggestion.championKey, suggestion.role)
+            : undefined;
 
     const ownsChampion = (championKey: string) =>
         // If we don't have owned champions, we are not logged in, so we own all champions.
@@ -178,6 +241,9 @@ export default function DraftTable() {
         return role === undefined || suggestion.role === role;
     };
 
+    const otherTeamName = () =>
+        selection.team === "opponent" ? "your team" : "the enemy";
+
     const [previewPick, setPreviewPick] = createSignal<PreviewPick>();
     const [showPreview, setShowPreview] = createSignal(false);
 
@@ -265,8 +331,14 @@ export default function DraftTable() {
             header: "Champion",
             accessorFn: (suggestion) => suggestion.championKey,
             cell: (info) => (
-                <ChampionCell championKey={info.getValue<string>()} />
+                <CandidateCell
+                    suggestion={info.row.original}
+                    eligible={standingOf(info.row.original) !== undefined}
+                />
             ),
+            meta: {
+                cellClass: "@min-[560px]:max-w-0",
+            },
             sortingFn: (a, b, id) =>
                 dataset()!.championData[
                     a.getValue<string>(id)
@@ -274,6 +346,38 @@ export default function DraftTable() {
                     dataset()!.championData[b.getValue<string>(id)].name,
                 ),
         },
+        ...(hasOpenAnswers()
+            ? ([
+                  {
+                      id: "answers",
+                      header: () => (
+                          <span
+                              class="text-[10px] font-medium leading-4 tracking-wide text-neutral-500"
+                              // @ts-ignore
+                              use:tooltip={{
+                                  content: `The picks ${otherTeamName()} still has open in lane that the champion's players win least against. Shown for the contenders a list names.`,
+                                  placement: "bottom",
+                              }}
+                          >
+                              Open answers
+                          </span>
+                      ),
+                      accessorFn: (suggestion) => suggestion,
+                      cell: (info) => (
+                          <AnswersCell
+                              exposures={exposuresOf(info.row.original)}
+                              otherTeam={otherTeamName()}
+                              championKey={info.row.original.championKey}
+                          />
+                      ),
+                      meta: {
+                          headerClass: "w-1 hidden @min-[768px]:table-cell",
+                          cellClass: "hidden @min-[768px]:table-cell",
+                      },
+                      enableSorting: false,
+                  },
+              ] as ColumnDef<Suggestion>[])
+            : []),
         ...(config.showAdvancedWinrates
             ? ([
                   {
@@ -307,15 +411,47 @@ export default function DraftTable() {
                       ),
                   },
               ] as ColumnDef<Suggestion>[])
-            : []),
+            : ([
+                  {
+                      id: "edge",
+                      header: () => <EdgeHeader />,
+                      accessorFn: (suggestion) => suggestion,
+                      cell: (info) => (
+                          <EdgeCell
+                              suggestion={info.row.original}
+                              standing={standingOf(info.row.original)}
+                              pool={poolName(info.row.original)}
+                          />
+                      ),
+                      meta: {
+                          headerClass: "w-1 hidden @min-[700px]:table-cell",
+                          cellClass: "hidden @min-[700px]:table-cell",
+                      },
+                      enableSorting: false,
+                  },
+              ] as ColumnDef<Suggestion>[])),
         {
             header: "Winrate",
             accessorFn: (suggestion) => suggestion.draftResult.totalRating,
             cell: (info) => (
-                <div class="flex justify-end">
-                    <RatingText rating={info.getValue<number>()} />
+                <div class="flex items-center justify-end">
+                    <span class="relative">
+                        <Show when={standingOf(info.row.original)}>
+                            <ThinMark suggestion={info.row.original} />
+                        </Show>
+                        <RatingText rating={info.getValue<number>()} />
+                    </span>
+                    <ContentionRail
+                        standing={standingOf(info.row.original)}
+                        landscape={landscapeOf(info.row.original)}
+                        run={runs().get(info.row.id)}
+                    />
                 </div>
             ),
+            meta: {
+                cellClass: "relative pr-3.5",
+                headerClass: "pr-3.5",
+            },
         },
         {
             id: "actions",
@@ -358,6 +494,20 @@ export default function DraftTable() {
         getSortedRowModel: getSortedRowModel(),
     });
 
+    // Where each row sits in a run of rows in contention, in the order the
+    // table shows them, whatever that order is.
+    const runs = createMemo(() => {
+        const rows = table.getRowModel().rows;
+        const positions = contentionRuns(
+            rows.map((row) => {
+                const standing = standingOf(row.original);
+                return standing !== undefined && standing.tier !== "rest";
+            }),
+            landscape().byRole.size === 1,
+        );
+        return new Map(rows.map((row, i) => [row.id, positions[i]]));
+    });
+
     function pick(row: Row<Suggestion>, e: MouseEvent | KeyboardEvent) {
         if (!selection.team) {
             createMustSelectToast();
@@ -380,6 +530,11 @@ export default function DraftTable() {
 
     return (
         <>
+            <DraftVerdict
+                landscape={landscape()}
+                suggestions={suggestions()}
+                visiblePicks={otherTeamComp().size + ownTeamComp().size}
+            />
             <Table
                 table={table}
                 onClickRow={pick}
@@ -407,6 +562,7 @@ export default function DraftTable() {
                     />
                 )}
                 id="draft-table"
+                class="@container"
             />
             <Dialog open={showPreview()} onOpenChange={setShowPreview}>
                 <Show when={previewPick()} keyed>
