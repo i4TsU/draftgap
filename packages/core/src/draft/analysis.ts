@@ -4,6 +4,12 @@ import { Role } from "../models/Role";
 import { winrateToRating, ratingToWinrate } from "../rating/ratings";
 import { RiskLevel, priorGamesByRiskLevel } from "../risk/risk-level";
 import { addStats, averageStats } from "../stats";
+import {
+    RANK_NEUTRAL_BASE,
+    baseRatingShift,
+    centredMatchupViews,
+    shiftStats,
+} from "./rank-offsets";
 import { getDuoPriorGames, getMatchupPriorGames } from "./role-pair-priors";
 import { getStats } from "./utils";
 
@@ -109,16 +115,27 @@ export function analyzeChampions(
     };
 }
 
+// neutralBase is a parameter only so tests can exercise both settings; the
+// app always runs on RANK_NEUTRAL_BASE.
 export function analyzeChampion(
     dataset: Dataset,
     fullDataset: Dataset,
     role: Role,
     championKey: string,
     priorGames: number,
+    neutralBase = RANK_NEUTRAL_BASE,
 ) {
+    // Zero unless the neutral base is on and the 30-day dataset has offsets.
+    const baseShift = baseRatingShift(
+        fullDataset,
+        championKey,
+        role,
+        neutralBase,
+    );
+
     // Get stats for this patch
     const championData = dataset.championData[championKey];
-    const roleData = championData.statsByRole[role];
+    const roleData = shiftStats(championData.statsByRole[role], baseShift);
 
     // Get stats for the full dataset (30days)
     const fullChampionData = fullDataset.championData[championKey] ?? {
@@ -131,7 +148,10 @@ export function analyzeChampion(
             4: defaultChampionRoleData(),
         },
     };
-    const fullChampionRoleData = fullChampionData.statsByRole[role];
+    const fullChampionRoleData = shiftStats(
+        fullChampionData.statsByRole[role],
+        baseShift,
+    );
     const fullChampionRoleWinrate =
         fullChampionRoleData.games === 0
             ? 0.5
@@ -181,6 +201,7 @@ export function analyzeDuos(
     dataset: Dataset,
     team: Map<Role, string>,
     priorGames: number,
+    neutralBase = RANK_NEUTRAL_BASE,
 ): AnalyzeDuosResult {
     const teamEntries = Array.from(team.entries()).sort((a, b) => a[0] - b[0]);
 
@@ -193,6 +214,12 @@ export function analyzeDuos(
             const [role2, championKey2] = teamEntries[j];
             const roleStats = getStats(dataset, championKey, role);
             const champion2RoleStats = getStats(dataset, championKey2, role2);
+            // Zero unless the neutral base is on and the dataset has
+            // offsets. The duo tables carry no view offset of their own, so
+            // both views only follow the base ratings.
+            const baseShift =
+                baseRatingShift(dataset, championKey, role, neutralBase) +
+                baseRatingShift(dataset, championKey2, role2, neutralBase);
             const expectedRating =
                 winrateToRating(
                     roleStats.games === 0
@@ -203,24 +230,31 @@ export function analyzeDuos(
                     champion2RoleStats.games === 0
                         ? 0.5
                         : champion2RoleStats.wins / champion2RoleStats.games,
-                );
+                ) +
+                baseShift;
             const expectedWinrate = ratingToWinrate(expectedRating);
 
-            const duoStats = getStats(
-                dataset,
-                championKey,
-                role,
-                "duo",
-                role2,
-                championKey2,
+            const duoStats = shiftStats(
+                getStats(
+                    dataset,
+                    championKey,
+                    role,
+                    "duo",
+                    role2,
+                    championKey2,
+                ),
+                baseShift,
             );
-            const champion2DuoStats = getStats(
-                dataset,
-                championKey2,
-                role2,
-                "duo",
-                role,
-                championKey,
+            const champion2DuoStats = shiftStats(
+                getStats(
+                    dataset,
+                    championKey2,
+                    role2,
+                    "duo",
+                    role,
+                    championKey,
+                ),
+                baseShift,
             );
             const combinedStats = averageStats(duoStats, champion2DuoStats);
 
@@ -283,8 +317,13 @@ export function analyzeMatchups(
     team: Map<Role, string>,
     enemy: Map<Role, string>,
     priorGames: number,
+    neutralBase = RANK_NEUTRAL_BASE,
 ): AnalyzeMatchupsResult {
     const matchupResults: AnalyzeMatchupResult[] = [];
+    // With rank offsets the two page views are centred before they are
+    // averaged, and the prior is the one measured on centred views. Without
+    // them nothing below differs from the uncorrected analysis.
+    const centred = dataset.rankOffsets !== undefined;
 
     for (const [allyRole, allyChampionKey] of team) {
         for (const [enemyRole, enemyChampionKey] of enemy) {
@@ -305,25 +344,30 @@ export function analyzeMatchups(
                     enemyRoleStats.games === 0
                         ? 0.5
                         : enemyRoleStats.wins / enemyRoleStats.games,
+                ) +
+                baseRatingShift(
+                    dataset,
+                    allyChampionKey,
+                    allyRole,
+                    neutralBase,
+                ) -
+                baseRatingShift(
+                    dataset,
+                    enemyChampionKey,
+                    enemyRole,
+                    neutralBase,
                 );
             const expectedWinrate = ratingToWinrate(expectedRating);
 
-            const matchupStats = getStats(
-                dataset,
-                allyChampionKey,
-                allyRole,
-                "matchup",
-                enemyRole,
-                enemyChampionKey,
-            );
-            const enemyMatchupStats = getStats(
-                dataset,
-                enemyChampionKey,
-                enemyRole,
-                "matchup",
-                allyRole,
-                allyChampionKey,
-            );
+            const { ally: matchupStats, enemy: enemyMatchupStats } =
+                centredMatchupViews(
+                    dataset,
+                    allyChampionKey,
+                    allyRole,
+                    enemyRole,
+                    enemyChampionKey,
+                    neutralBase,
+                );
             const enemyLosses =
                 enemyMatchupStats.games - enemyMatchupStats.wins;
 
@@ -336,6 +380,7 @@ export function analyzeMatchups(
                 allyRole,
                 enemyRole,
                 priorGames,
+                centred,
             );
             const adjustedStats = addStats(
                 {
