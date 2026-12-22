@@ -29,7 +29,7 @@ export const LOLMIX_SHAPE_TEXT: Record<
     },
     split: {
         label: "split",
-        title: "Players are divided between two options.",
+        title: "Players are mainly divided between two options.",
     },
     open: {
         label: "open",
@@ -64,7 +64,7 @@ export const LOLMIX_CONTRAST_TEXT: Record<
 > = {
     less_played_stronger: {
         label: "less played, wins more",
-        title: "Few players take it, and those who do win clearly more often than those who take the other choices.",
+        title: "It is not the most played option, and those who take it win clearly more often than those who take the other choices.",
     },
     popular_weaker: {
         label: "popular, wins less",
