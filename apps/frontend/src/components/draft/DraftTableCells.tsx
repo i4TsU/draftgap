@@ -9,15 +9,17 @@ quiet and renders nothing when it has nothing to say:
 - EdgeCell: three small bars for the row's edge over its role's field (own
   win rate, matchups, duos, the order and icons of the Draft Analysis tab).
   A bar to the right is above the field, to the left below it.
-- ThinMark and OffRoleMark: what qualifies a row.
+- The thin mark (WinrateText) and OffRoleMark: what qualifies a row.
 - AnswersCell: the open picks of the other team the row's players win least
   against, for the contenders a list names.
 
 What is shown follows the width of the table, not of the window (the team
-sidebars take a fixed share of it): the rail and the thin mark always, the
-off-role mark from 560px, the edge bars from 700px, the answers from 768px.
-From 560px the champion's name is cut short before the table would scroll
-sideways.
+sidebars take a fixed share of it): tableLayout in draft-evidence.ts decides
+it from the measured width. The rail and the thin mark take no room and are
+always there. A narrow table shows nothing else and is as wide as it was.
+
+The table makes every row it shows anew on each pick, so a row is kept to
+few elements: what is not shown is not made, and the bars are one element.
 
 Words and sizes come from draft-evidence.ts.
 */
@@ -41,6 +43,8 @@ import { useDataset } from "../../contexts/DatasetContext";
 import { useUser } from "../../contexts/UserContext";
 import { tooltip } from "../../directives/tooltip";
 import { championName } from "../../utils/i18n";
+import { cn } from "../../utils/style";
+import { RatingText } from "../common/RatingText";
 import { ChampionIcon } from "../icons/ChampionIcon";
 import { RoleIcon } from "../icons/roles/RoleIcon";
 import {
@@ -54,6 +58,7 @@ import {
     thinTermWarning,
     type EdgeTerm,
     type RunPosition,
+    type TableLayout,
 } from "./draft-evidence";
 // eslint-disable-next-line
 tooltip;
@@ -65,9 +70,10 @@ function useChampionName() {
         championName(dataset()!.championData[championKey], config);
 }
 
-// Drawn inside a `relative` cell, at its right edge. Rows of one run join
-// into a bracket: a tick closes it above its first row and below its last.
-// A row on its own gets the rail without ticks.
+// Drawn inside a `relative` cell, at its right edge, as one element. Rows of
+// one run join into a bracket: a tick closes it above its first row and
+// below its last. A row on its own gets the rail without ticks. The leader
+// carries a dot.
 export function ContentionRail(props: {
     standing: SuggestionStanding | undefined;
     landscape: RoleLandscape | undefined;
@@ -80,7 +86,22 @@ export function ContentionRail(props: {
         <Show when={props.landscape && props.run && props.standing}>
             {(standing) => (
                 <span
-                    class="absolute -top-px bottom-0 right-0 w-3"
+                    class="absolute right-0 w-2 border-r-2 border-neutral-500"
+                    classList={{
+                        "top-2.5": opens(),
+                        "-top-px": !opens(),
+                        "bottom-2.5": closes(),
+                        "bottom-0": !closes(),
+                        "border-t-2": props.run === "start",
+                        "border-b-2": props.run === "end",
+                        "after:absolute after:right-[-5px] after:-mt-1 after:h-2 after:w-2 after:rounded-full after:bg-neutral-200 after:ring-2 after:ring-primary":
+                            standing().tier === "leader",
+                        // The dot sits at the middle of the row, which is
+                        // not the middle of a rail that a tick cuts short.
+                        "after:top-1/2": opens() === closes(),
+                        "after:top-[calc(50%-5px)]": opens() && !closes(),
+                        "after:top-[calc(50%+5px)]": !opens() && closes(),
+                    }}
                     data-contention={standing().tier}
                     data-run={props.run}
                     // @ts-ignore
@@ -92,50 +113,46 @@ export function ContentionRail(props: {
                         ),
                         placement: "left",
                     }}
-                >
-                    <span
-                        class="absolute right-0 w-2 border-r-2 border-neutral-500"
-                        classList={{
-                            "top-2.5": opens(),
-                            "top-0": !opens(),
-                            "bottom-2.5": closes(),
-                            "bottom-0": !closes(),
-                            "border-t-2": props.run === "start",
-                            "border-b-2": props.run === "end",
-                        }}
-                    />
-                    <Show when={standing().tier === "leader"}>
-                        <span class="absolute right-[-3px] top-1/2 -mt-1 h-2 w-2 rounded-full bg-neutral-200 ring-2 ring-primary" />
-                    </Show>
-                </span>
+                />
             )}
         </Show>
     );
 }
 
-// Drawn left of the win rate without taking room: the numbers are narrower
+// The win rate, with a mark at its left when a thin pair carries much of the
+// row's margin of error. The mark takes no room: the numbers are narrower
 // than their column's heading.
-export function ThinMark(props: { suggestion: Suggestion }) {
+export function WinrateText(props: {
+    suggestion: Suggestion;
+    marked: boolean;
+}) {
     const name = useChampionName();
+    const rating = () => props.suggestion.draftResult.totalRating;
     return (
-        <Show when={thinTermWarning(props.suggestion.evidence)}>
+        <Show
+            when={props.marked && thinTermWarning(props.suggestion.evidence)}
+            fallback={<RatingText rating={rating()} />}
+        >
             {(thin) => (
-                <span
-                    class="absolute right-full top-1/2 -translate-y-1/2 mr-1.5 inline-flex"
-                    data-thin-term
-                    // @ts-ignore
-                    use:tooltip={{
-                        content: thinTermTitle(
-                            thin(),
-                            name(thin().championKey),
-                        ),
-                        placement: "left",
-                    }}
-                >
-                    <Icon
-                        path={exclamationTriangle}
-                        class="w-4 h-4 text-yellow-500"
-                    />
+                <span class="relative">
+                    <span
+                        class="absolute right-full top-1/2 -translate-y-1/2 mr-1.5 inline-flex"
+                        data-thin-term
+                        // @ts-ignore
+                        use:tooltip={{
+                            content: thinTermTitle(
+                                thin(),
+                                name(thin().championKey),
+                            ),
+                            placement: "left",
+                        }}
+                    >
+                        <Icon
+                            path={exclamationTriangle}
+                            class="w-4 h-4 text-yellow-500"
+                        />
+                    </span>
+                    <RatingText rating={rating()} />
                 </span>
             )}
         </Show>
@@ -143,31 +160,38 @@ export function ThinMark(props: { suggestion: Suggestion }) {
 }
 
 // The champion and its name, as ChampionCell draws them, with the off-role
-// mark after the name. The name gives way first when the cell is too narrow.
+// mark after the name.
 export function CandidateCell(props: {
     suggestion: Suggestion;
     // Whether the row takes part in the comparison of its role.
     eligible: boolean;
+    layout: TableLayout;
 }) {
     const name = useChampionName();
     return (
-        <div class="flex gap-2 min-w-0">
+        <div class="flex gap-2">
             <ChampionIcon
                 championKey={props.suggestion.championKey}
                 size={36}
-                class="shrink-0"
             />
-            <span class="uppercase truncate">
+            <span
+                class={cn("uppercase truncate", {
+                    "max-w-[8.5rem]": props.layout.capName,
+                })}
+            >
                 {name(props.suggestion.championKey)}
             </span>
-            <Show when={props.eligible}>
-                <OffRoleMark suggestion={props.suggestion} />
+            <Show when={props.eligible && props.layout.offRole !== "none"}>
+                <OffRoleMark
+                    suggestion={props.suggestion}
+                    layout={props.layout}
+                />
             </Show>
         </div>
     );
 }
 
-function OffRoleMark(props: { suggestion: Suggestion }) {
+function OffRoleMark(props: { suggestion: Suggestion; layout: TableLayout }) {
     const { dataset30Days } = useDataset();
     const name = useChampionName();
     const off = createMemo(() => {
@@ -199,12 +223,14 @@ function OffRoleMark(props: { suggestion: Suggestion }) {
     return (
         <Show when={off()}>
             <span
-                class="hidden @min-[560px]:inline-flex shrink-0 self-center items-center gap-1 ml-1 text-[10px] font-medium uppercase leading-4 tracking-wide text-neutral-500"
+                class="inline-flex shrink-0 self-center items-center gap-1 ml-1 text-[10px] font-medium uppercase leading-4 tracking-wide text-neutral-500"
                 data-off-role
                 // @ts-ignore
                 use:tooltip={{ content: text().title }}
             >
-                {text().label}
+                <Show when={props.layout.offRole === "word"}>
+                    {text().label}
+                </Show>
                 <RoleIcon role={off()!.mainRole} class="h-4 text-neutral-400" />
             </span>
         </Show>
@@ -217,7 +243,39 @@ const EDGE_ICON: Record<EdgeTerm["key"], { path: JSX.Element }> = {
     duos: users,
 };
 
-const EDGE_SLOT = "w-10";
+// A bar's slot and the gap between slots, in rem: w-9 and gap-1.5, which the
+// heading uses for its icons.
+const EDGE_SLOT = "w-9";
+const EDGE_SLOT_REM = 2.25;
+const EDGE_GAP_REM = 0.375;
+
+// The three bars of a row as the background of one element.
+function edgeBarsBackground(terms: readonly EdgeTerm[]) {
+    const layer = (colour: string, x: number, width: string, height: string) =>
+        `linear-gradient(var(--color-neutral-${colour}), var(--color-neutral-${colour})) ${x}rem 50% / ${width} ${height} no-repeat`;
+    const half = EDGE_SLOT_REM / 2;
+    return terms
+        .flatMap((term, i) => {
+            const slot = i * (EDGE_SLOT_REM + EDGE_GAP_REM);
+            const length = Math.abs(term.fraction) * half;
+            return [
+                // The centre: the average candidate of the role.
+                layer("600", slot + half, "1px", "100%"),
+                ...(length > 0
+                    ? [
+                          layer(
+                              term.fraction > 0 ? "300" : "500",
+                              slot + (term.fraction > 0 ? half : half - length),
+                              `${length}rem`,
+                              "0.5rem",
+                          ),
+                      ]
+                    : []),
+                layer("800", slot, `${EDGE_SLOT_REM}rem`, "1px"),
+            ];
+        })
+        .join(", ");
+}
 
 export function EdgeHeader() {
     return (
@@ -261,7 +319,12 @@ export function EdgeCell(props: {
                     );
                 return (
                     <div
-                        class="flex gap-1.5"
+                        class="h-4 w-[7.5rem]"
+                        style={{
+                            background: edgeBarsBackground(
+                                edgeTerms(standing()),
+                            ),
+                        }}
                         data-edge
                         // @ts-ignore
                         use:tooltip={{
@@ -296,30 +359,7 @@ export function EdgeCell(props: {
                             ),
                             placement: "left",
                         }}
-                    >
-                        <For each={edgeTerms(standing())}>
-                            {(term) => (
-                                <span class={`${EDGE_SLOT} relative h-2`}>
-                                    <span class="absolute inset-x-0 top-1/2 h-px bg-neutral-800" />
-                                    <span
-                                        class="absolute inset-y-0 rounded-[1px]"
-                                        classList={{
-                                            "bg-neutral-300": term.fraction > 0,
-                                            "bg-neutral-500": term.fraction < 0,
-                                        }}
-                                        style={{
-                                            left:
-                                                term.fraction >= 0
-                                                    ? "50%"
-                                                    : `${50 + term.fraction * 50}%`,
-                                            width: `${Math.abs(term.fraction) * 50}%`,
-                                        }}
-                                    />
-                                    <span class="absolute -inset-y-1 left-1/2 w-px bg-neutral-600" />
-                                </span>
-                            )}
-                        </For>
-                    </div>
+                    />
                 );
             }}
         </Show>

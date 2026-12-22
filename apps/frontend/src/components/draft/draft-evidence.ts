@@ -454,6 +454,70 @@ export function contentionRuns(
 
 // Counter-exposure
 
+// What the table has room for besides its own columns, by its measured
+// width in px. The team sidebars are fixed, so the table is far narrower
+// than the window: 781 in a 1440 window, 707 at 1366, 621 at 1280, 473 at
+// 1100.
+//
+// The steps leave room for a name as long as "Heimerdinger" with its mark.
+// A longer one is cut short until the table is wide enough for any name, so
+// that the table never scrolls sideways for what this adds. Under the first
+// step nothing is added and the table is as wide as it was.
+//
+// plain: star 48, role 61, win rate 101, info 44, champion up to 264 with
+// its mark (224 with the mark's icon alone), edge bars 136, answers 96.
+// advanced: the three win rate columns of that setting take about 310. They
+// give the numbers of the edge bars, which are left out.
+export const TABLE_STEPS = {
+    plain: { mark: 520, edge: 616, markWord: 660, answers: 752, anyName: 900 },
+    advanced: {
+        mark: 830,
+        edge: Infinity,
+        markWord: 830,
+        answers: 930,
+        anyName: 1060,
+    },
+} as const;
+
+export type TableLayout = {
+    // The mark of a champion played mostly in another role: the word with
+    // the role's icon, the icon alone, or nothing.
+    offRole: "word" | "icon" | "none";
+    // Whether a long name is cut short.
+    capName: boolean;
+    edge: boolean;
+    answers: boolean;
+    // Whether the win rate leaves room at its right for the rail. Without
+    // it the rail is drawn over the cell's own padding.
+    railRoom: boolean;
+};
+
+export function tableLayout(width: number, advanced: boolean): TableLayout {
+    const steps = TABLE_STEPS[advanced ? "advanced" : "plain"];
+    return {
+        offRole:
+            width >= steps.markWord
+                ? "word"
+                : width >= steps.mark
+                  ? "icon"
+                  : "none",
+        capName: width >= steps.mark && width < steps.anyName,
+        edge: width >= steps.edge,
+        answers: width >= steps.answers,
+        railRoom: width >= steps.mark,
+    };
+}
+
+export function sameTableLayout(a: TableLayout, b: TableLayout) {
+    return (
+        a.offRole === b.offRole &&
+        a.capName === b.capName &&
+        a.edge === b.edge &&
+        a.answers === b.answers &&
+        a.railRoom === b.railRoom
+    );
+}
+
 export type ExposureSummary = {
     // "not-enough-data" when no open role has enough data.
     status: CounterExposure["status"];

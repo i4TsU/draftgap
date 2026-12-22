@@ -12,7 +12,14 @@ import { Role } from "@draftgap/core/src/models/Role";
 import { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { Table } from "../common/Table";
 import { RoleCell } from "../common/RoleCell";
-import { createMemo, createSignal, Show, untrack } from "solid-js";
+import {
+    createMemo,
+    createSignal,
+    onCleanup,
+    onMount,
+    Show,
+    untrack,
+} from "solid-js";
 import { Icon } from "solid-heroicons";
 import { star } from "solid-heroicons/solid";
 import { star as starOutline } from "solid-heroicons/outline";
@@ -45,9 +52,15 @@ import {
     ContentionRail,
     EdgeCell,
     EdgeHeader,
-    ThinMark,
+    WinrateText,
 } from "./DraftTableCells";
-import { ROLE_WORD, contentionRuns, namedSuggestions } from "./draft-evidence";
+import {
+    ROLE_WORD,
+    contentionRuns,
+    namedSuggestions,
+    sameTableLayout,
+    tableLayout,
+} from "./draft-evidence";
 
 // eslint-disable-next-line
 tooltip;
@@ -149,7 +162,9 @@ export default function DraftTable() {
         // If we don't have owned champions, we are not logged in, so we own all champions.
         ownedChampions().size === 0 || ownedChampions().has(championKey);
 
-    const filteredSuggestions = () => {
+    // A memo, so that the table is handed the same list until the list
+    // changes: it makes every row anew for a list it has not seen.
+    const filteredSuggestions = createMemo(() => {
         let filtered = suggestions();
         if (!dataset()) {
             return filtered;
@@ -223,7 +238,7 @@ export default function DraftTable() {
         }
 
         return filtered;
-    };
+    });
 
     // Role the champion in the selected slot is currently played in, so only
     // that row is highlighted instead of every role of the champion.
@@ -240,6 +255,26 @@ export default function DraftTable() {
         const role = selectedChampionRole();
         return role === undefined || suggestion.role === role;
     };
+
+    // What the table has room for, from its measured width. It changes only
+    // when the width crosses a step, and the columns with it.
+    let tableEl: HTMLDivElement | undefined;
+    const [tableWidth, setTableWidth] = createSignal(0);
+    const layout = createMemo(
+        () => tableLayout(tableWidth(), config.showAdvancedWinrates),
+        undefined,
+        { equals: sameTableLayout },
+    );
+    onMount(() => {
+        if (!tableEl) return;
+        const el = tableEl;
+        setTableWidth(el.clientWidth);
+        const observer = new ResizeObserver(() =>
+            setTableWidth(el.clientWidth),
+        );
+        observer.observe(el);
+        onCleanup(() => observer.disconnect());
+    });
 
     const otherTeamName = () =>
         selection.team === "opponent" ? "your team" : "the enemy";
@@ -258,7 +293,9 @@ export default function DraftTable() {
         setShowPreview(true);
     }
 
-    const columns: () => ColumnDef<Suggestion>[] = () => [
+    // A memo: the table makes all of its columns anew whenever it is handed
+    // a new list of them, and it asks for the list on every read.
+    const columns = createMemo((): ColumnDef<Suggestion>[] => [
         {
             id: "favourite",
             header: () => (
@@ -334,11 +371,9 @@ export default function DraftTable() {
                 <CandidateCell
                     suggestion={info.row.original}
                     eligible={standingOf(info.row.original) !== undefined}
+                    layout={layout()}
                 />
             ),
-            meta: {
-                cellClass: "@min-[560px]:max-w-0",
-            },
             sortingFn: (a, b, id) =>
                 dataset()!.championData[
                     a.getValue<string>(id)
@@ -346,7 +381,7 @@ export default function DraftTable() {
                     dataset()!.championData[b.getValue<string>(id)].name,
                 ),
         },
-        ...(hasOpenAnswers()
+        ...(hasOpenAnswers() && layout().answers
             ? ([
                   {
                       id: "answers",
@@ -371,8 +406,7 @@ export default function DraftTable() {
                           />
                       ),
                       meta: {
-                          headerClass: "w-1 hidden @min-[768px]:table-cell",
-                          cellClass: "hidden @min-[768px]:table-cell",
+                          headerClass: "w-1",
                       },
                       enableSorting: false,
                   },
@@ -411,36 +445,35 @@ export default function DraftTable() {
                       ),
                   },
               ] as ColumnDef<Suggestion>[])
-            : ([
-                  {
-                      id: "edge",
-                      header: () => <EdgeHeader />,
-                      accessorFn: (suggestion) => suggestion,
-                      cell: (info) => (
-                          <EdgeCell
-                              suggestion={info.row.original}
-                              standing={standingOf(info.row.original)}
-                              pool={poolName(info.row.original)}
-                          />
-                      ),
-                      meta: {
-                          headerClass: "w-1 hidden @min-[700px]:table-cell",
-                          cellClass: "hidden @min-[700px]:table-cell",
-                      },
-                      enableSorting: false,
-                  },
-              ] as ColumnDef<Suggestion>[])),
+            : layout().edge
+              ? ([
+                    {
+                        id: "edge",
+                        header: () => <EdgeHeader />,
+                        accessorFn: (suggestion) => suggestion,
+                        cell: (info) => (
+                            <EdgeCell
+                                suggestion={info.row.original}
+                                standing={standingOf(info.row.original)}
+                                pool={poolName(info.row.original)}
+                            />
+                        ),
+                        meta: {
+                            headerClass: "w-1",
+                        },
+                        enableSorting: false,
+                    },
+                ] as ColumnDef<Suggestion>[])
+              : []),
         {
             header: "Winrate",
             accessorFn: (suggestion) => suggestion.draftResult.totalRating,
             cell: (info) => (
                 <div class="flex items-center justify-end">
-                    <span class="relative">
-                        <Show when={standingOf(info.row.original)}>
-                            <ThinMark suggestion={info.row.original} />
-                        </Show>
-                        <RatingText rating={info.getValue<number>()} />
-                    </span>
+                    <WinrateText
+                        suggestion={info.row.original}
+                        marked={standingOf(info.row.original) !== undefined}
+                    />
                     <ContentionRail
                         standing={standingOf(info.row.original)}
                         landscape={landscapeOf(info.row.original)}
@@ -449,8 +482,8 @@ export default function DraftTable() {
                 </div>
             ),
             meta: {
-                cellClass: "relative pr-3.5",
-                headerClass: "pr-3.5",
+                cellClass: layout().railRoom ? "relative pr-3.5" : "relative",
+                headerClass: layout().railRoom ? "pr-3.5" : "",
             },
         },
         {
@@ -474,7 +507,7 @@ export default function DraftTable() {
                 </button>
             ),
         },
-    ];
+    ]);
 
     const [sorting, setSorting] = createSignal<SortingState>([]);
     const table = createSolidTable({
@@ -562,7 +595,7 @@ export default function DraftTable() {
                     />
                 )}
                 id="draft-table"
-                class="@container"
+                ref={tableEl}
             />
             <Dialog open={showPreview()} onOpenChange={setShowPreview}>
                 <Show when={previewPick()} keyed>

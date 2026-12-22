@@ -25,11 +25,13 @@ import {
     offRole,
     offRoleText,
     plainText,
+    sameTableLayout,
     shownFirstSentence,
     standingTitle,
     summarizeExposure,
     summarizeList,
     summarizeVerdict,
+    tableLayout,
     thinTermTitle,
     thinTermWarning,
     verdictSentence,
@@ -580,5 +582,78 @@ describe("a suggestion without evidence", () => {
         expect(namedSuggestions(landscape).size).toBe(0);
         expect(thinTermWarning(bare.evidence)).toBeNull();
         expect(offRole(bare.role, bare.evidence?.roleShare, [])).toBeNull();
+    });
+});
+
+describe("tableLayout", () => {
+    test("a narrow table adds nothing and keeps its width", () => {
+        // 1100 and 1024 windows, and a phone.
+        for (const width of [0, 358, 397, 473]) {
+            expect(tableLayout(width, false)).toEqual({
+                offRole: "none",
+                capName: false,
+                edge: false,
+                answers: false,
+                railRoom: false,
+            });
+        }
+    });
+
+    test("parts come in as the table widens", () => {
+        // A 1190 window: the mark's icon.
+        expect(tableLayout(563, false)).toMatchObject({
+            offRole: "icon",
+            capName: true,
+            edge: false,
+            answers: false,
+            railRoom: true,
+        });
+        // 1280: the edge bars.
+        expect(tableLayout(621, false)).toMatchObject({
+            offRole: "icon",
+            edge: true,
+            answers: false,
+        });
+        // 1366: the mark's word.
+        expect(tableLayout(707, false)).toMatchObject({
+            offRole: "word",
+            edge: true,
+            answers: false,
+        });
+        // 1440: the answers.
+        expect(tableLayout(781, false)).toMatchObject({
+            offRole: "word",
+            capName: true,
+            edge: true,
+            answers: true,
+        });
+        // Wide enough for any name.
+        expect(tableLayout(1216, false).capName).toBe(false);
+    });
+
+    test("with the advanced win rates the edge bars are never shown", () => {
+        expect(tableLayout(781, true)).toEqual({
+            offRole: "none",
+            capName: false,
+            edge: false,
+            answers: false,
+            railRoom: false,
+        });
+        expect(tableLayout(1216, true)).toEqual({
+            offRole: "word",
+            capName: false,
+            edge: false,
+            answers: true,
+            railRoom: true,
+        });
+    });
+
+    test("two widths between the same steps are the same layout", () => {
+        expect(
+            sameTableLayout(tableLayout(630, false), tableLayout(650, false)),
+        ).toBe(true);
+        expect(
+            sameTableLayout(tableLayout(650, false), tableLayout(670, false)),
+        ).toBe(false);
     });
 });
