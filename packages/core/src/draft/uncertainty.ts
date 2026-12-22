@@ -26,9 +26,10 @@ export const MEASURED_RISK_LEVEL: RiskLevel = "medium";
 // current-patch win rate and its win rate in the rest of the 30-day window.
 // Measured on the hosted 30-day and current-patch datasets dated 2026-12-21
 // (Emerald+, patch 16.24.1; the hosted dataset has no tier choice):
-// 0.35 percentage points, 90% interval 0.29 to 0.42. The champion term is at
-// most a tenth of a candidate's error variance once enemies are visible, so
-// the estimate is not sensitive to it.
+// 0.35 percentage points, 90% interval 0.29 to 0.42. For the champion-roles
+// that pass the default games filter it makes up less than 1% of the champion
+// term's error variance, because the 30-day prior has little weight there, so
+// the error is not sensitive to it.
 export const CHAMPION_DRIFT_SD = 0.0035;
 
 // Spread, in win rate, of champion win rates around 50%. Used only as the

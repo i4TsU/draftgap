@@ -48,7 +48,10 @@ export type SuggestionVerdict = "clear" | "lean" | "toss-up";
 // whole-role lists, 0.84 [0.82, 0.85] of pools of 15 and 0.85 [0.84, 0.86]
 // of pools of 5. At 0.60, the value first proposed, it was 0.74 to 0.80,
 // about 3 in 4. A "lean" leader was the best in about half (0.49 to 0.54),
-// a "toss-up" leader in a quarter to a third. Wording for the user must not
+// a "toss-up" leader in 0.25 to 0.38. With no enemy visible the probability
+// runs high: whole-role leaders at 0.70 and above were given 0.91 on average
+// and were the best in 0.83 [0.79, 0.88]. "About 4 in 5" still holds there;
+// the probability itself should not be shown. Wording for the user must not
 // claim more than this, and must not say "best pick": the simulation shares
 // the model's assumptions (uncertainty.ts).
 export const CLEAR_PROBABILITY = 0.7;
