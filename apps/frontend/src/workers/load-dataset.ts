@@ -40,6 +40,10 @@ export const PREPARED_VERSION = 1;
 const MAX_RETRIES = 3;
 const retryDelay = (retry: number) => 1000 * 2 ** retry;
 
+// Far longer than a read or save takes (well under a second), so it only ends
+// those that never answer.
+const STORE_TIMEOUT_MS = 10_000;
+
 export const datasetUrl = (name: DatasetName) =>
     `https://bucket.draftgap.com/datasets/v${DATASET_VERSION}/${name}.json`;
 
@@ -124,14 +128,30 @@ export async function loadDataset(
     return true;
 }
 
+/** Rejects when `promise` has not settled after `ms`. */
+export function withTimeLimit<T>(promise: Promise<T>, ms: number) {
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+            () => reject(new Error(`No answer within ${ms} ms`)),
+            ms,
+        );
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 export function browserDatasetEnvironment(): DatasetEnvironment {
     // IndexedDB instead of localStorage, the datasets are too large for it.
     const store = createStore("draftgap-datasets", "datasets");
     return {
         store: {
             // Async, so that a browser without IndexedDB rejects, not throws.
-            get: async (name) => get<SavedDataset>(name, store),
-            set: async (name, saved) => set(name, saved, store),
+            // With a time limit, because a database can also fail by never
+            // answering, and the app has no dataset until both are done.
+            get: async (name) =>
+                withTimeLimit(get<SavedDataset>(name, store), STORE_TIMEOUT_MS),
+            set: async (name, saved) =>
+                withTimeLimit(set(name, saved, store), STORE_TIMEOUT_MS),
         },
         fetch: (url) => fetch(url),
         wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

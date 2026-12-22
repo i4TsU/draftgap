@@ -8,6 +8,7 @@ import {
     datasetUrl,
     deleteOldDatasetCache,
     loadDataset,
+    withTimeLimit,
     type DatasetEnvironment,
     type DatasetName,
     type SavedDataset,
@@ -285,4 +286,21 @@ test("deleting the old cache does not fail without IndexedDB", async () => {
         if (original) Object.defineProperty(globalThis, "indexedDB", original);
         else delete (globalThis as { indexedDB?: unknown }).indexedDB;
     }
+});
+
+describe("withTimeLimit", () => {
+    test("passes on what the promise does in time", async () => {
+        expect(await withTimeLimit(Promise.resolve("saved"), 1000)).toBe(
+            "saved",
+        );
+        await expect(
+            withTimeLimit(Promise.reject(new Error("quota exceeded")), 1000),
+        ).rejects.toThrow("quota exceeded");
+    });
+
+    test("rejects when the promise never settles", async () => {
+        await expect(withTimeLimit(new Promise(() => {}), 5)).rejects.toThrow(
+            "No answer within 5 ms",
+        );
+    });
 });
