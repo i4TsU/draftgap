@@ -10,6 +10,7 @@ import type {
     LolmixRuneStanding,
     LolmixRuneVerdict,
 } from "../../api/lolmix-rune-recommendation";
+import { formatLolmixPercent } from "./lolmix-display";
 import type { LolmixShape } from "./lolmix-evidence";
 import {
     lolmixRuneIcon,
@@ -56,8 +57,9 @@ export type LolmixRuneKeystoneRow = {
 
 // The whole keystone choice, keystones without a page included.
 export type LolmixRuneKeystoneField = {
-    // Beside the button that opens the list: "results close". Undefined when the
-    // choice is clear or the headline already says it.
+    // Beside the button that opens the list: "no clear difference". Undefined
+    // when the choice is clear, when nearly everyone takes one keystone, and
+    // when there is a headline.
     verdictLabel: string | undefined;
     verdictText: string | undefined;
     // For the recommended page only; other pages compare themselves with it.
@@ -87,8 +89,10 @@ export const LOLMIX_KEYSTONE_CHIP_MIN_SHARE = 0.05;
 export const LOLMIX_RIVAL_RATIO = 0.5;
 
 const VERDICTS: Record<LolmixRuneVerdict, string> = {
-    clear: "No other keystone is both commonly taken and close in results.",
-    close: "The results do not separate the common keystones. That is not the same as equal: the gaps are too small, or the games too few, to tell.",
+    clear: "Every other keystone is either uncommon, or its players win less.",
+    // "At least one": another common keystone can still be one whose players
+    // win less, and the list says so in its row.
+    close: "Results do not separate the most-played keystone from at least one other common one. That is not the same as equal: the gaps are too small, or the games too few, to tell.",
     contested:
         "Players of a less common keystone win clearly more often. Part of that can be who plays it.",
 };
@@ -168,15 +172,16 @@ export function lolmixKeystoneField(
     const headline = keystoneHeadline(
         decision.options,
         standard,
+        decision.verdict,
         decision.shape,
         nameOf,
     );
     return {
-        // Unless the sentence already says so.
         verdictLabel:
             decision.verdict === "close" &&
-            (!headline || headline.tone === "down")
-                ? "results close"
+            decision.shape !== "settled" &&
+            !headline
+                ? RESULT_TEXT.even
                 : undefined,
         verdictText: verdict,
         headline,
@@ -194,21 +199,40 @@ export function lolmixKeystoneField(
 function keystoneHeadline(
     options: LolmixRuneKeystoneOption[],
     standard: LolmixRuneKeystoneOption,
+    verdict: LolmixRuneVerdict | undefined,
     shape: LolmixShape | undefined,
     nameOf: (option: LolmixRuneKeystoneOption) => string,
 ): LolmixRuneConclusion | undefined {
     const others = options.filter((option) => option !== standard);
     const divided = shape === "split" || shape === "open" ? shape : undefined;
 
-    const stronger = others.filter((option) => option.standing === "stronger");
+    // The server does not let a keystone almost nobody takes contest the
+    // choice; the list and its tab still say that its players win more.
+    const stronger =
+        verdict === "clear" || verdict === "close"
+            ? []
+            : others.filter((option) => option.standing === "stronger");
     if (stronger.length > 0) {
         const lead = [...stronger].sort(
             (a, b) => (b.total ?? 0) - (a.total ?? 0),
         );
+        const several = lead.length > 1;
+        const mine = lead[0]!.wr;
+        const usual = standard.wr;
+        // The tab already says who; the line adds by how much. The standing
+        // also weighs the shift against these enemies, so the plain win rates
+        // are left out in the rare case that they point the other way.
+        const numbers =
+            !several &&
+            mine !== undefined &&
+            usual !== undefined &&
+            mine > usual
+                ? `: ${formatLolmixPercent(mine)} against ${formatLolmixPercent(usual)}`
+                : "";
         return {
             tone: "up",
             shape: divided,
-            text: `${joinNames(lead.map(nameOf))} ${lead.length > 1 ? "are" : "is"} less common, but ${lead.length > 1 ? "their" : "its"} players win more`,
+            text: `${joinNames(lead.map(nameOf))} ${several ? "are" : "is"} less common, but ${several ? "their" : "its"} players win more${numbers}`,
             title: `${standardComparison(lead[0]!, nameOf(standard))} ${VERDICTS.contested}`,
         };
     }

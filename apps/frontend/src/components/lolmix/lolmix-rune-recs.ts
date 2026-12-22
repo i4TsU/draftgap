@@ -716,8 +716,8 @@ function option(
 }
 
 // The share and win rate of one option of a row. A rune that many players take
-// in a divided row also gets its share on the board, and so does the pick there:
-// in an open row it can be a rune few players take.
+// in a divided row also gets its share on the board, and so does the pick there,
+// which on some pages is a rune few players take.
 function rowNumbers(
     id: number,
     slot: LolmixRuneSlot | undefined,
@@ -738,21 +738,28 @@ function rowNumbers(
     ]
         .filter(Boolean)
         .join(" · ");
+    const rivals = rowRivals(slot);
+    const shown =
+        rivals.length > 0 && (slot.rune_id === id || rivals.includes(mine));
+    return shown ? { stats, rivalShare: shortPercent(mine.share) } : { stats };
+}
+
+// The runes a divided row is between; empty when there is no such choice. A
+// secondary row adds up to less than 100%, so the server can call it open
+// although one rune has no rival, and a share alone would say nothing.
+function rowRivals(slot: LolmixRuneSlot | undefined) {
+    if (!lolmixShapeTag(slot?.shape)) return [];
+    const options = slot?.options ?? [];
     const top = Math.max(...options.map((option) => option.share));
     const rivals = options.filter(
         (option) => option.share >= LOLMIX_RIVAL_RATIO * top,
     );
-    const isRival =
-        !!lolmixShapeTag(slot.shape) &&
-        (slot.rune_id === id || rivals.includes(mine));
-    return isRival
-        ? { stats, rivalShare: shortPercent(mine.share) }
-        : { stats };
+    return rivals.length > 1 ? rivals : [];
 }
 
 function rowLabel(label: string, slot: LolmixRuneSlot | undefined) {
     const tag = lolmixShapeTag(slot?.shape);
-    return tag ? `${label}. ${tag.title}` : label;
+    return tag && rowRivals(slot).length > 0 ? `${label}. ${tag.title}` : label;
 }
 
 function formatPp(pp: number) {

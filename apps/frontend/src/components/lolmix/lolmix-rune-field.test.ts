@@ -225,7 +225,7 @@ describe("the keystone choice", () => {
         expect(pages[0]!.conclusion).toBeUndefined();
     });
 
-    test("close results behind one popular keystone get two quiet words", () => {
+    test("close results behind one popular keystone get a few quiet words", () => {
         const { keystones } = view(
             twoPages(),
             decision("close", "lean", [
@@ -234,7 +234,7 @@ describe("the keystone choice", () => {
             ]),
         );
         expect(keystones?.headline).toBeUndefined();
-        expect(keystones?.verdictLabel).toBe("results close");
+        expect(keystones?.verdictLabel).toBe("no clear difference");
         expect(keystones?.verdictText).toContain("not the same as equal");
     });
 
@@ -242,18 +242,59 @@ describe("the keystone choice", () => {
         const { keystones, pages } = view(
             twoPages({ total: 0.03, standing: "stronger" }),
             decision("contested", "lean", [
-                key(8008, 0.56, "default"),
+                key(8008, 0.56, "default", { wr: 0.488 }),
                 key(8021, 0.23, "even"),
-                key(8437, 0.18, "stronger", { page_id: "b", total: 0.03 }),
+                key(8437, 0.18, "stronger", {
+                    page_id: "b",
+                    total: 0.03,
+                    wr: 0.534,
+                }),
             ]),
         );
         expect(pages[0]!.conclusion).toBe(keystones!.headline!);
         expect(keystones!.headline).toMatchObject({
             tone: "up",
-            text: "Key 8437 is less common, but its players win more",
+            text: "Key 8437 is less common, but its players win more: 53.4% against 48.8%",
         });
         expect(keystones!.verdictLabel).toBeUndefined();
         expect(pages[1]!.tabNote).toBe("50% · players win more");
+    });
+
+    test("win rates that point the other way are not put behind it", () => {
+        const { keystones } = view(
+            twoPages(),
+            decision("contested", "lean", [
+                key(8008, 0.7, "default", { wr: 0.51 }),
+                key(8437, 0.2, "stronger", { wr: 0.505, total: 0.02 }),
+            ]),
+        );
+        expect(keystones!.headline?.text).toBe(
+            "Key 8437 is less common, but its players win more",
+        );
+    });
+
+    test("a keystone almost nobody takes does not make a headline", () => {
+        const { keystones } = view(
+            twoPages(),
+            decision("clear", "settled", [
+                key(8008, 0.95, "default"),
+                key(8437, 0.03, "stronger", { page_id: "b" }),
+            ]),
+        );
+        expect(keystones!.headline).toBeUndefined();
+        expect(keystones!.rows[1]!.result).toBe("wins more");
+    });
+
+    test("nearly everyone on one keystone leaves the verdict to the list", () => {
+        const { keystones } = view(
+            twoPages(),
+            decision("close", "settled", [
+                key(8008, 0.87, "default"),
+                key(8437, 0.12, "even", { page_id: "b" }),
+            ]),
+        );
+        expect(keystones!.verdictLabel).toBeUndefined();
+        expect(keystones!.verdictText).toContain("not the same as equal");
     });
 
     test("a divided choice names only the keystones it is between", () => {
@@ -286,6 +327,8 @@ describe("the keystone choice", () => {
             tone: "down",
             text: "16% of players take Key 8021, and they win less",
         });
+        // Not "no clear difference" beside a sentence that names one.
+        expect(keystones!.verdictLabel).toBeUndefined();
         // Both are in the list; only the common one is drawn beside the tabs.
         expect(keystones!.rows.map((row) => row.id)).toEqual([
             8008, 8437, 8021, 8010,
@@ -401,12 +444,26 @@ describe("rows", () => {
         );
     });
 
-    test("an open row shows the pick's share even without a rival", () => {
+    test("an open row without a rival shows no lone number", () => {
         const open = row("open", [
             [8014, 0.16],
             [8017, 0.07],
         ]);
-        expect(shares(open.options)).toEqual({ 8014: "16%" });
+        expect(shares(open.options)).toEqual({});
+        expect(open.label).toBe("Row 3");
+    });
+
+    test("the pick keeps its share when it is not one of the rivals", () => {
+        const split = row("split", [
+            [8017, 0.48],
+            [8299, 0.38],
+            [8014, 0.14],
+        ]);
+        expect(shares(split.options)).toEqual({
+            8014: "14%",
+            8017: "48%",
+            8299: "38%",
+        });
     });
 
     test("a settled or lean row shows nothing on the board", () => {
