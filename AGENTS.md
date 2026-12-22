@@ -109,6 +109,11 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - This is a Tauri v2 desktop app with League of Legends client integration
 - LCU API functions invoke Tauri commands
 - Desktop-specific code checks `isDesktop` from `useMedia` hook
+- Datasets are loaded in `apps/frontend/src/workers`. Loaded datasets keep their
+  matchup and duo counts in `dataset.pairs`, and the `matchup`/`synergy` objects
+  are empty, so read them only through `getStats`. When the preparation in
+  `loadDataset` changes, increase `PREPARED_VERSION`, or saved copies stay as
+  they were
 - Workspace package references use `workspace:*` protocol
 - All packages use bun@1.3.6
 
