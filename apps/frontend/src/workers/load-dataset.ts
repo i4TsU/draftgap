@@ -3,6 +3,11 @@ import {
     type Dataset,
 } from "@draftgap/core/src/models/dataset/Dataset";
 import { packPairStats } from "@draftgap/core/src/models/dataset/PackedPairStats";
+import {
+    RANK_OFFSETS_FIT_VERSION,
+    fitRankOffsets,
+    withRankOffsets,
+} from "@draftgap/core/src/draft/rank-offsets";
 import { createStore, del, get, set } from "idb-keyval";
 
 export type DatasetName = "30-days" | "current-patch";
@@ -15,6 +20,8 @@ export type DatasetLoadRequest = {
 
 export type SavedDataset = {
     preparedVersion: number;
+    /** RANK_OFFSETS_FIT_VERSION of the fit the copy was prepared with. */
+    rankOffsetsFit: number;
     url: string;
     lastModified: string | null;
     dataset: Dataset;
@@ -34,7 +41,7 @@ export type DatasetEnvironment = {
  * stored prepared, and an unchanged file on the server is not prepared again,
  * so without it the app would keep using copies made the old way.
  */
-export const PREPARED_VERSION = 1;
+export const PREPARED_VERSION = 2;
 
 // Same as the defaults of the query library, which used to load the datasets.
 const MAX_RETRIES = 3;
@@ -83,8 +90,12 @@ export async function loadDataset(
         console.error(`Could not read the saved dataset ${name}`, error);
         return undefined;
     });
+    // A copy prepared by another version of the rank-offset fit is prepared
+    // again, like one prepared the old way.
     const saved =
-        found?.url === url && found.preparedVersion === PREPARED_VERSION
+        found?.url === url &&
+        found.preparedVersion === PREPARED_VERSION &&
+        found.rankOffsetsFit === RANK_OFFSETS_FIT_VERSION
             ? found
             : undefined;
     const savedLastModified = saved?.lastModified;
@@ -105,18 +116,25 @@ export async function loadDataset(
     }
     if (!downloaded) return true;
 
-    // EXTENSION POINT: this is the only place where a dataset is prepared for
-    // the app. Values derived from a whole dataset belong here, before packing:
-    // compute them with a pure function from packages/core that takes the
-    // dataset (`name` tells which one it is) and returns plain data, attach the
-    // result to the dataset, and increase PREPARED_VERSION. The per-champion
-    // rank offsets of the 30-days dataset are meant to be added this way.
-    const dataset = packPairStats(downloaded.dataset);
+    // This is the only place where a dataset is prepared for the app. Values
+    // derived from a whole dataset belong here, before packing: compute them
+    // with a pure function from packages/core that returns plain data, attach
+    // the result to the dataset, and increase PREPARED_VERSION.
+    //
+    // The draft analysis reads matchups from the 30-days dataset and corrects
+    // them with its rank offsets (rank-offsets.ts). They are fitted here, so
+    // that the dataset never reaches the app without them and a suggestion
+    // list is not shown uncorrected first. The fit finds nothing to fit on the
+    // current-patch dataset, which has no matchup tables, and is skipped there.
+    const offsets =
+        name === "30-days" ? fitRankOffsets(downloaded.dataset) : undefined;
+    const dataset = packPairStats(withRankOffsets(downloaded.dataset, offsets));
 
     // Save first: afterwards the buffers may belong to another thread.
     await environment.store
         .set(name, {
             preparedVersion: PREPARED_VERSION,
+            rankOffsetsFit: RANK_OFFSETS_FIT_VERSION,
             url,
             lastModified: downloaded.lastModified,
             dataset,

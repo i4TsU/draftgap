@@ -1,5 +1,10 @@
 /// <reference types="bun" />
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+    RANK_OFFSETS_FIT_VERSION,
+    fitRankOffsets,
+} from "@draftgap/core/src/draft/rank-offsets";
+import { syntheticField } from "@draftgap/core/src/draft/testing/synthetic-dataset";
 import { getStats } from "@draftgap/core/src/draft/utils";
 import { defaultChampionRoleData } from "@draftgap/core/src/models/dataset/ChampionRoleData";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
@@ -58,6 +63,7 @@ function savedDataset(
 ): SavedDataset {
     return {
         preparedVersion: PREPARED_VERSION,
+        rankOffsetsFit: RANK_OFFSETS_FIT_VERSION,
         url: datasetUrl(NAME),
         lastModified: MONDAY,
         dataset: publishedDataset(version),
@@ -68,9 +74,11 @@ function savedDataset(
 function setup({
     saved,
     responses,
+    name = NAME,
 }: {
     saved?: SavedDataset;
     responses: (() => Response)[];
+    name?: DatasetName;
 }) {
     const state = {
         saved,
@@ -104,7 +112,7 @@ function setup({
         },
     } satisfies DatasetEnvironment;
     const load = (showSaved = true) =>
-        loadDataset({ name: NAME, showSaved }, environment, (dataset) => {
+        loadDataset({ name, showSaved }, environment, (dataset) => {
             state.shown.push(dataset);
         });
     return { state, environment, load };
@@ -113,6 +121,11 @@ function setup({
 const file = (version: string, lastModified?: string) => () =>
     new Response(JSON.stringify(publishedDataset(version)), {
         headers: lastModified ? { "last-modified": lastModified } : {},
+    });
+// A dataset with enough games and matchup cells for the rank-offset fit.
+const fieldFile = (lastModified: string) => () =>
+    new Response(JSON.stringify(syntheticField(7)), {
+        headers: { "last-modified": lastModified },
     });
 const offline = () => {
     throw new TypeError("Failed to fetch");
@@ -137,6 +150,7 @@ describe("loadDataset", () => {
         expect(state.shown.map((d) => d.version)).toEqual(["new"]);
         expect(state.saved).toMatchObject({
             preparedVersion: PREPARED_VERSION,
+            rankOffsetsFit: RANK_OFFSETS_FIT_VERSION,
             url: datasetUrl(NAME),
             lastModified: MONDAY,
         });
@@ -147,6 +161,50 @@ describe("loadDataset", () => {
                 wins: 51.5,
             });
         }
+    });
+
+    test("the 30-days dataset is shown and saved with its rank offsets", async () => {
+        const { state, load } = setup({ responses: [fieldFile(MONDAY)] });
+
+        expect(await load()).toBe(true);
+
+        // Fitted on the published form, before the pairs are packed.
+        const expected = fitRankOffsets(syntheticField(7));
+        expect(expected).toBeDefined();
+        expect(state.shown).toHaveLength(1);
+        for (const dataset of [state.shown[0]!, state.saved!.dataset]) {
+            expect(dataset.pairs).toBeDefined();
+            expect(dataset.rankOffsets).toEqual(expected);
+        }
+
+        // The saved copy brings them back without a download or a new fit.
+        const second = setup({
+            saved: state.saved,
+            responses: [fieldFile(MONDAY)],
+        });
+        expect(await second.load()).toBe(true);
+        expect(second.state.parses).toBe(0);
+        expect(second.state.shown[0]!.rankOffsets).toEqual(expected);
+    });
+
+    test("the current-patch dataset gets no rank offsets", async () => {
+        const { state, load } = setup({
+            name: "current-patch",
+            responses: [fieldFile(MONDAY)],
+        });
+
+        expect(await load()).toBe(true);
+        expect(state.shown).toHaveLength(1);
+        expect(state.shown[0]!.rankOffsets).toBeUndefined();
+        expect(state.saved!.dataset.rankOffsets).toBeUndefined();
+    });
+
+    test("a dataset the fit finds nothing in is loaded without offsets", async () => {
+        const { state, load } = setup({ responses: [file("new", MONDAY)] });
+
+        expect(await load()).toBe(true);
+        expect(state.shown[0]!.rankOffsets).toBeUndefined();
+        expect(state.shown[0]!.pairs).toBeDefined();
     });
 
     test("an unchanged Last-Modified does not parse the file again", async () => {
@@ -235,6 +293,7 @@ describe("loadDataset", () => {
     test("copies prepared in another way or from another URL are not used", async () => {
         for (const overrides of [
             { preparedVersion: PREPARED_VERSION - 1 },
+            { rankOffsetsFit: RANK_OFFSETS_FIT_VERSION - 1 },
             { url: "https://example.com/datasets/v4/30-days.json" },
         ]) {
             const { state, load } = setup({
