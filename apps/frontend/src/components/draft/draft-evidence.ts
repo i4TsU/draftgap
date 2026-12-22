@@ -59,6 +59,15 @@ export const ROLE_WORD: Record<Role, string> = {
     [Role.Support]: "support",
 };
 
+// The role in a mark too small for the word.
+export const ROLE_SHORT: Record<Role, string> = {
+    [Role.Top]: "top",
+    [Role.Jungle]: "jgl",
+    [Role.Middle]: "mid",
+    [Role.Bottom]: "bot",
+    [Role.Support]: "sup",
+};
+
 // A rating difference as percentage points of win rate in an even game.
 export function ratingToPoints(rating: number) {
     return (ratingToWinrate(rating) - 0.5) * 100;
@@ -383,8 +392,10 @@ export function offRole(
 
 export function offRoleText(off: OffRole, role: Role, championName: string) {
     return {
-        // Followed by the main role's icon.
-        label: off.mainShare >= 0.5 ? "mostly" : "more",
+        // The mark is text, one element: the table makes its rows anew as
+        // it scrolls, and most rows deep in a list carry this mark.
+        label: `${off.mainShare >= 0.5 ? "mostly" : "more"} ${ROLE_SHORT[off.mainRole]}`,
+        short: ROLE_SHORT[off.mainRole],
         title: `${championName} is played ${
             off.mainShare >= 0.5 ? "mostly" : "more often"
         } ${ROLE_WORD[off.mainRole]}: ${formatShare(off.roleShare)} of its games are ${ROLE_WORD[role]}. The numbers describe the players who take it there, not everyone who might, and the margin of error does not cover that.`,
@@ -465,7 +476,7 @@ export function contentionRuns(
 // step nothing is added and the table is as wide as it was.
 //
 // plain: star 48, role 61, win rate 101, info 44, champion up to 264 with
-// its mark (224 with the mark's icon alone), edge bars 136, answers 96.
+// its mark (224 with the mark's role alone), edge bars 136, answers 96.
 // advanced: the three win rate columns of that setting take about 310. They
 // give the numbers of the edge bars, which are left out.
 export const TABLE_STEPS = {
@@ -480,9 +491,9 @@ export const TABLE_STEPS = {
 } as const;
 
 export type TableLayout = {
-    // The mark of a champion played mostly in another role: the word with
-    // the role's icon, the icon alone, or nothing.
-    offRole: "word" | "icon" | "none";
+    // The mark of a champion played mostly in another role: "mostly mid",
+    // the role alone, or nothing.
+    offRole: "word" | "short" | "none";
     // Whether a long name is cut short.
     capName: boolean;
     edge: boolean;
@@ -499,7 +510,7 @@ export function tableLayout(width: number, advanced: boolean): TableLayout {
             width >= steps.markWord
                 ? "word"
                 : width >= steps.mark
-                  ? "icon"
+                  ? "short"
                   : "none",
         capName: width >= steps.mark && width < steps.anyName,
         edge: width >= steps.edge,

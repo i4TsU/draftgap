@@ -439,7 +439,8 @@ describe("what qualifies a row", () => {
         const mostlyMid = [0, 0, 9_000, 700, 300];
         const off = offRole(Role.Bottom, 0.07, mostlyMid)!;
         expect(off.mainRole).toBe(Role.Middle);
-        expect(offRoleText(off, Role.Bottom, "Ahri").label).toBe("mostly");
+        expect(offRoleText(off, Role.Bottom, "Ahri").label).toBe("mostly mid");
+        expect(offRoleText(off, Role.Bottom, "Ahri").short).toBe("mid");
         expect(offRoleText(off, Role.Bottom, "Ahri").title).toStartWith(
             "Ahri is played mostly mid: 7% of its games are bot.",
         );
@@ -447,7 +448,7 @@ describe("what qualifies a row", () => {
         // No single role holds half of the games.
         const flex = offRole(Role.Top, 0.25, [2_500, 0, 4_000, 0, 3_500])!;
         expect(flex.mainRole).toBe(Role.Middle);
-        expect(offRoleText(flex, Role.Top, "Ahri").label).toBe("more");
+        expect(offRoleText(flex, Role.Top, "Ahri").label).toBe("more mid");
     });
 
     test("no mark in the champion's main role, or without a role share", () => {
@@ -600,9 +601,9 @@ describe("tableLayout", () => {
     });
 
     test("parts come in as the table widens", () => {
-        // A 1190 window: the mark's icon.
+        // A 1190 window: the mark's role.
         expect(tableLayout(563, false)).toMatchObject({
-            offRole: "icon",
+            offRole: "short",
             capName: true,
             edge: false,
             answers: false,
@@ -610,7 +611,7 @@ describe("tableLayout", () => {
         });
         // 1280: the edge bars.
         expect(tableLayout(621, false)).toMatchObject({
-            offRole: "icon",
+            offRole: "short",
             edge: true,
             answers: false,
         });

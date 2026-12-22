@@ -89,6 +89,10 @@ function PreviewDialogContent(props: { pick: PreviewPick }) {
     );
 }
 
+// How long the table has to stand still before the rows that scrolled into
+// view get their edge bars and answers.
+const SCROLL_SETTLE_MS = 120;
+
 export default function DraftTable() {
     const { dataset } = useDataset();
     const {
@@ -265,6 +269,25 @@ export default function DraftTable() {
         undefined,
         { equals: sameTableLayout },
     );
+    // The table makes rows as they scroll into view, several per frame in a
+    // fast scroll. A row made while the table moves gets its edge bars and
+    // answers once the table is at rest, so that scrolling costs what it did
+    // before those columns were there. Rows made at rest, as on a pick, get
+    // them at once.
+    const [settles, setSettles] = createSignal(0);
+    let scrolling = false;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const onScroll = () => {
+        scrolling = true;
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+            scrolling = false;
+            setSettles((count) => count + 1);
+        }, SCROLL_SETTLE_MS);
+    };
+    // For one cell, when it is made: the count of settles it waits for.
+    const settlesNeeded = () => (scrolling ? untrack(settles) + 1 : 0);
+
     onMount(() => {
         if (!tableEl) return;
         const el = tableEl;
@@ -273,7 +296,12 @@ export default function DraftTable() {
             setTableWidth(el.clientWidth),
         );
         observer.observe(el);
-        onCleanup(() => observer.disconnect());
+        el.addEventListener("scroll", onScroll, { passive: true });
+        onCleanup(() => {
+            observer.disconnect();
+            el.removeEventListener("scroll", onScroll);
+            clearTimeout(settleTimer);
+        });
     });
 
     const otherTeamName = () =>
@@ -398,13 +426,20 @@ export default function DraftTable() {
                           </span>
                       ),
                       accessorFn: (suggestion) => suggestion,
-                      cell: (info) => (
-                          <AnswersCell
-                              exposures={exposuresOf(info.row.original)}
-                              otherTeam={otherTeamName()}
-                              championKey={info.row.original.championKey}
-                          />
-                      ),
+                      cell: (info) => {
+                          const needed = settlesNeeded();
+                          return (
+                              <Show when={settles() >= needed}>
+                                  <AnswersCell
+                                      exposures={exposuresOf(info.row.original)}
+                                      otherTeam={otherTeamName()}
+                                      championKey={
+                                          info.row.original.championKey
+                                      }
+                                  />
+                              </Show>
+                          );
+                      },
                       meta: {
                           headerClass: "w-1",
                       },
@@ -451,13 +486,18 @@ export default function DraftTable() {
                         id: "edge",
                         header: () => <EdgeHeader />,
                         accessorFn: (suggestion) => suggestion,
-                        cell: (info) => (
-                            <EdgeCell
-                                suggestion={info.row.original}
-                                standing={standingOf(info.row.original)}
-                                pool={poolName(info.row.original)}
-                            />
-                        ),
+                        cell: (info) => {
+                            const needed = settlesNeeded();
+                            return (
+                                <Show when={settles() >= needed}>
+                                    <EdgeCell
+                                        suggestion={info.row.original}
+                                        standing={standingOf(info.row.original)}
+                                        pool={poolName(info.row.original)}
+                                    />
+                                </Show>
+                            );
+                        },
                         meta: {
                             headerClass: "w-1",
                         },

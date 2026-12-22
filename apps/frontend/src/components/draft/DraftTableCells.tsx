@@ -18,8 +18,10 @@ sidebars take a fixed share of it): tableLayout in draft-evidence.ts decides
 it from the measured width. The rail and the thin mark take no room and are
 always there. A narrow table shows nothing else and is as wide as it was.
 
-The table makes every row it shows anew on each pick, so a row is kept to
-few elements: what is not shown is not made, and the bars are one element.
+The table makes every row it shows anew on each pick and as rows scroll into
+view, so a row is kept to few elements: what is not shown is not made, the
+bars are one element and the off-role mark is text. DraftTable also holds
+the bars and the answers back for rows made while the table is scrolling.
 
 Words and sizes come from draft-evidence.ts.
 */
@@ -30,7 +32,7 @@ import {
     user,
     users,
 } from "solid-heroicons/solid-mini";
-import { For, JSX, Show, createMemo } from "solid-js";
+import { For, JSX, Show } from "solid-js";
 import type { CounterExposure } from "@draftgap/core/src/draft/exposure";
 import type {
     RoleLandscape,
@@ -46,7 +48,6 @@ import { championName } from "../../utils/i18n";
 import { cn } from "../../utils/style";
 import { RatingText } from "../common/RatingText";
 import { ChampionIcon } from "../icons/ChampionIcon";
-import { RoleIcon } from "../icons/roles/RoleIcon";
 import {
     edgeTerms,
     edgeTitle,
@@ -199,7 +200,7 @@ export function CandidateCell(props: {
 function OffRoleMark(props: { suggestion: Suggestion; layout: TableLayout }) {
     const { dataset30Days } = useDataset();
     const name = useChampionName();
-    const off = createMemo(() => {
+    const off = () => {
         const share = props.suggestion.evidence?.roleShare;
         // Most rows are not off role; only those read the games per role.
         if (share === undefined || share >= 0.5 || !dataset30Days()) {
@@ -217,27 +218,30 @@ function OffRoleMark(props: { suggestion: Suggestion; layout: TableLayout }) {
                     ).games,
             ),
         );
-    });
-    const text = () =>
-        offRoleText(
-            off()!,
-            props.suggestion.role,
-            name(props.suggestion.championKey),
-        );
+    };
 
     return (
         <Show when={off()}>
-            <span
-                class="inline-flex shrink-0 self-center items-center gap-1 ml-1 text-[10px] font-medium uppercase leading-4 tracking-wide text-neutral-500"
-                data-off-role
-                // @ts-ignore
-                use:tooltip={{ content: text().title }}
-            >
-                <Show when={props.layout.offRole === "word"}>
-                    {text().label}
-                </Show>
-                <RoleIcon role={off()!.mainRole} class="h-4 text-neutral-400" />
-            </span>
+            {(found) => {
+                const text = () =>
+                    offRoleText(
+                        found(),
+                        props.suggestion.role,
+                        name(props.suggestion.championKey),
+                    );
+                return (
+                    <span
+                        class="shrink-0 self-center ml-1 text-[10px] font-medium uppercase leading-4 tracking-wide text-neutral-500"
+                        data-off-role
+                        // @ts-ignore
+                        use:tooltip={{ content: text().title }}
+                    >
+                        {props.layout.offRole === "word"
+                            ? text().label
+                            : text().short}
+                    </span>
+                );
+            }}
         </Show>
     );
 }
@@ -378,11 +382,10 @@ export function AnswersCell(props: {
     championKey: string;
 }) {
     const name = useChampionName();
-    const summary = createMemo(() =>
+    const summary = () =>
         props.exposures
             ? summarizeExposure(props.exposures, props.otherTeam, name)
-            : null,
-    );
+            : null;
 
     return (
         <Show when={summary()}>

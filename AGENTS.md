@@ -174,7 +174,12 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   team sidebars are fixed.
 - `columns` and `filteredSuggestions` in `DraftTable.tsx` are memos on
   purpose. The table makes all columns and rows anew for a list it has not
-  seen, and it reads both lists many times per pick.
+  seen, and it reads both lists many times per pick. Rows are also made as
+  they scroll into view, so what a row adds is kept to few elements (the edge
+  bars are one element's background, the off-role mark is text), and a row
+  made while the table moves gets its edge bars and answers only once the
+  table has stood still for `SCROLL_SETTLE_MS`. Empty cells during a scroll
+  are that rule, not a bug.
 - Tests use `packages/core/src/draft/testing/synthetic-dataset.ts`. Real
   dataset files never enter the repository.
 
