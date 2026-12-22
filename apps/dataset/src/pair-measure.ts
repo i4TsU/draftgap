@@ -62,6 +62,20 @@ export async function loadDataset(
     return (await response.json()) as Dataset;
 }
 
+// The current-patch dataset is published without pair tables; reading a pair
+// from it throws. Both scripts need the 30-day dataset.
+export function hasPairTables(dataset: Dataset) {
+    const championKey = Object.keys(dataset.championData)[0];
+    if (championKey === undefined) return false;
+    try {
+        getStats(dataset, championKey, 0, "matchup", 0, championKey);
+        getStats(dataset, championKey, 0, "duo", 1, championKey);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 export function championRating(
     dataset: Dataset,
     championKey: string,

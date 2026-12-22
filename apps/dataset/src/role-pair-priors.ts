@@ -46,6 +46,7 @@ import {
     ROLE_NAMES,
     bootstrapPriorGames,
     collectCells,
+    hasPairTables,
     loadDataset,
     measure,
     roundSignificant,
@@ -95,6 +96,12 @@ async function main() {
     if (bootstrapIndex >= 0) args.splice(bootstrapIndex, 2);
 
     const dataset = await loadDataset(args[0]);
+    if (!hasPairTables(dataset)) {
+        console.error(
+            "This dataset has no matchup and duo tables. Pass the 30-day dataset.",
+        );
+        return;
+    }
     console.log(
         `// dataset version ${dataset.version}, date ${dataset.date}\n`,
     );
