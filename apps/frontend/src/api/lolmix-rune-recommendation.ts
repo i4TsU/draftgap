@@ -4,6 +4,20 @@
 // cannot compute one. Parsing never throws. An unknown `version` drops the
 // whole block; malformed parts degrade to undefined or [] so one bad page does
 // not hide the rest. Unknown `reason` / `source` strings are kept as strings.
+//
+// Every key a newer server added (keystone_decision, pick_shifts, page_basis,
+// coverage, advantage.standing, the row fields of a slot) is optional: an older
+// server's answer parses with these fields undefined or empty. An unknown
+// verdict, standing or shape reads as absent, so that a word this version does
+// not know is never shown. `p_better` is left out on purpose: it rests on an
+// assumed amount of doubt and is not for display.
+
+import {
+    parseLolmixContrast,
+    parseLolmixShape,
+    type LolmixContrast,
+    type LolmixShape,
+} from "../components/lolmix/lolmix-evidence";
 
 export type LolmixRuneReason =
     | "most_played"
@@ -30,6 +44,29 @@ export type LolmixRuneMatchupSuggestion = {
     applied: boolean;
 };
 
+// How a keystone's results compare with the default keystone's.
+export type LolmixRuneStanding =
+    | "stronger"
+    | "weaker"
+    | "even"
+    | "too_few_games";
+
+export type LolmixRunePageBasis =
+    | "most_picked_per_slot"
+    | "derived"
+    | "lolalytics_highest_win";
+
+export type LolmixRuneVerdict = "clear" | "close" | "contested";
+
+// One option of the row a rune was chosen from.
+export type LolmixRuneSlotOption = {
+    rune_id: number;
+    name: string | undefined;
+    share: number;
+    wr: number | undefined;
+    n: number | undefined;
+};
+
 export type LolmixRuneSlot = {
     // keystone | primary1-3 | secondary1-2 | shard_offense | shard_flex | shard_defense
     slot: string;
@@ -43,6 +80,12 @@ export type LolmixRuneSlot = {
     alternates: number[];
     matchup_suggestion: LolmixRuneMatchupSuggestion | undefined;
     swapped_from: number | undefined;
+    // The row the rune was chosen from; undefined on older servers. For a
+    // secondary rune the shares are of that tree's players.
+    shape?: LolmixShape;
+    top_option?: boolean;
+    share?: number;
+    options?: LolmixRuneSlotOption[];
 };
 
 export type LolmixRuneKeystone = {
@@ -61,6 +104,49 @@ export type LolmixRuneAdvantage = {
     level: number | undefined;
     draft: number | undefined;
     z: number | undefined;
+    standing?: LolmixRuneStanding;
+};
+
+export type LolmixRuneCoverage = {
+    secondary_tree_share_est: number | undefined;
+    low: number;
+    high: number;
+    // The bounds are too far apart for the estimate to be worth showing.
+    wide: boolean;
+};
+
+export type LolmixRuneKeystoneOption = {
+    id: number;
+    name: string | undefined;
+    share: number;
+    page_id: string | undefined;
+    wr: number | undefined;
+    n: number | undefined;
+    standing: LolmixRuneStanding | "default" | undefined;
+    tag: LolmixContrast | undefined;
+    level: number | undefined;
+    draft: number | undefined;
+    total: number | undefined;
+};
+
+export type LolmixRuneKeystoneDecision = {
+    verdict: LolmixRuneVerdict | undefined;
+    shape: LolmixShape | undefined;
+    default_id: number | undefined;
+    options: LolmixRuneKeystoneOption[];
+};
+
+// A rune players take far more often against one enemy. It says what players
+// do, not that they win more.
+export type LolmixRunePickShift = {
+    enemy_slot: string;
+    section: string;
+    rune_id: number;
+    name: string | undefined;
+    share: number;
+    matchup_share: number;
+    n: number | undefined;
+    text: string | undefined;
 };
 
 export type LolmixRuneVariant = {
@@ -99,6 +185,8 @@ export type LolmixRunePage = {
     advantage: LolmixRuneAdvantage | undefined;
     switch_eligible: boolean;
     completion: string | undefined;
+    page_basis?: LolmixRunePageBasis;
+    coverage?: LolmixRuneCoverage;
     sources: string[];
     variants: LolmixRuneVariant[];
 };
@@ -122,6 +210,8 @@ export type LolmixRuneRecommendation = {
           }
         | undefined;
     pages: LolmixRunePage[];
+    keystone_decision?: LolmixRuneKeystoneDecision;
+    pick_shifts: LolmixRunePickShift[];
 };
 
 export function parseLolmixRuneRecommendation(
@@ -157,6 +247,10 @@ export function parseLolmixRuneRecommendation(
                   }
                 : undefined,
             pages,
+            keystone_decision: parseKeystoneDecision(record.keystone_decision),
+            pick_shifts: asArray(record.pick_shifts)
+                .map(parsePickShift)
+                .filter((shift): shift is LolmixRunePickShift => !!shift),
         };
     } catch {
         return;
@@ -198,6 +292,8 @@ function parsePage(value: unknown): LolmixRunePage | undefined {
         advantage: parseAdvantage(record.advantage),
         switch_eligible: record.switch_eligible === true,
         completion: asString(record.completion),
+        page_basis: oneOf(PAGE_BASES, record.page_basis),
+        coverage: parseCoverage(record.coverage),
         sources: asStrings(record.sources),
         variants: asArray(record.variants)
             .map(parseVariant)
@@ -250,6 +346,112 @@ function parseSlot(value: unknown): LolmixRuneSlot | undefined {
         }),
         matchup_suggestion: parseSuggestion(record.matchup_suggestion),
         swapped_from: asInt(record.swapped_from),
+        shape: parseLolmixShape(record.shape) ?? undefined,
+        top_option: asBoolean(record.top_option),
+        share: asNumber(record.share),
+        options: asArray(record.options)
+            .map(parseSlotOption)
+            .filter((option): option is LolmixRuneSlotOption => !!option),
+    };
+}
+
+function parseSlotOption(value: unknown): LolmixRuneSlotOption | undefined {
+    const record = asRecord(value);
+    if (!record) return;
+    const runeId = asInt(record.rune_id);
+    const share = asNumber(record.share);
+    if (runeId === undefined || share === undefined) return;
+    return {
+        rune_id: runeId,
+        name: asString(record.name),
+        share,
+        wr: asNumber(record.wr),
+        n: asNumber(record.n),
+    };
+}
+
+function parseCoverage(value: unknown): LolmixRuneCoverage | undefined {
+    const record = asRecord(value);
+    if (!record) return;
+    const low = asNumber(record.low);
+    const high = asNumber(record.high);
+    if (low === undefined || high === undefined) return;
+    return {
+        secondary_tree_share_est: asNumber(record.secondary_tree_share_est),
+        low,
+        high,
+        wide: record.wide === true,
+    };
+}
+
+function parseKeystoneDecision(
+    value: unknown,
+): LolmixRuneKeystoneDecision | undefined {
+    const record = asRecord(value);
+    if (!record) return;
+    const options = asArray(record.options)
+        .map(parseKeystoneOption)
+        .filter((option): option is LolmixRuneKeystoneOption => !!option);
+    if (options.length === 0) return;
+    return {
+        verdict: oneOf(VERDICTS, record.verdict),
+        shape: parseLolmixShape(record.shape) ?? undefined,
+        default_id: asInt(record.default_id),
+        options,
+    };
+}
+
+function parseKeystoneOption(
+    value: unknown,
+): LolmixRuneKeystoneOption | undefined {
+    const record = asRecord(value);
+    if (!record) return;
+    const id = asInt(record.id);
+    const share = asNumber(record.share);
+    if (id === undefined || share === undefined) return;
+    return {
+        id,
+        name: asString(record.name),
+        share,
+        page_id: asString(record.page_id),
+        wr: asNumber(record.wr),
+        n: asNumber(record.n),
+        standing:
+            record.standing === "default"
+                ? "default"
+                : oneOf(STANDINGS, record.standing),
+        tag: parseLolmixContrast(record.tag) ?? undefined,
+        level: asNumber(record.level),
+        draft: asNumber(record.draft),
+        total: asNumber(record.total),
+    };
+}
+
+function parsePickShift(value: unknown): LolmixRunePickShift | undefined {
+    const record = asRecord(value);
+    if (!record) return;
+    const enemySlot = asString(record.enemy_slot);
+    const section = asString(record.section);
+    const runeId = asInt(record.rune_id);
+    const share = asNumber(record.share);
+    const matchupShare = asNumber(record.matchup_share);
+    if (
+        !enemySlot ||
+        !section ||
+        runeId === undefined ||
+        share === undefined ||
+        matchupShare === undefined
+    )
+        return;
+    return {
+        enemy_slot: enemySlot,
+        section,
+        rune_id: runeId,
+        name: asString(record.name),
+        share,
+        matchup_share: matchupShare,
+        n: asNumber(record.n),
+        text: asString(record.text),
     };
 }
 
@@ -296,7 +498,25 @@ function parseAdvantage(value: unknown): LolmixRuneAdvantage | undefined {
         level: asNumber(record.level),
         draft: asNumber(record.draft),
         z: asNumber(record.z),
+        standing: oneOf(STANDINGS, record.standing),
     };
+}
+
+const STANDINGS: readonly LolmixRuneStanding[] = [
+    "stronger",
+    "weaker",
+    "even",
+    "too_few_games",
+];
+const VERDICTS: readonly LolmixRuneVerdict[] = ["clear", "close", "contested"];
+const PAGE_BASES: readonly LolmixRunePageBasis[] = [
+    "most_picked_per_slot",
+    "derived",
+    "lolalytics_highest_win",
+];
+
+function oneOf<T extends string>(known: readonly T[], value: unknown) {
+    return known.find((item) => item === value);
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
