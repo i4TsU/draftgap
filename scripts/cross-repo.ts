@@ -77,6 +77,8 @@ if (action === "setup") {
       frontend,
     ],
     [[bun, "run", "--bun", "test"], frontend],
+    [[bun, "run", "--bun", "test"], resolve(draftgapRepo, "packages/core")],
+    [[bun, "run", "--bun", "test"], resolve(draftgapRepo, "apps/dataset")],
     [[bun, "run", "--bun", "lint"], frontend],
     [[bun, "run", "--bun", "build"], frontend],
     [[bun, "run", "--bun", "test:integration"], draftgapRepo],
