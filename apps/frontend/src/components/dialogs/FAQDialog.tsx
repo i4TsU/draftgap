@@ -101,12 +101,20 @@ export function FAQDialog() {
                     How does the risk level work?
                 </h2>
                 <p class="font-body">
-                    The risk level is a measure of how much to trust small
-                    sample sizes in the data. The higher the risk level, the
-                    more it will recommend duos/matchups that have a small
-                    sample size, and thus could be inaccurate. On the other
-                    hand, it will also recommend more niche duos/counters that
-                    are not seen often, but could be very strong.
+                    The risk level sets how much a duo or matchup with few games
+                    is trusted. Every duo and matchup is pulled toward what the
+                    two champions' own win rates predict, and the fewer games it
+                    has, the further it is pulled.
+                </p>
+                <p class="font-body mt-2">
+                    At Medium, the default, the strength of that pull is
+                    measured from the data: it matches how much duos and
+                    matchups of each kind really differ from that prediction.
+                    Lower levels pull harder, so suggestions rest more on each
+                    champion's own win rate. Higher levels pull less, so duos
+                    and matchups with few games show larger swings: a niche
+                    counter that is rarely seen can show up, and more of what
+                    shows up is noise.
                 </p>
             </div>
 

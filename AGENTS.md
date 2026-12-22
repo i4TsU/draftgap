@@ -23,6 +23,11 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 ### Core Package Specific (packages/core)
 
 - `bun typecheck` - TypeScript type checking (tsc --noEmit)
+- `bun test` - Run the core tests (synthetic data only)
+
+### Dataset Specific (apps/dataset)
+
+- `bun run test` - Run the tests of the measuring code (synthetic data only)
 
 ### Running Commands in Specific Packages
 
@@ -116,6 +121,47 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   they were
 - Workspace package references use `workspace:*` protocol
 - All packages use bun@1.3.6
+
+## Draft suggestions: what looks wrong but is intended
+
+- `getSuggestions` (`packages/core/src/draft/suggestions.ts`) analyzes the
+  draft without the candidate once and adds each candidate's own rows. A test
+  holds the result equal to one `analyzeDraft` per candidate; keep the row
+  and summation order when changing either.
+- There are two matchup prior tables in `role-pair-priors.ts`.
+  `CENTRED_MATCHUP_PRIOR_GAMES` applies exactly when the 30-day dataset
+  carries `rankOffsets` (`rank-offsets.ts`), `MATCHUP_PRIOR_GAMES` when it
+  does not; pass `centred` to `getMatchupPriorGames` accordingly. Without
+  offsets the analysis must stay as it was.
+- `Dataset.rankOffsets` is in memory only and never published. Whoever loads
+  the dataset attaches it with `withRankOffsets(dataset,
+  fitRankOffsets(dataset))`, in a worker (the fit takes a few tenths of a
+  second) and before the dataset reaches the UI, so that a list is not shown
+  uncorrected and then reordered. `RANK_NEUTRAL_BASE` stays false until the
+  owner decides otherwise.
+- `apps/dataset/src/draft-model-check.ts` prints the model's assumptions
+  against a dataset. It has no pass or fail on purpose.
+- `Suggestion.evidence` is display data. `own` follows the risk setting,
+  `measured` is always the medium level, and the error, the probability of
+  being best and the verdict are defined on `measured`. They do not move with
+  the risk setting on purpose.
+- The verdict (`describeSuggestions`, `landscape.ts`) is per role, names its
+  champion and never means "the first row": the risk level, pinned favourites
+  and a user sort all change the order. Read the rules at the top of
+  `landscape.ts` before rendering it. Banned, unowned and picked champions
+  are left out of the comparison by `apps/frontend/src/utils/suggestion-pool.ts`.
+- The error (`uncertainty.ts`) covers sampling noise and shrinkage only and
+  was checked in simulation only. `clear` is withheld from a leader played
+  mostly in another role for that reason. Word results as what the numbers
+  show; do not show simulated percentages to users.
+- Counter-exposure (`exposure.ts`) is display data, computed on request for
+  the few rows that show it, and never enters a rating. "not-enough-data"
+  carries no number by design.
+- The constants in `landscape.ts`, `uncertainty.ts` and `exposure.ts` were
+  set on the hosted Emerald+ dataset; each comment says how. Do not inline
+  them.
+- Tests use `packages/core/src/draft/testing/synthetic-dataset.ts`. Real
+  dataset files never enter the repository.
 
 ## Coordinated LoLMix work and Codex Cloud
 
