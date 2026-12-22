@@ -1,6 +1,9 @@
 /// <reference types="bun" />
 import { describe, expect, test } from "bun:test";
-import type { LolmixResponseEnemy } from "../../api/lolmix-api";
+import {
+    parseLolmixResponse,
+    type LolmixResponseEnemy,
+} from "../../api/lolmix-api";
 import { parseLolmixMatchupOutlook } from "../../api/lolmix-matchup-outlook";
 import { lolmixEnemyChip } from "./lolmix-matchup";
 
@@ -55,11 +58,22 @@ describe("the enemy chip", () => {
         expect(few.title).toContain("too few games");
     });
 
+    test("shows no number for a difference that rounds to nothing", () => {
+        expect(chip({ shrunk_delta: -0.0002 }).standing).toBeUndefined();
+        expect(chip({ shrunk_delta: -0.0002 }).title).toContain(
+            "no clear difference",
+        );
+    });
+
     test("renders as before without the block", () => {
         expect(lolmixEnemyChip({ champion_name: "Ahri" }, zed)).toEqual({
             standing: undefined,
             title: undefined,
         });
+    });
+
+    test("ignores an entry for another slot", () => {
+        expect(chip({ slot: "top" }).title).toBeUndefined();
     });
 
     test("ignores an entry for another champion in the slot", () => {
@@ -73,5 +87,43 @@ describe("parseLolmixMatchupOutlook", () => {
         expect(parseLolmixMatchupOutlook({ enemies: {} })).toBeUndefined();
         expect(outlook({ standing: "great" })).toBeUndefined();
         expect(outlook({ shrunk_delta: "x" })).toBeUndefined();
+    });
+
+    test("is part of a parsed response only when the server sends it", () => {
+        const response = {
+            schema_version: 1,
+            champion_id: 103,
+            champion_name: "Ahri",
+            lane: "middle",
+            patch: "30",
+            tier: "all",
+            queue: 420,
+            region: "all",
+            top_n: 8,
+            sections_requested: null,
+            sections_returned: [],
+            enemies: [zed],
+            warnings: [],
+            sections: [],
+        };
+        const parsed = parseLolmixResponse({
+            ...response,
+            matchup_outlook: {
+                enemies: [
+                    {
+                        slot: "lane",
+                        shrunk_delta: 0.012,
+                        standing: "higher",
+                    },
+                ],
+            },
+        });
+        expect(lolmixEnemyChip(parsed!, zed).standing?.text).toBe("+1.2");
+        expect(parseLolmixResponse(response)).not.toHaveProperty(
+            "matchup_outlook",
+        );
+        expect(
+            parseLolmixResponse({ ...response, matchup_outlook: null }),
+        ).not.toHaveProperty("matchup_outlook");
     });
 });

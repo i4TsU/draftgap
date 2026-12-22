@@ -201,6 +201,12 @@ describe("skill choices", () => {
         expect(skills("split", null, [])?.shown?.sequence.join("")).toBe("EQW");
     });
 
+    test("shows an order whose mark is no highlight", () => {
+        expect(skills("lean", "higher", [])?.shown?.sequence.join("")).toBe(
+            "WQE",
+        );
+    });
+
     test("prefers a marked order", () => {
         const choice = skills("split", "higher", [
             {
@@ -256,6 +262,20 @@ describe("points worth a second look", () => {
         ]);
         expect(summoners?.rare?.contrast).toBe("less_played_stronger");
         expect(summoners?.alternatives).toEqual([]);
+    });
+
+    test("find a listed pair of summoners in either order", () => {
+        const { summoners } = view({
+            highlights: [
+                point({
+                    section: "summoners",
+                    item_ids: undefined,
+                    spell_ids: [14, 4],
+                }),
+            ],
+        });
+        expect(summoners?.pick.contrast).toBe("less_played_stronger");
+        expect(summoners?.rare).toBeUndefined();
     });
 
     test("name a first item, which has no row of its own", () => {
@@ -473,6 +493,12 @@ describe("a lobby change", () => {
         expect(quiet.lobby).toBeUndefined();
     });
 
+    test("towards the pick itself is no change", () => {
+        expect(
+            view({ lobby: lobbyBoots({ item_ids: [10] }) }).boots?.lobby,
+        ).toBeUndefined();
+    });
+
     test("towards another build never looks like an item tip", () => {
         const other = view({
             lobby: {
@@ -562,6 +588,42 @@ describe("items of this lobby", () => {
     });
 });
 
+describe("items of another build", () => {
+    const itemNote = (changes: Raw) =>
+        note({ section: "item_2", item_ids: [22], ...changes });
+
+    test("are listed only when they are bought more often", () => {
+        const { lobby } = view({
+            situational: {
+                items: [],
+                other_build: [shift(23), shift(24, { kind: "less" })],
+            },
+        });
+        expect(lobby?.otherBuild?.map((e) => e.item.name)).toEqual([
+            "Hourglass",
+        ]);
+    });
+
+    test("leave out single-enemy notes once the lobby has named some", () => {
+        const { lobby, adaptations } = view({
+            situational: { items: [], other_build: [shift(23)] },
+            adaptations: [itemNote({ other_build: true })],
+        });
+        expect(adaptations).toEqual([]);
+        expect(lobby?.otherBuild?.map((e) => e.item.name)).toEqual([
+            "Hourglass",
+        ]);
+    });
+
+    test("a note against the direction of the lobby item stays", () => {
+        const { adaptations } = view({
+            situational: { items: [shift(22)], other_build: [] },
+            adaptations: [itemNote({ kind: "less" })],
+        });
+        expect(adaptations).toHaveLength(1);
+    });
+});
+
 describe("notes the lobby undoes", () => {
     test("leave the advice and are grouped by enemy", () => {
         const undone = view({
@@ -624,6 +686,42 @@ describe("the in-game view", () => {
         expect(game.secondItem).toBeUndefined();
         expect(game.starter?.shape).toBeUndefined();
         expect(game.boots?.shape).toBe("split");
+    });
+
+    test("keeps bare marks but no words, rare options or other orders", () => {
+        const stronger = (changes: Raw): Raw => ({
+            type: "less_played_stronger",
+            section: "summoners",
+            share: 0.06,
+            wr_flag: "higher",
+            ...changes,
+        });
+        const noted = view({
+            ...full,
+            skills: {
+                start: {
+                    shape: "split",
+                    pick: { sequence: "QWEQQR", share: 0.5 },
+                    alternatives: [{ sequence: "WQEQQR", share: 0.4 }],
+                },
+            },
+            highlights: [
+                stronger({ spell_ids: [3, 4], in_plan: false }),
+                stronger({
+                    section: "boots",
+                    type: "popular_weaker",
+                    item_ids: [10],
+                    wr_flag: "lower",
+                }),
+            ],
+        });
+        expect(noted.summoners?.rare).toBeDefined();
+        expect(noted.skills.start?.shown).toBeDefined();
+        const game = lolmixInGameBuildView(noted);
+        expect(game.summoners?.rare).toBeUndefined();
+        expect(game.skills.start?.shown).toBeUndefined();
+        expect(game.boots?.pick.wrFlag).toBe("lower");
+        expect(game.boots?.pick.contrast).toBeUndefined();
     });
 
     test("gives the one line to a boots change, then to a misfit", () => {
