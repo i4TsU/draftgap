@@ -1,6 +1,7 @@
 /*
-Recomputes MATCHUP_PRIOR_GAMES and DUO_PRIOR_GAMES in
-packages/core/src/draft/role-pair-priors.ts from a 30-day dataset.
+Recomputes MATCHUP_PRIOR_GAMES, CENTRED_MATCHUP_PRIOR_GAMES and
+DUO_PRIOR_GAMES in packages/core/src/draft/role-pair-priors.ts from a 30-day
+dataset.
 
 Method
 - Every matchup and duo cell is counted once (the two page views of the same
@@ -16,200 +17,69 @@ Method
 - The prior is K* = 0.25 / tau^2 games, with tau in winrate units at 50%. A cell
   with n games is then shrunk by n / (n + K*), the empirical-Bayes posterior
   mean. Values are rounded to two significant figures.
+- CENTRED_MATCHUP_PRIOR_GAMES is the same measurement after the matchup views
+  have had their rank offsets removed: the offsets are fitted with
+  fitRankOffsets and applied with the analysis' own cell shift
+  (packages/core/src/draft/rank-offsets.ts), so the table matches what the
+  analysis shrinks when a dataset carries offsets.
 
-The committed tables were measured on the 30-day dataset of 2026-12-11
-(patch 16.24.1).
+MATCHUP_PRIOR_GAMES and DUO_PRIOR_GAMES were measured on the 30-day dataset
+of 2026-12-11, CENTRED_MATCHUP_PRIOR_GAMES on that of 2026-12-21 (both patch
+16.24.1).
 
 Run (prints the tables; it changes no files and is not part of the dataset
 build or publish):
-    bun run apps/dataset/src/role-pair-priors.ts [path/to/30-days.json]
-Without a path it downloads the published 30-day dataset.
+    bun run apps/dataset/src/role-pair-priors.ts [path/to/30-days.json] [--bootstrap N]
+Without a path it downloads the published 30-day dataset. --bootstrap N adds a
+90% interval per role pair from N resamples of champions (about 0.1 s per
+resample).
 */
+import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
+import type { Role } from "@draftgap/core/src/models/Role";
 import {
-    DATASET_VERSION,
-    type Dataset,
-} from "@draftgap/core/src/models/dataset/Dataset";
-import { ROLES, type Role } from "@draftgap/core/src/models/Role";
-import { rolePairKey } from "@draftgap/core/src/draft/role-pair-priors";
-import { winrateToRating } from "@draftgap/core/src/rating/ratings";
+    MIN_OFFSET_GAMES,
+    OFFSET_PRIOR_GAMES,
+    fitRankOffsets,
+    withRankOffsets,
+} from "@draftgap/core/src/draft/rank-offsets";
+import {
+    ROLE_NAMES,
+    bootstrapPriorGames,
+    collectCells,
+    loadDataset,
+    measure,
+    roundSignificant,
+    seededRandom,
+    type Kind,
+} from "./pair-measure";
 
-const MIN_CELL_GAMES = 100;
-const RATING_PER_LOGIT = 400 / Math.LN10;
-const ROLE_NAMES = ["Top", "Jungle", "Middle", "Bottom", "Support"] as const;
-
-type Kind = "matchup" | "synergy";
-type Cell = { deviation: number; variance: number };
-type PairStats = { cells: number; tau: number; priorGames: number };
-
-async function loadDataset(path: string | undefined) {
-    if (path) {
-        return (await Bun.file(path).json()) as Dataset;
-    }
-    const url = `https://bucket.draftgap.com/datasets/v${DATASET_VERSION}/30-days.json`;
-    console.error(`Downloading ${url}`);
-    const response = await fetch(url);
-    if (!response.ok) {
-        throw new Error(`Download failed: ${response.status}`);
-    }
-    return (await response.json()) as Dataset;
-}
-
-function championRating(dataset: Dataset, championKey: string, role: Role) {
-    const stats = dataset.championData[championKey]?.statsByRole[role];
-    if (!stats || stats.games === 0) return 0;
-    return winrateToRating(stats.wins / stats.games);
-}
-
-function pairStats(
-    dataset: Dataset,
+function printTable(
+    name: string,
     kind: Kind,
-    championKey: string,
-    role: Role,
-    otherRole: Role,
-    otherChampionKey: string,
+    dataset: Dataset,
+    bootstrapRounds: number,
 ) {
-    return (
-        dataset.championData[championKey]?.statsByRole[role]?.[kind]?.[
-            otherRole
-        ]?.[otherChampionKey] ?? { wins: 0, games: 0 }
-    );
-}
-
-function collectCells(dataset: Dataset, kind: Kind) {
-    const cellsByPair = new Map<string, Cell[]>();
-    const seen = new Set<string>();
-
-    for (const [championKey, championData] of Object.entries(
-        dataset.championData,
-    )) {
-        for (const role of ROLES) {
-            const byRole = championData.statsByRole[role]?.[kind];
-            if (!byRole) continue;
-            for (const otherRole of ROLES) {
-                if (kind === "synergy" && otherRole === role) continue;
-                for (const otherChampionKey of Object.keys(
-                    byRole[otherRole] ?? {},
-                )) {
-                    if (otherChampionKey === championKey) continue;
-                    const id = `${championKey}|${role}|${otherChampionKey}|${otherRole}`;
-                    const reverseId = `${otherChampionKey}|${otherRole}|${championKey}|${role}`;
-                    if (seen.has(id) || seen.has(reverseId)) continue;
-                    seen.add(id);
-
-                    const a = pairStats(
-                        dataset,
-                        kind,
-                        championKey,
-                        role,
-                        otherRole,
-                        otherChampionKey,
-                    );
-                    const b = pairStats(
-                        dataset,
-                        kind,
-                        otherChampionKey,
-                        otherRole,
-                        role,
-                        championKey,
-                    );
-                    const n = Math.max(a.games, b.games);
-                    if (n < MIN_CELL_GAMES) continue;
-
-                    const ratingA = championRating(dataset, championKey, role);
-                    const ratingB = championRating(
-                        dataset,
-                        otherChampionKey,
-                        otherRole,
-                    );
-                    const games = (a.games + b.games) / 2;
-                    const wins =
-                        kind === "matchup"
-                            ? (a.wins + b.games - b.wins) / 2
-                            : (a.wins + b.wins) / 2;
-                    const expected =
-                        kind === "matchup"
-                            ? ratingA - ratingB
-                            : ratingA + ratingB;
-                    const expectedWinrate =
-                        1 / (1 + Math.exp(-expected / RATING_PER_LOGIT));
-
-                    const key = rolePairKey(role, otherRole);
-                    const cells = cellsByPair.get(key) ?? [];
-                    cells.push({
-                        deviation: winrateToRating(wins / games) - expected,
-                        variance:
-                            RATING_PER_LOGIT ** 2 /
-                            (n * expectedWinrate * (1 - expectedWinrate)),
-                    });
-                    cellsByPair.set(key, cells);
-                }
-            }
-        }
-    }
-
-    return cellsByPair;
-}
-
-// DerSimonian-Laird estimate of the between-cell spread, in rating points.
-function randomEffectsTau(cells: Cell[]) {
-    let sumWeights = 0;
-    let sumSquaredWeights = 0;
-    let weightedSum = 0;
-    for (const cell of cells) {
-        const weight = 1 / cell.variance;
-        sumWeights += weight;
-        sumSquaredWeights += weight * weight;
-        weightedSum += weight * cell.deviation;
-    }
-    const mean = weightedSum / sumWeights;
-    let q = 0;
-    for (const cell of cells) {
-        q += (cell.deviation - mean) ** 2 / cell.variance;
-    }
-    const tauSquared =
-        (q - (cells.length - 1)) /
-        (sumWeights - sumSquaredWeights / sumWeights);
-    return Math.sqrt(Math.max(0, tauSquared));
-}
-
-// A role pair with no measurable spread (tau clamped to 0) would give an
-// infinite prior, and an infinite entry in the table turns every rating that
-// reads it into NaN. Cap it: at this strength the pair is shrunk to ~nothing.
-const MAX_PRIOR_GAMES = 100_000;
-
-function priorGamesFromTau(tau: number) {
-    const tauWinrate = (tau / RATING_PER_LOGIT) * 0.25;
-    return tauWinrate > 0
-        ? Math.min(MAX_PRIOR_GAMES, 0.25 / tauWinrate ** 2)
-        : MAX_PRIOR_GAMES;
-}
-
-function roundSignificant(value: number, digits: number) {
-    if (!Number.isFinite(value) || value <= 0) return value;
-    const magnitude = 10 ** (Math.floor(Math.log10(value)) - digits + 1);
-    return Math.round(value / magnitude) * magnitude;
-}
-
-function measure(dataset: Dataset, kind: Kind) {
-    const result = new Map<string, PairStats>();
-    for (const [key, cells] of collectCells(dataset, kind)) {
-        const tau = randomEffectsTau(cells);
-        result.set(key, {
-            cells: cells.length,
-            tau,
-            priorGames: priorGamesFromTau(tau),
-        });
-    }
-    return result;
-}
-
-function printTable(name: string, kind: Kind, stats: Map<string, PairStats>) {
+    const cellsByPair = collectCells(dataset, kind);
+    const stats = measure(cellsByPair);
+    const intervals =
+        bootstrapRounds > 0
+            ? bootstrapPriorGames(
+                  cellsByPair,
+                  Object.keys(dataset.championData),
+                  bootstrapRounds,
+                  seededRandom(1),
+              )
+            : undefined;
     const rows = [...stats.entries()].sort(
         (a, b) => a[1].priorGames - b[1].priorGames,
     );
     const lines = rows.map(([key, s]) => {
         const [roleA, roleB] = key.split("-").map(Number) as [Role, Role];
-        return `    [rolePairKey(Role.${ROLE_NAMES[roleA]}, Role.${ROLE_NAMES[roleB]})]: ${roundSignificant(s.priorGames, 2)}, // tau ${s.tau.toFixed(1)}, K* ${Math.round(s.priorGames)}, ${s.cells} cells`;
+        const interval = intervals?.get(key);
+        const intervalText = interval
+            ? `, 90% interval ${Math.round(interval[0])} to ${Math.round(interval[1])}`
+            : "";
+        return `    [rolePairKey(Role.${ROLE_NAMES[roleA]}, Role.${ROLE_NAMES[roleB]})]: ${roundSignificant(s.priorGames, 2)}, // tau ${s.tau.toFixed(1)}, K* ${Math.round(s.priorGames)}, ${s.cells} cells${intervalText}`;
     });
     console.log(`// ${kind}: ${rows.length} role pairs`);
     console.log(`export const ${name} = {`);
@@ -218,12 +88,34 @@ function printTable(name: string, kind: Kind, stats: Map<string, PairStats>) {
 }
 
 async function main() {
-    const dataset = await loadDataset(process.argv[2]);
+    const args = process.argv.slice(2);
+    const bootstrapIndex = args.indexOf("--bootstrap");
+    const bootstrapRounds =
+        bootstrapIndex >= 0 ? Number(args[bootstrapIndex + 1]) || 0 : 0;
+    if (bootstrapIndex >= 0) args.splice(bootstrapIndex, 2);
+
+    const dataset = await loadDataset(args[0]);
     console.log(
         `// dataset version ${dataset.version}, date ${dataset.date}\n`,
     );
-    printTable("MATCHUP_PRIOR_GAMES", "matchup", measure(dataset, "matchup"));
-    printTable("DUO_PRIOR_GAMES", "synergy", measure(dataset, "synergy"));
+    printTable("MATCHUP_PRIOR_GAMES", "matchup", dataset, bootstrapRounds);
+
+    const offsets = fitRankOffsets(dataset);
+    if (offsets) {
+        console.log(
+            `// rank offsets removed first (OFFSET_PRIOR_GAMES ${OFFSET_PRIOR_GAMES}, MIN_OFFSET_GAMES ${MIN_OFFSET_GAMES})`,
+        );
+        printTable(
+            "CENTRED_MATCHUP_PRIOR_GAMES",
+            "matchup",
+            withRankOffsets(dataset, offsets),
+            bootstrapRounds,
+        );
+    } else {
+        console.log("// no rank offsets could be fitted on this dataset\n");
+    }
+
+    printTable("DUO_PRIOR_GAMES", "synergy", dataset, bootstrapRounds);
 }
 
 main();
