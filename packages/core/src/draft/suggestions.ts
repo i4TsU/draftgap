@@ -13,6 +13,12 @@ import {
     analyzeDuoPair,
     analyzeMatchupPair,
 } from "./analysis";
+import { getDuoPriorGames, getMatchupPriorGames } from "./role-pair-priors";
+import {
+    MEASURED_RISK_LEVEL,
+    championTermVariance,
+    pairTermVariance,
+} from "./uncertainty";
 import { getStats } from "./utils";
 
 // The terms of a draft total that belong to one candidate, in rating: its
@@ -29,10 +35,61 @@ export type CandidateTerms = {
     total: number;
 };
 
+// The pair term with the largest share of a candidate's error, when that
+// pair has fewer games than its role pair's measured prior, so that more than
+// half of the term is prior. Cross-role pairs have large priors and small
+// effects: such a term is often "thin" while adding little error, which
+// errorShare shows.
+export type ThinTerm = {
+    kind: "duo" | "matchup";
+    // The other champion of the pair and its role.
+    championKey: string;
+    role: Role;
+    games: number;
+    // The measured prior of the role pair (the table value at medium).
+    priorGames: number;
+    // Share of the candidate's error variance that is this term's.
+    errorShare: number;
+};
+
+export type SuggestionEvidence = {
+    // At the configured risk level: what the win rate column is built from.
+    // The difference between two rows' own.total equals the difference
+    // between their draftResult.totalRating.
+    own: CandidateTerms;
+    // The same terms at the medium risk level, whose priors are the measured
+    // ones. Error, probability of being best and verdict
+    // (landscape.ts) are defined on these, so they do not move with
+    // the risk setting. Equal to own at medium.
+    measured: CandidateTerms;
+    // Standard deviation of the error of measured.total, in rating. Sampling
+    // error and shrinkage only; see uncertainty.ts for what it leaves out.
+    errorSd: number;
+    // Absent when the largest part of the error is the champion term, or a
+    // pair with at least as many games as its prior.
+    thinTerm?: ThinTerm;
+    // The champion's 30-day games in this role.
+    games: number;
+    // Share of the champion's own 30-day games that are in this role. A low
+    // value means the numbers describe the few players who take the champion
+    // to this role, which no error figure here accounts for.
+    roleShare: number;
+    // Share of all 30-day games in this role that are this champion's.
+    pickShare: number;
+};
+
 export type Suggestion = {
     championKey: string;
     role: Role;
     draftResult: DraftResult;
+    // Set by getSuggestions. Optional so that a suggestion can still be
+    // built from the three fields above.
+    evidence?: SuggestionEvidence;
+};
+
+type PairDetail = {
+    expectedWinrate: number;
+    maxViewGames: number;
 };
 
 type CandidateScore = {
@@ -40,8 +97,10 @@ type CandidateScore = {
     champion: AnalyzeChampionResult | undefined;
     // One row per ally, in ascending order of the ally's role.
     duos: AnalyzeDuoResult[];
+    duoDetails: PairDetail[];
     // One row per enemy, in the order of the enemy map.
     matchups: AnalyzeMatchupResult[];
+    matchupDetails: PairDetail[];
     terms: CandidateTerms;
 };
 
@@ -63,6 +122,7 @@ function scoreCandidate(
         : analyzeChampion(dataset, fullDataset, role, championKey, priorGames);
 
     const duos: AnalyzeDuoResult[] = [];
+    const duoDetails: PairDetail[] = [];
     let duo = 0;
     for (const [allyRole, allyKey] of allies) {
         // Rows name the lower role first, as analyzeDuos does.
@@ -85,10 +145,12 @@ function scoreCandidate(
                       priorGames,
                   );
         duos.push(pair.result);
+        duoDetails.push(pair);
         duo += pair.result.rating;
     }
 
     const matchups: AnalyzeMatchupResult[] = [];
+    const matchupDetails: PairDetail[] = [];
     let matchup = 0;
     for (const [enemyRole, enemyKey] of enemy) {
         const pair = analyzeMatchupPair(
@@ -100,6 +162,7 @@ function scoreCandidate(
             priorGames,
         );
         matchups.push(pair.result);
+        matchupDetails.push(pair);
         matchup += pair.result.rating;
     }
 
@@ -107,7 +170,9 @@ function scoreCandidate(
     return {
         champion,
         duos,
+        duoDetails,
         matchups,
+        matchupDetails,
         terms: {
             champion: championRating,
             duo,
@@ -115,6 +180,96 @@ function scoreCandidate(
             total: championRating + duo + matchup,
         },
     } satisfies CandidateScore;
+}
+
+// The error of a candidate's total at the medium risk level: the sum of its
+// terms' error variances. Terms are treated as independent; the cells of one
+// candidate share only a few percent of their games.
+function measureCandidate(
+    fullDataset: Dataset,
+    role: Role,
+    games: number,
+    score: CandidateScore,
+) {
+    const priorGames = priorGamesByRiskLevel[MEASURED_RISK_LEVEL];
+    const centred = fullDataset.rankOffsets !== undefined;
+
+    let variance = 0;
+    let largest = 0;
+
+    // Ignoring champion win rates drops the champion term from the estimate,
+    // and so from its error.
+    if (score.champion) {
+        variance = championTermVariance({
+            currentGames: score.champion.games,
+            fullGames: games,
+            priorGames,
+        });
+        largest = variance;
+    }
+
+    // The pair with the largest error, if a pair it is.
+    let largestPair: Omit<ThinTerm, "errorShare"> | undefined;
+    const addPair = (
+        kind: ThinTerm["kind"],
+        otherKey: string,
+        otherRole: Role,
+        pairGames: number,
+        pairPriorGames: number,
+        detail: PairDetail,
+    ) => {
+        const termVariance = pairTermVariance({
+            games: pairGames,
+            maxViewGames: detail.maxViewGames,
+            priorGames: pairPriorGames,
+            measuredPriorGames: pairPriorGames,
+            expectedWinrate: detail.expectedWinrate,
+        });
+        variance += termVariance;
+        if (termVariance <= largest) return;
+        largest = termVariance;
+        largestPair = {
+            kind,
+            championKey: otherKey,
+            role: otherRole,
+            games: pairGames,
+            priorGames: pairPriorGames,
+        };
+    };
+
+    for (let i = 0; i < score.duos.length; i++) {
+        const row = score.duos[i]!;
+        const candidateIsA = row.roleA === role;
+        const otherRole = candidateIsA ? row.roleB : row.roleA;
+        addPair(
+            "duo",
+            candidateIsA ? row.championKeyB : row.championKeyA,
+            otherRole,
+            row.games,
+            getDuoPriorGames(role, otherRole, priorGames),
+            score.duoDetails[i]!,
+        );
+    }
+    for (let i = 0; i < score.matchups.length; i++) {
+        const row = score.matchups[i]!;
+        addPair(
+            "matchup",
+            row.championKeyB,
+            row.roleB,
+            row.games,
+            getMatchupPriorGames(role, row.roleB, priorGames, centred),
+            score.matchupDetails[i]!,
+        );
+    }
+
+    // TypeScript does not follow the assignment inside addPair.
+    const pair = largestPair as Omit<ThinTerm, "errorShare"> | undefined;
+    const errorSd = Math.sqrt(variance);
+    if (!pair || pair.games >= pair.priorGames) return { errorSd };
+    return {
+        errorSd,
+        thinTerm: { ...pair, errorShare: largest / variance } as ThinTerm,
+    };
 }
 
 // The analysis of the draft with the candidate, built from the analysis of
@@ -199,6 +354,7 @@ export function getSuggestions(
     const allyChampions = new Set(team.values());
 
     const priorGames = priorGamesByRiskLevel[config.riskLevel];
+    const measuredPriorGames = priorGamesByRiskLevel[MEASURED_RISK_LEVEL];
 
     // Only the candidate's own terms differ between the rows of a list, so
     // the rest of the draft is analyzed once.
@@ -211,22 +367,35 @@ export function getSuggestions(
     );
     const allies = Array.from(team.entries()).sort((a, b) => a[0] - b[0]);
 
+    const championKeys = Object.keys(dataset.championData);
+    const roleGames = new Map<Role, number>();
+    for (const role of remainingRoles) {
+        let games = 0;
+        for (const championKey of Object.keys(
+            synergyMatchupDataset.championData,
+        )) {
+            games += getStats(synergyMatchupDataset, championKey, role).games;
+        }
+        roleGames.set(role, games);
+    }
+
     const suggestions: Suggestion[] = [];
 
-    for (const championKey of Object.keys(dataset.championData)) {
+    for (const championKey of championKeys) {
         if (enemyChampions.has(championKey) || allyChampions.has(championKey))
             continue;
 
-        for (const role of remainingRoles) {
-            if (
-                (getStats(synergyMatchupDataset, championKey, role).games /
-                    30) *
-                    7 <
-                config.minGames
-            )
-                continue;
+        let championGames: number | undefined = undefined;
 
-            const score = scoreCandidate(
+        for (const role of remainingRoles) {
+            const games = getStats(
+                synergyMatchupDataset,
+                championKey,
+                role,
+            ).games;
+            if ((games / 30) * 7 < config.minGames) continue;
+
+            const shown = scoreCandidate(
                 dataset,
                 synergyMatchupDataset,
                 allies,
@@ -236,11 +405,49 @@ export function getSuggestions(
                 priorGames,
                 config.ignoreChampionWinrates,
             );
+            const measured =
+                priorGames === measuredPriorGames
+                    ? shown
+                    : scoreCandidate(
+                          dataset,
+                          synergyMatchupDataset,
+                          allies,
+                          enemy,
+                          championKey,
+                          role,
+                          measuredPriorGames,
+                          config.ignoreChampionWinrates,
+                      );
+
+            if (championGames === undefined) {
+                championGames = 0;
+                for (const otherRole of ROLES) {
+                    championGames += getStats(
+                        synergyMatchupDataset,
+                        championKey,
+                        otherRole,
+                    ).games;
+                }
+            }
+            const totalRoleGames = roleGames.get(role)!;
 
             suggestions.push({
                 championKey,
                 role,
-                draftResult: withCandidate(base, allies, role, score),
+                draftResult: withCandidate(base, allies, role, shown),
+                evidence: {
+                    own: shown.terms,
+                    measured: measured.terms,
+                    ...measureCandidate(
+                        synergyMatchupDataset,
+                        role,
+                        games,
+                        measured,
+                    ),
+                    games,
+                    roleShare: championGames > 0 ? games / championGames : 0,
+                    pickShare: totalRoleGames > 0 ? games / totalRoleGames : 0,
+                },
             });
         }
     }
