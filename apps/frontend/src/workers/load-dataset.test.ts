@@ -1,0 +1,263 @@
+/// <reference types="bun" />
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { getStats } from "@draftgap/core/src/draft/utils";
+import { defaultChampionRoleData } from "@draftgap/core/src/models/dataset/ChampionRoleData";
+import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
+import {
+    PREPARED_VERSION,
+    datasetUrl,
+    loadDataset,
+    type DatasetEnvironment,
+    type DatasetName,
+    type SavedDataset,
+} from "./load-dataset";
+
+const NAME = "30-days";
+const MONDAY = "Mon, 21 Dec 2026 20:46:56 GMT";
+const TUESDAY = "Tue, 22 Dec 2026 20:46:56 GMT";
+
+function publishedDataset(version: string) {
+    const champion = (key: string, opponent: string) => {
+        const top = defaultChampionRoleData();
+        top.matchup[0][opponent] = {
+            championKey: opponent,
+            games: 100,
+            wins: 51.5,
+        };
+        return {
+            id: key,
+            key,
+            name: key,
+            i18n: {},
+            statsByRole: {
+                0: top,
+                1: defaultChampionRoleData(),
+                2: defaultChampionRoleData(),
+                3: defaultChampionRoleData(),
+                4: defaultChampionRoleData(),
+            },
+        };
+    };
+    return {
+        version,
+        date: "",
+        championData: { "1": champion("1", "2"), "2": champion("2", "1") },
+        itemData: {},
+        runeData: {},
+        runePathData: {},
+        statShardData: {},
+        summonerSpellData: {},
+    } satisfies Dataset;
+}
+
+function savedDataset(
+    version: string,
+    overrides: Partial<SavedDataset> = {},
+): SavedDataset {
+    return {
+        preparedVersion: PREPARED_VERSION,
+        url: datasetUrl(NAME),
+        lastModified: MONDAY,
+        dataset: publishedDataset(version),
+        ...overrides,
+    };
+}
+
+function setup({
+    saved,
+    responses,
+}: {
+    saved?: SavedDataset;
+    responses: (() => Response)[];
+}) {
+    const state = {
+        saved,
+        saves: 0,
+        parses: 0,
+        requests: [] as string[],
+        waits: [] as number[],
+        shown: [] as Dataset[],
+    };
+    const environment = {
+        store: {
+            get: async () => state.saved,
+            set: async (_name: DatasetName, value: SavedDataset) => {
+                state.saves++;
+                // Like IndexedDB: a copy, made before the caller goes on.
+                state.saved = structuredClone(value);
+            },
+        },
+        fetch: async (url: string) => {
+            state.requests.push(url);
+            const response = responses[state.requests.length - 1]!();
+            const json = response.json.bind(response);
+            response.json = () => {
+                state.parses++;
+                return json();
+            };
+            return response;
+        },
+        wait: async (ms: number) => {
+            state.waits.push(ms);
+        },
+    } satisfies DatasetEnvironment;
+    const load = (showSaved = true) =>
+        loadDataset({ name: NAME, showSaved }, environment, (dataset) => {
+            state.shown.push(dataset);
+        });
+    return { state, environment, load };
+}
+
+const file = (version: string, lastModified?: string) => () =>
+    new Response(JSON.stringify(publishedDataset(version)), {
+        headers: lastModified ? { "last-modified": lastModified } : {},
+    });
+const offline = () => {
+    throw new TypeError("Failed to fetch");
+};
+const serverError = () => new Response("", { status: 503 });
+
+describe("loadDataset", () => {
+    let error: ReturnType<typeof spyOn>;
+    beforeEach(() => {
+        error = spyOn(console, "error").mockImplementation(() => {});
+    });
+    afterEach(() => {
+        error.mockRestore();
+    });
+
+    test("a first load downloads, packs, saves and shows the dataset", async () => {
+        const { state, load } = setup({ responses: [file("new", MONDAY)] });
+
+        expect(await load()).toBe(true);
+
+        expect(state.requests).toEqual([datasetUrl(NAME)]);
+        expect(state.shown.map((d) => d.version)).toEqual(["new"]);
+        expect(state.saved).toMatchObject({
+            preparedVersion: PREPARED_VERSION,
+            url: datasetUrl(NAME),
+            lastModified: MONDAY,
+        });
+        for (const dataset of [state.shown[0]!, state.saved!.dataset]) {
+            expect(dataset.pairs).toBeDefined();
+            expect(getStats(dataset, "1", 0, "matchup", 0, "2")).toEqual({
+                games: 100,
+                wins: 51.5,
+            });
+        }
+    });
+
+    test("an unchanged Last-Modified does not parse the file again", async () => {
+        const { state, load } = setup({ responses: [file("a", MONDAY)] });
+        await load();
+        expect(state.parses).toBe(1);
+
+        const second = setup({
+            saved: state.saved,
+            responses: [file("a", MONDAY)],
+        });
+        expect(await second.load()).toBe(true);
+        expect(second.state.requests).toHaveLength(1);
+        expect(second.state.parses).toBe(0);
+        expect(second.state.saves).toBe(0);
+        expect(second.state.shown).toHaveLength(1);
+        expect(second.state.shown[0]!.pairs).toBeDefined();
+    });
+
+    test("a changed file replaces the saved copy that was shown first", async () => {
+        const { state, load } = setup({
+            saved: savedDataset("old"),
+            responses: [file("new", TUESDAY)],
+        });
+
+        expect(await load()).toBe(true);
+
+        expect(state.shown.map((d) => d.version)).toEqual(["old", "new"]);
+        expect(state.saved!.dataset.version).toBe("new");
+        expect(state.saved!.lastModified).toBe(TUESDAY);
+    });
+
+    test("a server without Last-Modified always gets a full load", async () => {
+        const { state, load } = setup({
+            saved: savedDataset("old", { lastModified: null }),
+            responses: [file("new")],
+        });
+
+        expect(await load()).toBe(true);
+        expect(state.shown.map((d) => d.version)).toEqual(["old", "new"]);
+    });
+
+    test("a check for changes does not show the saved copy again", async () => {
+        const { state, load } = setup({
+            saved: savedDataset("old"),
+            responses: [file("old", MONDAY)],
+        });
+
+        expect(await load(false)).toBe(true);
+        expect(state.shown).toEqual([]);
+        expect(state.parses).toBe(0);
+    });
+
+    test("a failed download with a saved copy keeps the copy", async () => {
+        const { state, load } = setup({
+            saved: savedDataset("old"),
+            responses: [offline, serverError, offline, serverError],
+        });
+
+        expect(await load()).toBe(false);
+
+        expect(state.shown.map((d) => d.version)).toEqual(["old"]);
+        expect(state.saved!.dataset.version).toBe("old");
+        expect(state.saves).toBe(0);
+    });
+
+    test("a failed download without a saved copy reports the failure", async () => {
+        const { state, load } = setup({
+            responses: [offline, offline, offline, serverError],
+        });
+
+        expect(await load()).toBe(false);
+        expect(state.shown).toEqual([]);
+        expect(state.waits).toEqual([1000, 2000, 4000]);
+    });
+
+    test("a download that works on a later try is used", async () => {
+        const { state, load } = setup({
+            responses: [offline, () => new Response("{"), file("new", MONDAY)],
+        });
+
+        expect(await load()).toBe(true);
+        expect(state.shown.map((d) => d.version)).toEqual(["new"]);
+    });
+
+    test("copies prepared in another way or from another URL are not used", async () => {
+        for (const overrides of [
+            { preparedVersion: PREPARED_VERSION - 1 },
+            { url: "https://example.com/datasets/v4/30-days.json" },
+        ]) {
+            const { state, load } = setup({
+                saved: savedDataset("old", overrides),
+                responses: [file("new", MONDAY)],
+            });
+
+            expect(await load()).toBe(true);
+            expect(state.shown.map((d) => d.version)).toEqual(["new"]);
+            expect(state.saved!.dataset.version).toBe("new");
+        }
+    });
+
+    test("an unusable store does not stop the load", async () => {
+        const { state, environment, load } = setup({
+            responses: [file("new", MONDAY)],
+        });
+        environment.store.get = async () => {
+            throw new Error("blocked");
+        };
+        environment.store.set = async () => {
+            throw new Error("quota exceeded");
+        };
+
+        expect(await load()).toBe(true);
+        expect(state.shown.map((d) => d.version)).toEqual(["new"]);
+    });
+});

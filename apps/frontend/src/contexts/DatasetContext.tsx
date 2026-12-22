@@ -2,58 +2,76 @@ import {
     JSXElement,
     createContext,
     createEffect,
+    createSignal,
+    onCleanup,
+    untrack,
     useContext,
 } from "solid-js";
+import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import {
-    DATASET_VERSION,
-    Dataset,
-} from "@draftgap/core/src/models/dataset/Dataset";
-import { createQuery } from "@tanstack/solid-query";
+    browserDatasetEnvironment,
+    loadDataset,
+    type DatasetName,
+} from "../workers/load-dataset";
+import { startDatasetLoad } from "../workers/start-dataset-load";
 
-type DatasetName = "30-days" | "current-patch";
+function createDatasetLoader(name: DatasetName) {
+    const [dataset, setDataset] = createSignal<Dataset>();
+    const [hasFailed, setHasFailed] = createSignal(false);
+    let stopLoad: (() => void) | undefined;
 
-const fetchDataset = async (name: DatasetName) => {
-    const response = await fetch(
-        `https://bucket.draftgap.com/datasets/v${DATASET_VERSION}/${name}.json`,
-    );
-    if (!response.ok) {
-        throw new Error(`Failed to fetch dataset ${name}: ${response.status}`);
-    }
-    return (await response.json()) as Dataset;
-};
+    // The saved copy is shown immediately and checked against the server in the
+    // background, on every app load and when the network connection returns.
+    const load = () => {
+        if (stopLoad) return;
+        setHasFailed(false);
+        stopLoad = startDatasetLoad(
+            { name, showSaved: dataset() === undefined },
+            {
+                createWorker: () =>
+                    new Worker(
+                        new URL(
+                            "../workers/dataset.worker.ts",
+                            import.meta.url,
+                        ),
+                        { type: "module" },
+                    ),
+                loadHere: (request, onDataset) =>
+                    loadDataset(
+                        request,
+                        browserDatasetEnvironment(),
+                        onDataset,
+                    ),
+                onDataset: (dataset) => setDataset(() => dataset),
+                onDone: (succeeded) => {
+                    stopLoad = undefined;
+                    setHasFailed(!succeeded);
+                },
+            },
+        );
+    };
 
-// Solid Query keeps query results in a Solid store, which deep-walks plain
-// objects with `unwrap` on every update. For the 30-days dataset that takes
-// ~600ms, so wrap the dataset in a class instance, which the store skips.
-class DatasetRef {
-    constructor(readonly value: Dataset) {}
-}
+    untrack(load);
+    window.addEventListener("online", load);
+    onCleanup(() => {
+        window.removeEventListener("online", load);
+        stopLoad?.();
+    });
 
-// Module-level so the reference is stable and Solid Query memoizes the result.
-const selectDatasetRef = (dataset: Dataset) => new DatasetRef(dataset);
-
-function createDatasetQuery(name: DatasetName) {
-    return createQuery(() => ({
-        queryKey: ["dataset", DATASET_VERSION, name],
-        queryFn: () => fetchDataset(name),
-        select: selectDatasetRef,
-        // Persisted to IndexedDB (see index.tsx): the cached dataset is shown
-        // immediately and revalidated in the background on every app load.
-        gcTime: Infinity,
-        refetchOnWindowFocus: false,
-    }));
+    return {
+        dataset,
+        isError: () => hasFailed() && dataset() === undefined,
+    };
 }
 
 function createDatasetContext() {
-    const datasetQuery = createDatasetQuery("current-patch");
-    const dataset30DaysQuery = createDatasetQuery("30-days");
+    const currentPatch = createDatasetLoader("current-patch");
+    const last30Days = createDatasetLoader("30-days");
 
-    const dataset = () => datasetQuery.data?.value;
-    const dataset30Days = () => dataset30DaysQuery.data?.value;
+    const dataset = currentPatch.dataset;
+    const dataset30Days = last30Days.dataset;
 
-    const isError = () =>
-        (datasetQuery.isError && !datasetQuery.data) ||
-        (dataset30DaysQuery.isError && !dataset30DaysQuery.data);
+    const isError = () => currentPatch.isError() || last30Days.isError();
 
     const isLoaded = () =>
         dataset() !== undefined && dataset30Days() !== undefined;

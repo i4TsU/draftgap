@@ -9,10 +9,8 @@ import { setupAnalytics } from "./utils/analytics";
 import { TooltipProvider } from "./contexts/TooltipContext";
 import { Toaster } from "solid-toast";
 import { setupMobileVH } from "./utils/mobile";
-import { createDatasetPersister } from "./utils/dataset-persister";
-import { QueryClient } from "@tanstack/solid-query";
-import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client";
-import { del, get, set } from "idb-keyval";
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { del } from "idb-keyval";
 import { BuildProvider } from "./contexts/BuildContext";
 import { DraftViewProvider } from "./contexts/DraftViewContext";
 import { UserProvider } from "./contexts/UserContext";
@@ -28,22 +26,13 @@ setupAnalytics();
 
 const queryClient = new QueryClient();
 
-// IndexedDB instead of localStorage, the datasets are too large for it.
-const persister = createDatasetPersister({ get, set, del });
+// Earlier versions saved the datasets here as part of the query cache. They have
+// their own store now (see workers/load-dataset.ts), so free the space.
+del("query-cache").catch(() => {});
 
 render(
     () => (
-        <PersistQueryClientProvider
-            client={queryClient}
-            persistOptions={{
-                persister,
-                dehydrateOptions: {
-                    shouldDehydrateQuery: (query) =>
-                        query.queryKey[0] === "dataset" &&
-                        query.state.status === "success",
-                },
-            }}
-        >
+        <QueryClientProvider client={queryClient}>
             <UserProvider>
                 <DatasetProvider>
                     <TooltipProvider>
@@ -76,7 +65,7 @@ render(
                     </TooltipProvider>
                 </DatasetProvider>
             </UserProvider>
-        </PersistQueryClientProvider>
+        </QueryClientProvider>
     ),
     document.getElementById("root") as HTMLElement,
 );
