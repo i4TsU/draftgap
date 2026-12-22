@@ -25,6 +25,10 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - `bun typecheck` - TypeScript type checking (tsc --noEmit)
 - `bun test` - Run the core tests (synthetic data only)
 
+### Dataset Specific (apps/dataset)
+
+- `bun run test` - Run the tests of the measuring code (synthetic data only)
+
 ### Running Commands in Specific Packages
 
 - `bun run --filter @draftgap/frontend <command>` - Run command in frontend
@@ -119,6 +123,19 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   draft without the candidate once and adds each candidate's own rows. A test
   holds the result equal to one `analyzeDraft` per candidate; keep the row
   and summation order when changing either.
+- There are two matchup prior tables in `role-pair-priors.ts`.
+  `CENTRED_MATCHUP_PRIOR_GAMES` applies exactly when the 30-day dataset
+  carries `rankOffsets` (`rank-offsets.ts`), `MATCHUP_PRIOR_GAMES` when it
+  does not; pass `centred` to `getMatchupPriorGames` accordingly. Without
+  offsets the analysis must stay as it was.
+- `Dataset.rankOffsets` is in memory only and never published. Whoever loads
+  the dataset attaches it with `withRankOffsets(dataset,
+  fitRankOffsets(dataset))`, in a worker (the fit takes a few tenths of a
+  second) and before the dataset reaches the UI, so that a list is not shown
+  uncorrected and then reordered. `RANK_NEUTRAL_BASE` stays false until the
+  owner decides otherwise.
+- `apps/dataset/src/draft-model-check.ts` prints the model's assumptions
+  against a dataset. It has no pass or fail on purpose.
 - `Suggestion.evidence` is display data. `own` follows the risk setting,
   `measured` is always the medium level, and the error, the probability of
   being best and the verdict are defined on `measured`. They do not move with
