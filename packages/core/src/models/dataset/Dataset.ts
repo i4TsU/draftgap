@@ -4,6 +4,7 @@ import { RuneData, RunePathData, StatShardData } from "./RuneData";
 import { ItemData } from "./ItemData";
 import { ratingToWinrate, winrateToRating } from "../../rating/ratings";
 import { SummonerSpellData } from "./SummonerSpellData";
+import type { PackedPairStats } from "./PackedPairStats";
 
 export const DATASET_VERSION = "5";
 
@@ -11,6 +12,9 @@ export interface Dataset {
     version: string;
     date: string;
     championData: Record<string, ChampionData>;
+    // Only on datasets loaded by the app, where it replaces the matchup and
+    // synergy objects in championData (they are empty then). Use getStats.
+    pairs?: PackedPairStats;
 
     itemData: Record<number, ItemData>;
     runeData: Record<number, RuneData>;

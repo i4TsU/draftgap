@@ -1,4 +1,5 @@
 import { Dataset } from "../models/dataset/Dataset";
+import { pairStatsIndex } from "../models/dataset/PackedPairStats";
 import { Role } from "../models/Role";
 
 export function getStats(
@@ -37,6 +38,24 @@ export function getStats(
                 games: 0,
             }
         );
+    }
+
+    const { pairs } = dataset;
+    if (pairs) {
+        const champion = pairs.indexByChampion[championKey];
+        const champion2 = pairs.indexByChampion[matchupDuoChampionKey!];
+        if (champion === undefined || champion2 === undefined) {
+            return { wins: 0, games: 0 };
+        }
+        const at = pairStatsIndex(
+            pairs.championCount,
+            type,
+            champion,
+            role,
+            champion2,
+            matchupDuoRole!,
+        );
+        return { wins: pairs.wins[at], games: pairs.games[at] };
     }
 
     if (type === "matchup") {
