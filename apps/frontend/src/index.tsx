@@ -9,11 +9,9 @@ import { setupAnalytics } from "./utils/analytics";
 import { TooltipProvider } from "./contexts/TooltipContext";
 import { Toaster } from "solid-toast";
 import { setupMobileVH } from "./utils/mobile";
+import { createDatasetPersister } from "./utils/dataset-persister";
 import { QueryClient } from "@tanstack/solid-query";
-import {
-    PersistQueryClientProvider,
-    PersistedClient,
-} from "@tanstack/solid-query-persist-client";
+import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client";
 import { del, get, set } from "idb-keyval";
 import { BuildProvider } from "./contexts/BuildContext";
 import { DraftViewProvider } from "./contexts/DraftViewContext";
@@ -31,11 +29,7 @@ setupAnalytics();
 const queryClient = new QueryClient();
 
 // IndexedDB instead of localStorage, the datasets are too large for it.
-const persister = {
-    persistClient: (client: PersistedClient) => set("query-cache", client),
-    restoreClient: () => get<PersistedClient>("query-cache"),
-    removeClient: () => del("query-cache"),
-};
+const persister = createDatasetPersister({ get, set, del });
 
 render(
     () => (
