@@ -41,7 +41,11 @@ import { LolmixDisclosure } from "./LolmixDisclosure";
 import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
 import { LolmixRuneCard } from "./LolmixRuneCard";
 import { LolmixStageBar } from "./LolmixStageBar";
-import { lolmixBuildView, type LolmixBuildView } from "./lolmix-build";
+import {
+    lolmixBuildView,
+    lolmixInGameBuildView,
+    type LolmixBuildView,
+} from "./lolmix-build";
 import {
     LOLMIX_PHASES,
     LOLMIX_SKILL_EARLY_LEVELS,
@@ -435,17 +439,22 @@ const Recommendations: Component<{
 }> = (props) => {
     const { stage } = useLolClient();
     const { detailsOpen, setDetailsOpen, moreOpen, setMoreOpen } = useLolmix();
+    const buildView = createMemo(() =>
+        props.buildView && lolmixLayoutStage(stage()) === "game"
+            ? lolmixInGameBuildView(props.buildView)
+            : props.buildView,
+    );
     const layout = createMemo(() =>
         lolmixStageLayout({
             stage: lolmixLayoutStage(stage()),
             hasRunes: props.runeView !== undefined,
-            buildBlocks: lolmixAvailableBuildBlocks(props.buildView),
+            buildBlocks: lolmixAvailableBuildBlocks(buildView()),
         }),
     );
     const blockProps = () => ({
         data: props.data,
         dataset: props.dataset,
-        buildView: props.buildView,
+        buildView: buildView(),
         runeView: props.runeView,
         layout: layout(),
     });
