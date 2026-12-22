@@ -3,7 +3,7 @@ import {
     type Dataset,
 } from "@draftgap/core/src/models/dataset/Dataset";
 import { packPairStats } from "@draftgap/core/src/models/dataset/PackedPairStats";
-import { createStore, get, set } from "idb-keyval";
+import { createStore, del, get, set } from "idb-keyval";
 
 export type DatasetName = "30-days" | "current-patch";
 
@@ -136,4 +136,19 @@ export function browserDatasetEnvironment(): DatasetEnvironment {
         fetch: (url) => fetch(url),
         wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     };
+}
+
+/**
+ * Earlier versions saved the datasets in the default store, as part of the query
+ * cache. They have their own store now, so free the space.
+ *
+ * Async and never rejecting, because it runs before the app is rendered:
+ * without IndexedDB `del` throws at once, and the page would stay blank.
+ */
+export async function deleteOldDatasetCache() {
+    try {
+        await del("query-cache");
+    } catch {
+        // Nothing to free, or no IndexedDB.
+    }
 }

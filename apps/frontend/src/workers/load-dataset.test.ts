@@ -6,6 +6,7 @@ import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import {
     PREPARED_VERSION,
     datasetUrl,
+    deleteOldDatasetCache,
     loadDataset,
     type DatasetEnvironment,
     type DatasetName,
@@ -260,4 +261,28 @@ describe("loadDataset", () => {
         expect(await load()).toBe(true);
         expect(state.shown.map((d) => d.version)).toEqual(["new"]);
     });
+});
+
+// It runs before the app is rendered, so a throw here means a blank page.
+test("deleting the old cache does not fail without IndexedDB", async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+    try {
+        for (const indexedDB of [
+            undefined,
+            {
+                open: () => {
+                    throw new Error("access denied");
+                },
+            },
+        ]) {
+            Object.defineProperty(globalThis, "indexedDB", {
+                value: indexedDB,
+                configurable: true,
+            });
+            expect(await deleteOldDatasetCache()).toBeUndefined();
+        }
+    } finally {
+        if (original) Object.defineProperty(globalThis, "indexedDB", original);
+        else delete (globalThis as { indexedDB?: unknown }).indexedDB;
+    }
 });

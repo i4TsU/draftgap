@@ -10,7 +10,6 @@ import { TooltipProvider } from "./contexts/TooltipContext";
 import { Toaster } from "solid-toast";
 import { setupMobileVH } from "./utils/mobile";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { del } from "idb-keyval";
 import { BuildProvider } from "./contexts/BuildContext";
 import { DraftViewProvider } from "./contexts/DraftViewContext";
 import { UserProvider } from "./contexts/UserContext";
@@ -20,15 +19,14 @@ import { DatasetProvider } from "./contexts/DatasetContext";
 import { DraftFiltersProvider } from "./contexts/DraftFiltersContext";
 import { ExtraDraftAnalysisProvider } from "./contexts/ExtraDraftAnalysisContext";
 import { LolmixProvider } from "./contexts/LolmixContext";
+import { deleteOldDatasetCache } from "./workers/load-dataset";
 
 setupMobileVH();
 setupAnalytics();
 
 const queryClient = new QueryClient();
 
-// Earlier versions saved the datasets here as part of the query cache. They have
-// their own store now (see workers/load-dataset.ts), so free the space.
-del("query-cache").catch(() => {});
+deleteOldDatasetCache();
 
 render(
     () => (
