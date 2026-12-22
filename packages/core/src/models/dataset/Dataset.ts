@@ -4,6 +4,7 @@ import { RuneData, RunePathData, StatShardData } from "./RuneData";
 import { ItemData } from "./ItemData";
 import { ratingToWinrate, winrateToRating } from "../../rating/ratings";
 import { SummonerSpellData } from "./SummonerSpellData";
+import type { RankOffsets } from "./RankOffsets";
 
 export const DATASET_VERSION = "5";
 
@@ -17,6 +18,12 @@ export interface Dataset {
     runePathData: Record<number, RunePathData>;
     statShardData: Record<number, StatShardData>;
     summonerSpellData: Record<number, SummonerSpellData>;
+
+    // In memory only, never part of the published dataset files. Set on the
+    // 30-day dataset by its loader (withRankOffsets); the draft analysis
+    // corrects the matchup views when it is present and behaves as before
+    // when it is not.
+    rankOffsets?: RankOffsets;
 }
 
 export function deleteDatasetMatchupSynergyData(dataset: Dataset) {
