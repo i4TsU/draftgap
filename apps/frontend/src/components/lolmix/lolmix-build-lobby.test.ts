@@ -360,6 +360,19 @@ describe("boots and the core", () => {
         expect(boots({ pick_fits: "yes" })?.note).toBeUndefined();
     });
 
+    test("keeps shares over all games apart from boots chosen with the core", () => {
+        const shares = (chosen_among: string) =>
+            view({
+                boots: { ...(oldPlan.boots as Raw), chosen_among },
+                adaptations: [
+                    note({ item_ids: [12] }),
+                    note({ section: "item_2", item_ids: [23] }),
+                ],
+            }).adaptations.map((entry) => entry.otherPopulation);
+        expect(shares("core_games")).toEqual([true, false]);
+        expect(shares("all_games")).toEqual([false, false]);
+    });
+
     test("says when the boots are chosen among the games with the core", () => {
         const followed = boots(
             { pick_share: 0.69, pick_fits: true, options: [] },
@@ -412,13 +425,30 @@ describe("a lobby change", () => {
         ]);
     });
 
-    test("keeps the win-rate signal of the notes it replaces", () => {
-        expect(
+    test("keeps the win-rate signal of the notes it replaces and names its enemies", () => {
+        const signalled = (...signals: (string | null)[]) =>
             view({
                 lobby: lobbyBoots(),
-                adaptations: [note({ wr_signal: "better" }), note({})],
-            }).boots?.lobby?.wrSignal,
-        ).toBe("better");
+                adaptations: signals.map((wr_signal, index) =>
+                    note({
+                        wr_signal,
+                        ...(index > 0
+                            ? { slot: "top", enemy_champion_id: 122 }
+                            : {}),
+                    }),
+                ),
+            }).boots?.lobby;
+        // The signal is from the games against Zed, not from this lobby.
+        expect(signalled("better", null)?.wrSignal).toBe("better");
+        expect(
+            signalled("better", null)?.signalEnemies.map((e) => e.name),
+        ).toEqual(["Zed"]);
+        expect(
+            signalled("better", "better")?.signalEnemies.map((e) => e.name),
+        ).toEqual(["Zed", "Darius"]);
+        const divided = signalled("better", "worse");
+        expect(divided?.wrSignal).toBeUndefined();
+        expect(divided?.signalEnemies).toEqual([]);
     });
 
     test("is worded as uncertain when it is only leaning", () => {

@@ -163,6 +163,9 @@ export type LolmixBuildAdaptation = {
     wrDid: number | undefined;
     // The option's share once all known enemies are counted.
     lobbyShare?: number;
+    // The shares are from other games than those of the decision's own row, so
+    // the card leaves them to the tooltip.
+    otherPopulation?: boolean;
 };
 
 export type LolmixBuildView = {

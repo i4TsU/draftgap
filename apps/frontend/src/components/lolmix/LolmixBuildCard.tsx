@@ -18,17 +18,14 @@ import type {
 } from "./lolmix-build";
 import {
     lolmixAdaptationTitle,
+    lolmixJoinNames,
     lolmixShareShift,
     lolmixShortPercent,
     type LolmixBuildLobbyChange,
     type LolmixBuildLobbyItem,
     type LolmixBuildOptionVisual,
 } from "./lolmix-build-lobby";
-import {
-    LOLMIX_CONTRAST_TEXT,
-    LOLMIX_SHAPE_TEXT,
-    lolmixShapeTag,
-} from "./lolmix-evidence";
+import { LOLMIX_CONTRAST_TEXT, lolmixShapeTag } from "./lolmix-evidence";
 import {
     IconSize,
     ItemIcon,
@@ -389,6 +386,12 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                             class={cn("text-neutral-500", LABEL_TEXT[size()])}
                         >
                             Boots
+                            <Show when={boots()!.note?.kind === "follows"}>
+                                <span title={boots()!.note!.title}>
+                                    {" "}
+                                    {boots()!.note!.text}
+                                </span>
+                            </Show>
                         </span>
                         <ShapeTag spread={boots()} />
                         <Show when={!bootsInPath()}>
@@ -409,17 +412,6 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                                         size={size()}
                                     />
                                 </Show>
-                            </span>
-                        </Show>
-                        <Show when={boots()!.note?.kind === "follows"}>
-                            <span
-                                class={cn(
-                                    "text-neutral-500",
-                                    LABEL_TEXT[size()],
-                                )}
-                                title={boots()!.note!.title}
-                            >
-                                {boots()!.note!.text}
                             </span>
                         </Show>
                         <Alternatives>
@@ -507,10 +499,7 @@ export const BuildLaterRow: Component<RowProps> = (props) => {
                                         size() === "large" ? "w-11" : "w-9",
                                         LABEL_TEXT[size()],
                                     )}
-                                    title={
-                                        slot.shape &&
-                                        LOLMIX_SHAPE_TEXT[slot.shape].title
-                                    }
+                                    title={lolmixShapeTag(slot.shape)?.title}
                                 >
                                     {ordinal(slot.slot)}
                                     <Show when={slot.minute}>
@@ -583,7 +572,6 @@ export const BuildAdaptationsRow: Component<RowProps> = (props) => {
                     <For each={props.view.lobby?.undone}>
                         {(note) => (
                             <li>
-                                {" "}
                                 <Line size={size()} title={note.title} muted>
                                     <For each={note.options}>
                                         {(option) => (
@@ -763,7 +751,11 @@ const LobbyChange: Component<{
                         </For>
                     </span>
                 </Show>
-                <WrSignal signal={change().wrSignal} size={props.size} />
+                <WrSignal
+                    signal={change().wrSignal}
+                    enemies={change().signalEnemies}
+                    size={props.size}
+                />
             </Line>
         )}
     </Show>
@@ -805,7 +797,7 @@ const LobbyItems: Component<{
                             <Show when={!props.muted && entry.mainEnemy}>
                                 {(enemy) => (
                                     <span class="flex items-center gap-1 text-neutral-500">
-                                        vs
+                                        mostly vs
                                         <EnemyMark
                                             enemy={enemy()}
                                             size={props.size}
@@ -842,7 +834,6 @@ const SecondItem: Component<{
             </For>
             <span class="text-neutral-600">›</span>
         </span>
-        <ShapeTag spread={props.second} />
         <For
             each={[
                 props.second.pick,
@@ -859,6 +850,7 @@ const SecondItem: Component<{
                 />
             )}
         </For>
+        <ShapeTag spread={props.second} />
     </Line>
 );
 
@@ -1113,12 +1105,14 @@ const AdaptationNote: Component<{
                     <span class="text-neutral-400">{adaptation().label} </span>
                 </Show>
                 {adaptation().text}{" "}
-                <span class="text-neutral-500">
-                    {lolmixShareShift(
-                        adaptation().shareFrom,
-                        adaptation().shareTo,
-                    )}
-                </span>
+                <Show when={!adaptation().otherPopulation}>
+                    <span class="text-neutral-500">
+                        {lolmixShareShift(
+                            adaptation().shareFrom,
+                            adaptation().shareTo,
+                        )}
+                    </span>
+                </Show>
             </span>
             <WrSignal
                 signal={adaptation().wrSignal}
@@ -1142,6 +1136,9 @@ const AdaptationNote: Component<{
 const WrSignal: Component<{
     signal: "better" | "worse" | undefined;
     did?: number;
+    // Named where the line is about the whole lobby: the signal comes from the
+    // games against these enemies only.
+    enemies?: LolmixBuildEnemy[];
     size: LolmixBuildSize;
 }> = (props) => (
     <Show when={props.signal}>
@@ -1153,9 +1150,12 @@ const WrSignal: Component<{
                         ? "text-winrate-good"
                         : "text-winrate-meh",
                 )}
-                title={wrSignalTitle(signal(), props.did)}
+                title={wrSignalTitle(signal(), props.did, props.enemies)}
             >
-                {signal() === "better" ? "wins more here" : "wins less here"}
+                {signal() === "better" ? "wins more" : "wins less"}{" "}
+                {props.enemies?.length
+                    ? `vs ${lolmixJoinNames(props.enemies)}`
+                    : "here"}
             </span>
         )}
     </Show>
@@ -1319,13 +1319,21 @@ function wrFlagTitle(stats: LolmixBuildStats) {
 
 // The signal is a change in the option's gap to the other choices, not a
 // claim that it has the higher win rate.
-function wrSignalTitle(signal: "better" | "worse", did: number | undefined) {
+function wrSignalTitle(
+    signal: "better" | "worse",
+    did: number | undefined,
+    enemies: LolmixBuildEnemy[] = [],
+) {
+    const where =
+        enemies.length > 0
+            ? `in games vs ${lolmixJoinNames(enemies)}`
+            : "in this matchup";
     const direction = signal === "better" ? "higher" : "lower";
     const amount =
         did !== undefined
             ? `${Math.abs(did * 100).toFixed(1)} points ${direction}`
             : direction;
-    return `Relative to the other choices, the win rate of its players is ${amount} in this matchup than overall`;
+    return `Relative to the other choices, the win rate of its players is ${amount} ${where} than overall`;
 }
 
 // The path already shows the boots pick; the line below it is for the rest.

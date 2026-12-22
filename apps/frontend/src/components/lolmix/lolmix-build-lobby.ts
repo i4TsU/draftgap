@@ -47,8 +47,10 @@ export type LolmixBuildLobbyChange = LolmixBuildOptionVisual & {
     shares: string;
     // The enemies without whom nothing changes.
     restsOn: LolmixBuildEnemy[];
-    // Kept from the replaced notes when all that have a signal agree.
+    // Kept from the replaced notes when all that have a signal agree. It holds
+    // for the games against `signalEnemies`, not for the lobby.
     wrSignal: "better" | "worse" | undefined;
+    signalEnemies: LolmixBuildEnemy[];
     title: string;
 };
 
@@ -232,7 +234,14 @@ export function lolmixLobbyView(
 
     return {
         changes,
-        adaptations: kept.map((note) => planAdaptation(note, resolver)),
+        adaptations: kept.map((note) => ({
+            ...planAdaptation(note, resolver),
+            // The card then shows boots shares among the games with the core;
+            // a matchup page only has them over all games.
+            otherPopulation:
+                note.section === "boots" &&
+                plan.boots?.chosen_among === "core_games",
+        })),
         lobby: hasLobby ? lobby : undefined,
     };
 }
@@ -288,17 +297,17 @@ function lobbyChange(
     const pick = plan.lobby[section]?.options.find(
         (candidate) => lolmixOptionKey(candidate) === pickKey,
     );
-    const signals = new Set(
-        notes
-            .filter((note) => lolmixOptionKey(note) === lolmixOptionKey(change))
-            .map((note) => note.wr_signal)
-            .filter((signal) => signal !== undefined),
+    const signalled = notes.filter(
+        (note) =>
+            note.wr_signal && lolmixOptionKey(note) === lolmixOptionKey(change),
     );
+    const signals = new Set(signalled.map((note) => note.wr_signal));
+    const agreed = signals.size === 1;
     const title = [
         `Estimate for this lobby: ${option.label} ${lobbyShareText(change)}`,
         pick && `${optionVisual(pick, resolver).label} ${lobbyShareText(pick)}`,
         restsOn.length > 0
-            ? `Rests on ${joinNames(restsOn)}`
+            ? `Rests on ${lolmixJoinNames(restsOn)}`
             : "No single enemy decides it",
         change.confidence === "leaning" &&
             "Less certain: it may not hold for this lobby",
@@ -308,7 +317,12 @@ function lobbyChange(
         text: change.confidence === "supported" ? "leads" : "may lead",
         shares: risingShares(change),
         restsOn,
-        wrSignal: signals.size === 1 ? [...signals][0] : undefined,
+        wrSignal: agreed ? signalled[0].wr_signal : undefined,
+        signalEnemies: agreed
+            ? signalled.map((note) =>
+                  resolver.enemy(note.slot, note.enemy_champion_id),
+              )
+            : [],
         title: title.filter(Boolean).join(" · "),
     };
 }
@@ -553,7 +567,7 @@ function longPercent(value: number) {
     return `${(value * 100).toFixed(1)}%`;
 }
 
-function joinNames(enemies: LolmixBuildEnemy[]) {
+export function lolmixJoinNames(enemies: LolmixBuildEnemy[]) {
     const names = enemies.map((enemy) => enemy.name);
     if (names.length < 2) return names.join("");
     return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
