@@ -41,7 +41,11 @@ import { LolmixDisclosure } from "./LolmixDisclosure";
 import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
 import { LolmixRuneCard } from "./LolmixRuneCard";
 import { LolmixStageBar } from "./LolmixStageBar";
-import { lolmixBuildView, type LolmixBuildView } from "./lolmix-build";
+import {
+    lolmixBuildView,
+    lolmixInGameBuildView,
+    type LolmixBuildView,
+} from "./lolmix-build";
 import {
     LOLMIX_PHASES,
     LOLMIX_SKILL_EARLY_LEVELS,
@@ -81,6 +85,7 @@ import {
     type LolmixRowSize,
     type LolmixStageLayout,
 } from "./lolmix-layout";
+import { lolmixEnemyChip } from "./lolmix-matchup";
 import { lolmixRuneView, type LolmixRuneView } from "./lolmix-rune-recs";
 import { lolmixRuneVisuals } from "./lolmix-runes";
 
@@ -434,17 +439,22 @@ const Recommendations: Component<{
 }> = (props) => {
     const { stage } = useLolClient();
     const { detailsOpen, setDetailsOpen, moreOpen, setMoreOpen } = useLolmix();
+    const buildView = createMemo(() =>
+        props.buildView && lolmixLayoutStage(stage()) === "game"
+            ? lolmixInGameBuildView(props.buildView)
+            : props.buildView,
+    );
     const layout = createMemo(() =>
         lolmixStageLayout({
             stage: lolmixLayoutStage(stage()),
             hasRunes: props.runeView !== undefined,
-            buildBlocks: lolmixAvailableBuildBlocks(props.buildView),
+            buildBlocks: lolmixAvailableBuildBlocks(buildView()),
         }),
     );
     const blockProps = () => ({
         data: props.data,
         dataset: props.dataset,
-        buildView: props.buildView,
+        buildView: buildView(),
         runeView: props.runeView,
         layout: layout(),
     });
@@ -837,6 +847,7 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
             <For each={props.data.enemies}>
                 {(enemy) => {
                     const isLane = () => enemy.slot === "lane";
+                    const chip = () => lolmixEnemyChip(props.data, enemy);
                     return (
                         <span
                             class={cn(
@@ -845,6 +856,7 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
                                     ? "bg-opponent/15 font-medium text-red-200 ring-1 ring-opponent/40"
                                     : "bg-neutral-800/60 text-neutral-300",
                             )}
+                            title={chip().title}
                         >
                             <Show when={isLane()}>
                                 <span class="text-opponent">Lane</span>
@@ -853,6 +865,20 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
                             <span class="text-[10px] uppercase text-neutral-500">
                                 {lolmixLaneLabel(enemy.slot)}
                             </span>
+                            <Show when={chip().standing}>
+                                {(standing) => (
+                                    <span
+                                        class={cn(
+                                            "text-[11px] tabular-nums",
+                                            standing().direction === "higher"
+                                                ? "text-winrate-good"
+                                                : "text-winrate-meh",
+                                        )}
+                                    >
+                                        {standing().text}
+                                    </span>
+                                )}
+                            </Show>
                         </span>
                     );
                 }}

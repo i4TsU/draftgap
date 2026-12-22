@@ -93,7 +93,7 @@ export function lolmixAvailableBuildBlocks(
     // A boots-unknown note still renders the Core row.
     if (view.core || view.boots || view.coreNote) blocks.add("core");
     if (view.later.length > 0) blocks.add("later");
-    if (view.adaptations.length > 0) blocks.add("adaptations");
+    if (view.adaptations.length > 0 || view.lobby) blocks.add("adaptations");
     if (view.coreAlternatives.length > 0) blocks.add("alternatives");
     return blocks;
 }

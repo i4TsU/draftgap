@@ -3,25 +3,48 @@ import { cn } from "../../utils/style";
 import { ChampionIcon } from "../icons/ChampionIcon";
 import type {
     LolmixBuildAdaptation,
+    LolmixBuildBoots,
     LolmixBuildCore,
+    LolmixBuildEnemy,
     LolmixBuildItem,
     LolmixBuildItemOption,
+    LolmixBuildSecondItem,
+    LolmixBuildSkillChoice,
     LolmixBuildSkillSlot,
     LolmixBuildSpellOption,
+    LolmixBuildSpread,
     LolmixBuildStats,
     LolmixBuildView,
 } from "./lolmix-build";
+import {
+    lolmixAdaptationTitle,
+    lolmixJoinNames,
+    lolmixShareShift,
+    lolmixShortPercent,
+    type LolmixBuildLobbyChange,
+    type LolmixBuildLobbyItem,
+    type LolmixBuildOptionVisual,
+} from "./lolmix-build-lobby";
+import { LOLMIX_CONTRAST_TEXT, lolmixShapeTag } from "./lolmix-evidence";
 import {
     IconSize,
     ItemIcon,
     SkillBadge,
     SummonerSpellIcon,
 } from "./LolmixIcons";
+import { LolmixShapeTag } from "./LolmixShapeTag";
 
 // Build card rows. Popularity picks the build: icons come first, pick shares
 // and minutes are small text, win rate only shows as an up/down marker when
 // the gap is real, and sample sizes live in tooltips. Lay out inside a
 // container (480-1000 px wide); rows switch on container width, not viewport.
+//
+// What the plan adds to its picks stays quieter than the picks and renders
+// nothing when there is nothing to say: a "split"/"open" tag beside the name
+// of the decision, the words of a mark on the rare option worth a second look,
+// and muted lines under the row they belong to. The view model decides what is
+// worth saying and says each thing once; the in-game layout gets a shortened
+// view (lolmixInGameBuildView).
 
 // "large" is for the in-game layout, read at a glance from a second monitor.
 export type LolmixBuildSize = "compact" | "regular" | "large";
@@ -119,7 +142,7 @@ export const BuildSummonersRow: Component<RowProps> = (props) => {
     return (
         <Show when={props.view.summoners}>
             {(summoners) => (
-                <BuildRow label="Summoners" size={size()}>
+                <BuildRow label="Summoners" size={size()} spread={summoners()}>
                     <SpellOption
                         option={summoners().pick}
                         view={props.view}
@@ -138,7 +161,18 @@ export const BuildSummonersRow: Component<RowProps> = (props) => {
                                 />
                             )}
                         </For>
+                        <Show when={summoners().rare}>
+                            {(option) => (
+                                <SpellOption
+                                    option={option()}
+                                    view={props.view}
+                                    icon={SECONDARY_ICON[size()]}
+                                    size={size()}
+                                />
+                            )}
+                        </Show>
                     </Alternatives>
+                    <LobbyChange change={summoners().lobby} size={size()} />
                 </BuildRow>
             )}
         </Show>
@@ -151,55 +185,84 @@ export const BuildSkillsRow: Component<RowProps> = (props) => {
     return (
         <Show when={skills().sequence || skills().maxOrderSequence}>
             <BuildRow label="Skills" size={size()}>
-                <Show when={skills().sequence}>
-                    {(sequence) => (
-                        <div
-                            class="flex items-center gap-1"
-                            title={statsTitle(
-                                props.view,
-                                skills().start?.pick,
-                                "Levels 1-6",
-                            )}
-                        >
-                            <For each={sequence()}>
-                                {(slot, index) => (
-                                    <SkillBadge
-                                        slot={slot}
-                                        level={index() + 1}
-                                        size={PRIMARY_ICON[size()]}
-                                    />
-                                )}
-                            </For>
-                            <Share stats={skills().start?.pick} size={size()} />
-                        </div>
-                    )}
-                </Show>
-                <Show when={skills().maxOrderSequence}>
-                    {(order) => (
-                        <div
-                            class="flex items-center gap-1"
-                            title={statsTitle(
-                                props.view,
-                                skills().maxOrder?.pick,
-                                "Max order",
-                            )}
-                        >
-                            <span
-                                class={cn(
-                                    "text-neutral-500",
-                                    LABEL_TEXT[size()],
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+                    <Show when={skills().sequence}>
+                        {(sequence) => (
+                            <div
+                                class="flex items-center gap-1"
+                                title={statsTitle(
+                                    props.view,
+                                    skills().start?.pick,
+                                    "Levels 1-6",
                                 )}
                             >
-                                Max
-                            </span>
-                            <MaxOrder order={order()} size={size()} />
-                            <Share
-                                stats={skills().maxOrder?.pick}
-                                size={size()}
-                            />
-                        </div>
-                    )}
-                </Show>
+                                <For each={sequence()}>
+                                    {(slot, index) => (
+                                        <SkillBadge
+                                            slot={slot}
+                                            level={index() + 1}
+                                            size={PRIMARY_ICON[size()]}
+                                        />
+                                    )}
+                                </For>
+                                <Share
+                                    stats={skills().start?.pick}
+                                    size={size()}
+                                />
+                                <WrFlag
+                                    stats={skills().start?.pick}
+                                    size={size()}
+                                />
+                                <ShapeTag spread={skills().start} />
+                            </div>
+                        )}
+                    </Show>
+                    <OtherSkillOrder
+                        choice={skills().start}
+                        view={props.view}
+                        size={size()}
+                    />
+                </div>
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
+                    <Show when={skills().maxOrderSequence}>
+                        {(order) => (
+                            <div
+                                class="flex items-center gap-1"
+                                title={statsTitle(
+                                    props.view,
+                                    skills().maxOrder?.pick,
+                                    "Max order",
+                                )}
+                            >
+                                <span
+                                    class={cn(
+                                        "text-neutral-500",
+                                        LABEL_TEXT[size()],
+                                    )}
+                                >
+                                    Max
+                                </span>
+                                <MaxOrder order={order()} size={size()} />
+                                <Share
+                                    stats={skills().maxOrder?.pick}
+                                    size={size()}
+                                />
+                                <WrFlag
+                                    stats={skills().maxOrder?.pick}
+                                    size={size()}
+                                />
+                                <ShapeTag spread={skills().maxOrder} />
+                            </div>
+                        )}
+                    </Show>
+                    <OtherSkillOrder
+                        choice={skills().maxOrder}
+                        view={props.view}
+                        size={size()}
+                        separator="›"
+                    />
+                </div>
+                <LobbyChange change={skills().start?.lobby} size={size()} />
             </BuildRow>
         </Show>
     );
@@ -210,7 +273,7 @@ export const BuildStarterRow: Component<RowProps> = (props) => {
     return (
         <Show when={props.view.starter}>
             {(starter) => (
-                <BuildRow label="Starter" size={size()}>
+                <BuildRow label="Starter" size={size()} spread={starter()}>
                     <ItemOption
                         option={starter().pick}
                         view={props.view}
@@ -228,7 +291,18 @@ export const BuildStarterRow: Component<RowProps> = (props) => {
                                 />
                             )}
                         </For>
+                        <Show when={starter().rare}>
+                            {(option) => (
+                                <ItemOption
+                                    option={option()}
+                                    view={props.view}
+                                    icon={SECONDARY_ICON[size()]}
+                                    size={size()}
+                                />
+                            )}
+                        </Show>
                     </Alternatives>
+                    <LobbyChange change={starter().lobby} size={size()} />
                 </BuildRow>
             )}
         </Show>
@@ -253,7 +327,7 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
 
     return (
         <Show when={core() || boots() || props.view.coreNote}>
-            <BuildRow label="Core" size={size()}>
+            <BuildRow label="Core" size={size()} spread={core()}>
                 <Show
                     when={core()}
                     fallback={
@@ -275,13 +349,36 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                             core={current()}
                             view={props.view}
                             size={size()}
+                            bootsMisfit={boots()?.note?.kind === "rare"}
                         />
+                    )}
+                </Show>
+                <Show when={props.view.secondItem}>
+                    {(second) => (
+                        <SecondItem
+                            second={second()}
+                            view={props.view}
+                            size={size()}
+                        />
+                    )}
+                </Show>
+                <Show when={props.view.firstItem}>
+                    {(option) => (
+                        <Line size={size()}>
+                            <span class="text-neutral-500">First item</span>
+                            <ItemOption
+                                option={option()}
+                                view={props.view}
+                                icon={SECONDARY_ICON[size()]}
+                                size={size()}
+                                hideMinute
+                            />
+                        </Line>
                     )}
                 </Show>
                 <Show
                     when={
-                        boots() &&
-                        (!bootsInPath() || boots()!.alternatives.length)
+                        boots() && (!bootsInPath() || hasBootsRemark(boots()!))
                     }
                 >
                     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -289,7 +386,14 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                             class={cn("text-neutral-500", LABEL_TEXT[size()])}
                         >
                             Boots
+                            <Show when={boots()!.note?.kind === "follows"}>
+                                <span title={boots()!.note!.title}>
+                                    {" "}
+                                    {boots()!.note!.text}
+                                </span>
+                            </Show>
                         </span>
+                        <ShapeTag spread={boots()} />
                         <Show when={!bootsInPath()}>
                             <ItemOption
                                 option={boots()!.pick}
@@ -299,7 +403,16 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                             />
                         </Show>
                         <Show when={bootsInPath()}>
-                            <Share stats={boots()!.pick} size={size()} />
+                            <span class="flex items-center gap-1">
+                                <Share stats={boots()!.pick} size={size()} />
+                                {/* Older servers flag nearly every boot. */}
+                                <Show when={boots()!.shape}>
+                                    <WrFlag
+                                        stats={boots()!.pick}
+                                        size={size()}
+                                    />
+                                </Show>
+                            </span>
                         </Show>
                         <Alternatives>
                             <For each={boots()!.alternatives}>
@@ -312,8 +425,24 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                                     />
                                 )}
                             </For>
+                            <Show when={boots()!.rare}>
+                                {(option) => (
+                                    <ItemOption
+                                        option={option()}
+                                        view={props.view}
+                                        icon={SECONDARY_ICON[size()]}
+                                        size={size()}
+                                    />
+                                )}
+                            </Show>
                         </Alternatives>
                     </div>
+                    <BootsMisfit
+                        boots={boots()!}
+                        view={props.view}
+                        size={size()}
+                    />
+                    <LobbyChange change={boots()!.lobby} size={size()} />
                 </Show>
             </BuildRow>
         </Show>
@@ -353,6 +482,8 @@ export const BuildAlternativesRow: Component<RowProps> = (props) => {
     );
 };
 
+// Nearly every later slot is open, so a tag there would say nothing. Its
+// options are drawn at one size instead: common choices, not a ranking.
 export const BuildLaterRow: Component<RowProps> = (props) => {
     const size = () => rowSize(props.size, props.compact);
     return (
@@ -368,6 +499,7 @@ export const BuildLaterRow: Component<RowProps> = (props) => {
                                         size() === "large" ? "w-11" : "w-9",
                                         LABEL_TEXT[size()],
                                     )}
+                                    title={lolmixShapeTag(slot.shape)?.title}
                                 >
                                     {ordinal(slot.slot)}
                                     <Show when={slot.minute}>
@@ -387,7 +519,8 @@ export const BuildLaterRow: Component<RowProps> = (props) => {
                                             option={option}
                                             view={props.view}
                                             icon={
-                                                index() === 0
+                                                index() === 0 &&
+                                                slot.shape !== "open"
                                                     ? PRIMARY_ICON[size()]
                                                     : SECONDARY_ICON[size()]
                                             }
@@ -408,15 +541,52 @@ export const BuildLaterRow: Component<RowProps> = (props) => {
 export const BuildAdaptationsRow: Component<RowProps> = (props) => {
     const size = () => rowSize(props.size, props.compact);
     return (
-        <Show when={props.view.adaptations.length > 0}>
+        <Show when={props.view.adaptations.length > 0 || props.view.lobby}>
             <BuildRow label="Vs this draft" size={size()}>
                 <ul class="flex w-full flex-col gap-1">
+                    <LobbyItems
+                        label="More often here"
+                        items={props.view.lobby?.more}
+                        size={size()}
+                    />
                     <For each={props.view.adaptations}>
                         {(adaptation) => (
                             <AdaptationNote
                                 adaptation={adaptation}
                                 size={size()}
                             />
+                        )}
+                    </For>
+                    <LobbyItems
+                        label="Less often here"
+                        items={props.view.lobby?.less}
+                        size={size()}
+                        muted
+                    />
+                    <LobbyItems
+                        label="More often, in another build"
+                        items={props.view.lobby?.otherBuild}
+                        size={size()}
+                        muted
+                    />
+                    <For each={props.view.lobby?.undone}>
+                        {(note) => (
+                            <li>
+                                <Line size={size()} title={note.title} muted>
+                                    <For each={note.options}>
+                                        {(option) => (
+                                            <OptionIcons
+                                                option={option}
+                                                size={size()}
+                                                title={note.title}
+                                            />
+                                        )}
+                                    </For>
+                                    <span class="text-neutral-500">
+                                        {note.text}
+                                    </span>
+                                </Line>
+                            </li>
                         )}
                     </For>
                 </ul>
@@ -430,6 +600,7 @@ export const BuildAdaptationsRow: Component<RowProps> = (props) => {
 const BuildRow: Component<{
     label: string;
     size: LolmixBuildSize;
+    spread?: LolmixBuildSpread;
     children: JSX.Element;
 }> = (props) => (
     <section
@@ -442,11 +613,12 @@ const BuildRow: Component<{
     >
         <h4
             class={cn(
-                "font-semibold uppercase tracking-wide text-neutral-500 @md:pt-1",
+                "flex flex-wrap content-start items-center gap-x-1.5 gap-y-0.5 font-semibold uppercase tracking-wide text-neutral-500 @md:pt-1",
                 props.size === "large" ? "text-xs" : "text-[11px]",
             )}
         >
             {props.label}
+            <ShapeTag spread={props.spread} />
         </h4>
         <div
             class={cn(
@@ -459,6 +631,286 @@ const BuildRow: Component<{
             {props.children}
         </div>
     </section>
+);
+
+const ShapeTag: Component<{ spread: LolmixBuildSpread | undefined }> = (
+    props,
+) => <LolmixShapeTag shape={props.spread?.shape} />;
+
+// A quiet line of its own under the content of a row.
+const Line: Component<{
+    size: LolmixBuildSize;
+    title?: string;
+    muted?: boolean;
+    children: JSX.Element;
+}> = (props) => (
+    <div
+        class={cn(
+            "flex w-full flex-wrap items-center gap-x-2 gap-y-1",
+            LABEL_TEXT[props.size],
+        )}
+        classList={{ "[&_img]:opacity-60": props.muted }}
+        title={props.title}
+    >
+        {props.children}
+    </div>
+);
+
+const OptionIcons: Component<{
+    option: LolmixBuildOptionVisual;
+    size: LolmixBuildSize;
+    // The remark's own tooltip: an icon would otherwise hide it behind its name.
+    title?: string;
+}> = (props) => (
+    <span class="flex items-center gap-1">
+        <For each={props.option.items}>
+            {(item) => (
+                <BuildItemIcon
+                    item={item}
+                    size={SECONDARY_ICON[props.size]}
+                    title={props.title}
+                />
+            )}
+        </For>
+        <For each={props.option.spells}>
+            {(spell) => (
+                <SummonerSpellIcon
+                    spellId={spell.id}
+                    name={spell.name}
+                    src={spell.iconUrl}
+                    size={SECONDARY_ICON[props.size]}
+                    title={props.title}
+                />
+            )}
+        </For>
+        <For each={props.option.sequence}>
+            {(slot) => (
+                <SkillBadge
+                    slot={slot}
+                    size={SECONDARY_SKILL_ICON[props.size]}
+                    title={props.title}
+                />
+            )}
+        </For>
+    </span>
+);
+
+const EnemyMark: Component<{
+    enemy: LolmixBuildEnemy;
+    size: LolmixBuildSize;
+}> = (props) => (
+    <Show
+        when={props.enemy.championKey}
+        fallback={
+            <span
+                class={cn(
+                    "shrink-0 text-neutral-500",
+                    props.size === "large" ? "w-7 text-xs" : "w-6 text-[10px]",
+                )}
+            >
+                {props.enemy.slotLabel}
+            </span>
+        }
+    >
+        {(key) => (
+            <ChampionIcon
+                championKey={key()}
+                size={CHAMPION_ICON_PX[props.size]}
+            />
+        )}
+    </Show>
+);
+
+// Another option leads once all known enemies are counted.
+const LobbyChange: Component<{
+    change: LolmixBuildLobbyChange | undefined;
+    size: LolmixBuildSize;
+}> = (props) => (
+    <Show when={props.change}>
+        {(change) => (
+            <Line size={props.size} title={change().title}>
+                <span class="text-neutral-500">This lobby</span>
+                <OptionIcons
+                    option={change()}
+                    size={props.size}
+                    title={change().title}
+                />
+                <span class="text-neutral-300">
+                    {change().text}{" "}
+                    <span class="tabular-nums text-neutral-500">
+                        {change().shares}
+                    </span>
+                </span>
+                <Show when={change().restsOn.length > 0}>
+                    <span class="flex items-center gap-1 text-neutral-500">
+                        vs
+                        <For each={change().restsOn}>
+                            {(enemy) => (
+                                <EnemyMark enemy={enemy} size={props.size} />
+                            )}
+                        </For>
+                    </span>
+                </Show>
+                <WrSignal
+                    signal={change().wrSignal}
+                    enemies={change().signalEnemies}
+                    size={props.size}
+                />
+            </Line>
+        )}
+    </Show>
+);
+
+const LobbyItems: Component<{
+    label: string;
+    items: LolmixBuildLobbyItem[] | undefined;
+    size: LolmixBuildSize;
+    muted?: boolean;
+}> = (props) => (
+    <Show when={props.items?.length}>
+        <li>
+            <Line size={props.size} muted={props.muted}>
+                <span class="text-neutral-500">{props.label}</span>
+                <For each={props.items}>
+                    {(entry) => (
+                        <span
+                            class="flex items-center gap-1"
+                            title={entry.title}
+                        >
+                            <BuildItemIcon
+                                item={entry.item}
+                                size={SECONDARY_ICON[props.size]}
+                                title={entry.title}
+                            />
+                            <Show when={entry.shares}>
+                                <span
+                                    class={cn(
+                                        "tabular-nums",
+                                        props.muted
+                                            ? "text-neutral-500"
+                                            : "text-neutral-300",
+                                    )}
+                                >
+                                    {entry.shares}
+                                </span>
+                            </Show>
+                            <Show when={!props.muted && entry.mainEnemy}>
+                                {(enemy) => (
+                                    <span class="flex items-center gap-1 text-neutral-500">
+                                        mostly vs
+                                        <EnemyMark
+                                            enemy={enemy()}
+                                            size={props.size}
+                                        />
+                                    </span>
+                                )}
+                            </Show>
+                        </span>
+                    )}
+                </For>
+            </Line>
+        </li>
+    </Show>
+);
+
+const SecondItem: Component<{
+    second: LolmixBuildSecondItem;
+    view: LolmixBuildView;
+    size: LolmixBuildSize;
+}> = (props) => (
+    <Line size={props.size}>
+        <span
+            class="flex items-center gap-1 text-neutral-500"
+            title={props.second.title}
+        >
+            2nd after
+            <For each={props.second.first}>
+                {(item) => (
+                    <BuildItemIcon
+                        item={item}
+                        size={SECONDARY_ICON[props.size]}
+                    />
+                )}
+            </For>
+            <span class="text-neutral-600">›</span>
+        </span>
+        <For
+            each={[
+                props.second.pick,
+                ...props.second.alternatives,
+                ...(props.second.rare ? [props.second.rare] : []),
+            ]}
+        >
+            {(option) => (
+                <ItemOption
+                    option={option}
+                    view={props.view}
+                    icon={SECONDARY_ICON[props.size]}
+                    size={props.size}
+                />
+            )}
+        </For>
+        <ShapeTag spread={props.second} />
+    </Line>
+);
+
+const BootsMisfit: Component<{
+    boots: LolmixBuildBoots;
+    view: LolmixBuildView;
+    size: LolmixBuildSize;
+}> = (props) => (
+    <Show when={props.boots.note?.kind === "rare" && props.boots.note}>
+        {(note) => (
+            <Line size={props.size}>
+                <span class="text-amber-200/70" title={note().title}>
+                    {note().text}
+                </span>
+                <For each={note().options}>
+                    {(option) => (
+                        <ItemOption
+                            option={option}
+                            view={props.view}
+                            icon={SECONDARY_ICON[props.size]}
+                            size={props.size}
+                            hideMinute
+                        />
+                    )}
+                </For>
+            </Line>
+        )}
+    </Show>
+);
+
+// The one other skill order worth its space, as plain letters: a second row of
+// badges would compete with the pick.
+const OtherSkillOrder: Component<{
+    choice: LolmixBuildSkillChoice | undefined;
+    view: LolmixBuildView;
+    size: LolmixBuildSize;
+    separator?: string;
+}> = (props) => (
+    <Show when={props.choice?.shown}>
+        {(option) => (
+            <span
+                class={cn(
+                    "flex items-center gap-1 text-neutral-400",
+                    LABEL_TEXT[props.size],
+                )}
+                title={statsTitle(
+                    props.view,
+                    option(),
+                    option().sequence.join(props.separator ?? ""),
+                )}
+            >
+                <span class="text-neutral-600">or</span>
+                <span class="font-semibold tracking-wider">
+                    {option().sequence.join(props.separator ?? "")}
+                </span>
+                <Share stats={option()} size={props.size} />
+                <WrFlag stats={option()} size={props.size} />
+            </span>
+        )}
+    </Show>
 );
 
 const Alternatives: Component<{ children: JSX.Element }> = (props) => (
@@ -551,6 +1003,8 @@ const CorePath: Component<{
     core: LolmixBuildCore;
     view: LolmixBuildView;
     size: LolmixBuildSize;
+    // The boots shown in the path are hardly ever bought with this core.
+    bootsMisfit?: boolean;
 }> = (props) => {
     const path = () =>
         props.core.path.length > 0
@@ -583,6 +1037,11 @@ const CorePath: Component<{
                             <BuildItemIcon
                                 item={item}
                                 size={PRIMARY_ICON[props.size]}
+                                class={
+                                    props.bootsMisfit && item.isBoots
+                                        ? "opacity-60 outline-1 outline-dashed outline-offset-2 outline-amber-300/70"
+                                        : undefined
+                                }
                             />
                             <span
                                 class={cn(
@@ -633,85 +1092,33 @@ const AdaptationNote: Component<{
     return (
         <li
             class="flex flex-wrap items-center gap-x-2 gap-y-1"
-            title={adaptationTitle(adaptation())}
+            title={lolmixAdaptationTitle(adaptation())}
         >
-            <Show
-                when={adaptation().enemy.championKey}
-                fallback={
-                    <span
-                        class={cn(
-                            "shrink-0 text-neutral-500",
-                            props.size === "large"
-                                ? "w-7 text-xs"
-                                : "w-6 text-[10px]",
-                        )}
-                    >
-                        {adaptation().enemy.slotLabel}
-                    </span>
-                }
-            >
-                {(key) => (
-                    <ChampionIcon
-                        championKey={key()}
-                        size={CHAMPION_ICON_PX[props.size]}
-                    />
-                )}
-            </Show>
-            <span class="flex items-center gap-1">
-                <For each={adaptation().items}>
-                    {(item) => (
-                        <BuildItemIcon
-                            item={item}
-                            size={SECONDARY_ICON[props.size]}
-                        />
-                    )}
-                </For>
-                <For each={adaptation().spells}>
-                    {(spell) => (
-                        <SummonerSpellIcon
-                            spellId={spell.id}
-                            name={spell.name}
-                            src={spell.iconUrl}
-                            size={SECONDARY_ICON[props.size]}
-                        />
-                    )}
-                </For>
-                <For each={adaptation().sequence}>
-                    {(slot) => (
-                        <SkillBadge
-                            slot={slot}
-                            size={SECONDARY_SKILL_ICON[props.size]}
-                        />
-                    )}
-                </For>
-            </span>
+            <EnemyMark enemy={adaptation().enemy} size={props.size} />
+            <OptionIcons
+                option={adaptation()}
+                size={props.size}
+                title={lolmixAdaptationTitle(adaptation())}
+            />
             <span class={cn("text-neutral-300", NOTE_TEXT[props.size])}>
                 <Show when={props.size !== "compact"}>
                     <span class="text-neutral-400">{adaptation().label} </span>
                 </Show>
                 {adaptation().text}{" "}
-                <span class="text-neutral-500">
-                    {shortPercent(adaptation().shareFrom)}→
-                    {shortPercent(adaptation().shareTo)}
-                </span>
-            </span>
-            <Show when={adaptation().wrSignal}>
-                {(signal) => (
-                    <span
-                        class={cn(
-                            LABEL_TEXT[props.size],
-                            signal() === "better"
-                                ? "text-winrate-good"
-                                : "text-winrate-meh",
+                <Show when={!adaptation().otherPopulation}>
+                    <span class="text-neutral-500">
+                        {lolmixShareShift(
+                            adaptation().shareFrom,
+                            adaptation().shareTo,
                         )}
-                        title={wrSignalTitle(signal(), adaptation().wrDid)}
-                    >
-                        {signal() === "better"
-                            ? "does better here"
-                            : "does worse here"}
                     </span>
-                )}
-            </Show>
+                </Show>
+            </span>
+            <WrSignal
+                signal={adaptation().wrSignal}
+                did={adaptation().wrDid}
+                size={props.size}
+            />
             <Show when={adaptation().applied}>
                 <span
                     class={cn(
@@ -726,15 +1133,47 @@ const AdaptationNote: Component<{
     );
 };
 
+const WrSignal: Component<{
+    signal: "better" | "worse" | undefined;
+    did?: number;
+    // Named where the line is about the whole lobby: the signal comes from the
+    // games against these enemies only.
+    enemies?: LolmixBuildEnemy[];
+    size: LolmixBuildSize;
+}> = (props) => (
+    <Show when={props.signal}>
+        {(signal) => (
+            <span
+                class={cn(
+                    LABEL_TEXT[props.size],
+                    signal() === "better"
+                        ? "text-winrate-good"
+                        : "text-winrate-meh",
+                )}
+                title={wrSignalTitle(signal(), props.did, props.enemies)}
+            >
+                {signal() === "better" ? "wins more" : "wins less"}{" "}
+                {props.enemies?.length
+                    ? `vs ${lolmixJoinNames(props.enemies)}`
+                    : "here"}
+            </span>
+        )}
+    </Show>
+);
+
 const BuildItemIcon: Component<{
     item: LolmixBuildItem;
     size: IconSize;
+    title?: string;
+    class?: string;
 }> = (props) => (
     <ItemIcon
         itemId={props.item.id}
         name={props.item.name}
         src={props.item.iconUrl}
         size={props.size}
+        title={props.title}
+        class={props.class}
     />
 );
 
@@ -774,11 +1213,13 @@ const Share: Component<{
         <span
             class={cn("tabular-nums text-neutral-400", SHARE_TEXT[props.size])}
         >
-            {shortPercent(props.stats!.share!)}
+            {lolmixShortPercent(props.stats!.share!)}
         </span>
     </Show>
 );
 
+// The mark stands alone, except on the one or two options of a plan whose
+// popularity and results disagree: there it is spelled out.
 const WrFlag: Component<{
     stats: LolmixBuildStats | undefined;
     size: LolmixBuildSize;
@@ -787,6 +1228,7 @@ const WrFlag: Component<{
         {(flag) => (
             <span
                 class={cn(
+                    "flex items-center gap-1",
                     props.size === "large" ? "text-xs" : "text-[10px]",
                     flag() === "higher"
                         ? "text-winrate-good"
@@ -795,17 +1237,17 @@ const WrFlag: Component<{
                 title={wrFlagTitle(props.stats!)}
             >
                 {flag() === "higher" ? "▲" : "▼"}
+                <Show when={props.stats!.contrast}>
+                    {(contrast) => (
+                        <span>{LOLMIX_CONTRAST_TEXT[contrast()].label}</span>
+                    )}
+                </Show>
             </span>
         )}
     </Show>
 );
 
 // --- formatting ------------------------------------------------------------
-
-function shortPercent(value: number) {
-    if (value > 0 && value < 0.01) return "<1%";
-    return `${Math.round(value * 100)}%`;
-}
 
 function ordinal(slot: number) {
     if (slot === 1) return "1st";
@@ -825,7 +1267,7 @@ function coreOrderText(core: LolmixBuildCore, anyBoot: boolean) {
     if (core.pathShare === undefined || core.path.length === 0) {
         return undefined;
     }
-    const percent = shortPercent(core.pathShare);
+    const percent = lolmixShortPercent(core.pathShare);
     const bootsStep = core.path.findIndex((item) => item.isBoots);
     const short = `this order ${percent}`;
     if (bootsStep < 0) {
@@ -861,39 +1303,49 @@ function statsTitle(
     return parts.join(" · ");
 }
 
+// The gap is between the players of the options, not an effect of the option.
 function wrFlagTitle(stats: LolmixBuildStats) {
     const delta =
         stats.wrDelta !== undefined
-            ? ` (${stats.wrDelta > 0 ? "+" : ""}${(stats.wrDelta * 100).toFixed(1)} pts)`
+            ? ` (${stats.wrDelta > 0 ? "+" : ""}${(stats.wrDelta * 100).toFixed(1)} points)`
             : "";
+    if (stats.contrast) {
+        return `${LOLMIX_CONTRAST_TEXT[stats.contrast].title}${delta}`;
+    }
     return stats.wrFlag === "higher"
-        ? `Wins more than the other options${delta}`
-        : `Wins less than the other options${delta}`;
+        ? `Its players win more than those of the other choices${delta}`
+        : `Its players win less than those of the other choices${delta}`;
 }
 
 // The signal is a change in the option's gap to the other choices, not a
 // claim that it has the higher win rate.
-function wrSignalTitle(signal: "better" | "worse", did: number | undefined) {
+function wrSignalTitle(
+    signal: "better" | "worse",
+    did: number | undefined,
+    enemies: LolmixBuildEnemy[] = [],
+) {
+    const where =
+        enemies.length > 0
+            ? `in games vs ${lolmixJoinNames(enemies)}`
+            : "in this matchup";
+    const direction = signal === "better" ? "higher" : "lower";
     const amount =
         did !== undefined
-            ? `${Math.abs(did * 100).toFixed(1)} points ${signal}`
-            : signal;
-    return `Relative to the other choices, its win rate is ${amount} in this matchup than overall`;
+            ? `${Math.abs(did * 100).toFixed(1)} points ${direction}`
+            : direction;
+    return `Relative to the other choices, the win rate of its players is ${amount} ${where} than overall`;
 }
 
-function adaptationTitle(adaptation: LolmixBuildAdaptation) {
-    const parts = [
-        `${adaptation.sectionLabel}: ${adaptation.label}`,
-        `${(adaptation.shareFrom * 100).toFixed(1)}% overall → ${(
-            adaptation.shareTo * 100
-        ).toFixed(1)}% vs ${adaptation.enemy.name}`,
-    ];
-    if (adaptation.slotGames !== undefined) {
-        parts.push(
-            `${Math.round(adaptation.slotGames).toLocaleString()} games vs ${adaptation.enemy.name}`,
-        );
-    }
-    return parts.join(" · ");
+// The path already shows the boots pick; the line below it is for the rest.
+function hasBootsRemark(boots: LolmixBuildBoots) {
+    return Boolean(
+        boots.alternatives.length ||
+        boots.rare ||
+        boots.lobby ||
+        boots.note ||
+        (boots.shape && boots.pick.wrFlag) ||
+        lolmixShapeTag(boots.shape),
+    );
 }
 
 function compactItems(items: LolmixBuildItem[]) {

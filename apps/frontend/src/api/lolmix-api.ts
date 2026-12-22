@@ -6,6 +6,10 @@ import {
     type LolmixBuildPlan,
 } from "./lolmix-build-plan";
 import {
+    parseLolmixMatchupOutlook,
+    type LolmixMatchupOutlook,
+} from "./lolmix-matchup-outlook";
+import {
     parseLolmixRuneRecommendation,
     type LolmixRuneRecommendation,
 } from "./lolmix-rune-recommendation";
@@ -138,6 +142,7 @@ export type LolmixAnalyzeResponse = {
     // unreadable so older servers keep working.
     build_plan?: LolmixBuildPlan;
     rune_recommendation?: LolmixRuneRecommendation;
+    matchup_outlook?: LolmixMatchupOutlook;
 };
 
 export type LolmixServerError = {
@@ -662,6 +667,7 @@ export function parseLolmixResponse(
     const runeRecommendation = parseLolmixRuneRecommendation(
         record.rune_recommendation,
     );
+    const matchupOutlook = parseLolmixMatchupOutlook(record.matchup_outlook);
 
     return {
         schema_version: 1,
@@ -682,6 +688,7 @@ export function parseLolmixResponse(
         ...(runeRecommendation
             ? { rune_recommendation: runeRecommendation }
             : {}),
+        ...(matchupOutlook ? { matchup_outlook: matchupOutlook } : {}),
     };
 }
 

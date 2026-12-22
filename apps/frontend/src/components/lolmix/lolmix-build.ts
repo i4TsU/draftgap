@@ -4,7 +4,20 @@ import type {
     LolmixRecommendationEntry,
     LolmixRecommendationSection,
 } from "../../api/lolmix-api";
-import type { LolmixBuildPlan } from "../../api/lolmix-build-plan";
+import type {
+    LolmixBuildPlan,
+    LolmixPlanHighlight,
+} from "../../api/lolmix-build-plan";
+import {
+    lolmixBootsNote,
+    lolmixLobbyView,
+    lolmixOptionKey,
+    lolmixSkillSlots,
+    type LolmixBuildBootsNote,
+    type LolmixBuildLobbyChange,
+    type LolmixBuildLobbyView,
+} from "./lolmix-build-lobby";
+import type { LolmixContrast, LolmixShape } from "./lolmix-evidence";
 import {
     LOLMIX_PSEUDO_BOOT_IDS,
     lolmixLaneLabel,
@@ -14,6 +27,12 @@ import {
 // View model for the build card. It reads the server's `build_plan` when
 // present ("plan") and otherwise derives a popularity-first plan from the
 // legacy sections ("fallback"). Names and icons come from the dataset.
+//
+// What the plan says beyond its picks (how a choice is spread, points worth a
+// second look, what this lobby changes) is optional everywhere: a plan from an
+// older server, and most plans from a new one, leave those fields empty and
+// the card renders nothing for them. What the five enemies change is worked
+// out in lolmix-build-lobby.ts.
 
 export type LolmixBuildSkillSlot = "Q" | "W" | "E" | "R";
 export type LolmixBuildWrFlag = "higher" | "lower";
@@ -36,8 +55,17 @@ export type LolmixBuildStats = {
     wr: number | undefined;
     n: number | undefined;
     wrDelta: number | undefined;
-    // Set only when the win-rate gap is material and significant (plan only).
+    // Set only when the win-rate gap goes beyond the usual spread for this
+    // kind of decision (plan only).
     wrFlag: LolmixBuildWrFlag | undefined;
+    // Set on the one or two options whose results and popularity point in
+    // different directions. It restates the flag, so it is shown as the words
+    // of that mark and never as a second remark.
+    contrast?: LolmixContrast;
+};
+
+export type LolmixBuildSpread = {
+    shape?: LolmixShape;
 };
 
 export type LolmixBuildItemOption = LolmixBuildStats & {
@@ -63,11 +91,31 @@ export type LolmixBuildEnemy = {
     name: string;
 };
 
-export type LolmixBuildChoice<T> = {
+export type LolmixBuildChoice<T> = LolmixBuildSpread & {
     pick: T;
     alternatives: T[];
     // Set when an automatic matchup swap replaced the base pick.
     pickedFor: LolmixBuildEnemy | undefined;
+    // An option worth a second look that is too rare to be an alternative.
+    rare?: T;
+    // Another option leads once all known enemies are counted.
+    lobby?: LolmixBuildLobbyChange;
+};
+
+export type LolmixBuildSkillChoice =
+    LolmixBuildChoice<LolmixBuildSkillOption> & {
+        // The one other order worth its space beside the pick.
+        shown?: LolmixBuildSkillOption;
+    };
+
+export type LolmixBuildBoots = LolmixBuildChoice<LolmixBuildItemOption> & {
+    note?: LolmixBuildBootsNote;
+};
+
+// The second completed item among games that opened with `first`.
+export type LolmixBuildSecondItem = LolmixBuildChoice<LolmixBuildItemOption> & {
+    first: LolmixBuildItem[];
+    title: string;
 };
 
 export type LolmixBuildPathItem = LolmixBuildItem & {
@@ -75,18 +123,19 @@ export type LolmixBuildPathItem = LolmixBuildItem & {
     isBoots: boolean;
 };
 
-export type LolmixBuildCore = LolmixBuildStats & {
-    // The two non-boots core items in their usual order.
-    items: LolmixBuildItem[];
-    minutes: (number | undefined)[];
-    // 1-3 when boots usually come within the first three items.
-    bootsPosition: number | undefined;
-    // Most common ordered first three items including boots.
-    path: LolmixBuildPathItem[];
-    pathShare: number | undefined;
-};
+export type LolmixBuildCore = LolmixBuildStats &
+    LolmixBuildSpread & {
+        // The two non-boots core items in their usual order.
+        items: LolmixBuildItem[];
+        minutes: (number | undefined)[];
+        // 1-3 when boots usually come within the first three items.
+        bootsPosition: number | undefined;
+        // Most common ordered first three items including boots.
+        path: LolmixBuildPathItem[];
+        pathShare: number | undefined;
+    };
 
-export type LolmixBuildLaterSlot = {
+export type LolmixBuildLaterSlot = LolmixBuildSpread & {
     slot: number;
     minute: number | undefined;
     options: LolmixBuildItemOption[];
@@ -112,6 +161,11 @@ export type LolmixBuildAdaptation = {
     // overall (fraction). The signal is set only when that change is real.
     wrSignal: "better" | "worse" | undefined;
     wrDid: number | undefined;
+    // The option's share once all known enemies are counted.
+    lobbyShare?: number;
+    // The shares are from other games than those of the decision's own row, so
+    // the card leaves them to the tooltip.
+    otherPopulation?: boolean;
 };
 
 export type LolmixBuildView = {
@@ -128,21 +182,29 @@ export type LolmixBuildView = {
     // Recommended summoner pair as spell keys (e.g. [4, 14]).
     summonerSpellIds: number[] | undefined;
     skills: {
-        start: LolmixBuildChoice<LolmixBuildSkillOption> | undefined;
-        maxOrder: LolmixBuildChoice<LolmixBuildSkillOption> | undefined;
+        start: LolmixBuildSkillChoice | undefined;
+        maxOrder: LolmixBuildSkillChoice | undefined;
         // Level 1-6 skill sequence and max order of the recommendation.
         sequence: LolmixBuildSkillSlot[] | undefined;
         maxOrderSequence: LolmixBuildSkillSlot[] | undefined;
     };
     starter: LolmixBuildChoice<LolmixBuildItemOption> | undefined;
-    boots: LolmixBuildChoice<LolmixBuildItemOption> | undefined;
+    boots: LolmixBuildBoots | undefined;
     core: LolmixBuildCore | undefined;
     // Why the plan has no core: "boots_unknown" when the boots table was
     // missing, so boots could not be told apart from core items.
     coreNote?: "boots_unknown";
     coreAlternatives: LolmixBuildCore[];
+    // Set only when it shows a choice the listed cores do not.
+    secondItem?: LolmixBuildSecondItem;
+    // A first item worth a second look; the card has no row for first items.
+    firstItem?: LolmixBuildItemOption;
     later: LolmixBuildLaterSlot[];
+    // Notes about one enemy that still hold for the whole lobby and are not
+    // already told by a lobby change or by `lobby`.
     adaptations: LolmixBuildAdaptation[];
+    // What the whole lobby changes besides the picks; undefined when nothing.
+    lobby?: LolmixBuildLobbyView["lobby"];
 };
 
 export const LOLMIX_BUILD_ENEMIES_TOTAL = 5;
@@ -159,13 +221,6 @@ const LOLMIX_EARLY_R_PICK_RATE = 0.2;
 
 const NO_BOOTS_ITEM_ID = 9999;
 const DDRAGON_CDN = "https://ddragon.leagueoflegends.com/cdn";
-
-const ADAPTATION_SECTION_LABELS: Record<string, string> = {
-    summoners: "Summoners",
-    skills_start: "Skills",
-    starter: "Starter",
-    boots: "Boots",
-};
 
 export function lolmixBuildView(
     data: LolmixAnalyzeResponse,
@@ -184,7 +239,6 @@ export function lolmixBuildView(
 
 // --- plan ------------------------------------------------------------------
 
-type LolmixPlanAdaptation = LolmixBuildPlan["adaptations"][number];
 type LolmixPlanCore = NonNullable<LolmixBuildPlan["core"]>;
 type LolmixPlanItemOption = NonNullable<LolmixBuildPlan["starter"]>["pick"];
 type LolmixPlanSpellOption = NonNullable<LolmixBuildPlan["summoners"]>["pick"];
@@ -196,6 +250,7 @@ type LolmixPlanOptionStats = Pick<
     "share" | "wr" | "n" | "wr_delta" | "wr_flag"
 >;
 type LolmixPlanChoice<T> = {
+    shape?: LolmixShape;
     pick: T;
     alternatives: T[];
     pick_source?: { slot: string; enemy_champion_id?: number };
@@ -204,13 +259,14 @@ type LolmixPlanChoice<T> = {
 function planView(
     data: LolmixAnalyzeResponse,
     plan: LolmixBuildPlan,
-    resolver: Resolver,
+    resolver: LolmixBuildResolver,
 ): LolmixBuildView {
     const choice = <T, U>(
         value: LolmixPlanChoice<T> | undefined,
         map: (option: T) => U,
     ): LolmixBuildChoice<U> | undefined =>
         value && {
+            ...planSpread(value),
             pick: map(value.pick),
             alternatives: value.alternatives.map(map),
             pickedFor: value.pick_source
@@ -232,12 +288,56 @@ function planView(
     });
     const skillOption = (option: LolmixPlanSkillOption) => ({
         ...planStats(option),
-        sequence: skillSlots(option.sequence),
+        sequence: lolmixSkillSlots(option.sequence),
     });
 
-    const summoners = choice(plan.summoners, spellOption);
-    const start = choice(plan.skills?.start, skillOption);
-    const maxOrder = choice(plan.skills?.max_order, skillOption);
+    const highlightOn = (section: LolmixPlanHighlight["section"]) =>
+        plan.highlights.find((highlight) => highlight.section === section);
+    const rareItem = (point: LolmixPlanHighlight) =>
+        point.item_ids &&
+        itemOption({ ...point, item_ids: point.item_ids, minute: undefined });
+
+    const lobby = lolmixLobbyView(plan, resolver);
+    const summoners = withLobby(
+        withHighlight(
+            choice(plan.summoners, spellOption),
+            highlightOn("summoners"),
+            (point) =>
+                point.spell_ids &&
+                spellOption({ ...point, spell_ids: point.spell_ids }),
+        ),
+        lobby.changes.summoners,
+    );
+    const start = withLobby(
+        skillChoice(
+            choice(plan.skills?.start, skillOption),
+            highlightOn("skills_start"),
+            skillOption,
+        ),
+        lobby.changes.skills_start,
+    );
+    const maxOrder = skillChoice(
+        choice(plan.skills?.max_order, skillOption),
+        highlightOn("skills_max_order"),
+        skillOption,
+    );
+    const starter = withLobby(
+        withHighlight(
+            choice(plan.starter, itemOption),
+            highlightOn("starter"),
+            rareItem,
+        ),
+        lobby.changes.starter,
+    );
+    const boots = withLobby(
+        withHighlight(
+            choice(plan.boots, itemOption),
+            highlightOn("boots"),
+            rareItem,
+        ),
+        lobby.changes.boots,
+    );
+    const firstItem = highlightOn("first_item");
     const bootIds = new Set(
         [plan.boots?.pick, ...(plan.boots?.alternatives ?? [])].flatMap(
             (option) => option?.item_ids ?? [],
@@ -260,8 +360,11 @@ function planView(
             sequence: start?.pick.sequence,
             maxOrderSequence: maxOrder?.pick.sequence,
         },
-        starter: choice(plan.starter, itemOption),
-        boots: choice(plan.boots, itemOption),
+        starter,
+        boots: boots && {
+            ...boots,
+            note: lolmixBootsNote(plan.boots, itemOption),
+        },
         core: plan.core && planCore(plan.core, resolver, bootIds),
         coreNote:
             !plan.core && plan.notes.includes("core_omitted_boots_unknown")
@@ -270,14 +373,248 @@ function planView(
         coreAlternatives: plan.core_alternatives.map((core) =>
             planCore(core, resolver, bootIds),
         ),
+        secondItem: planSecondItem(
+            plan,
+            withHighlight(
+                choice(plan.second_after_first, itemOption),
+                highlightOn("second_after_first"),
+                rareItem,
+            ),
+            resolver,
+        ),
+        firstItem:
+            firstItem?.item_ids &&
+            withContrast(
+                itemOption({
+                    ...firstItem,
+                    item_ids: firstItem.item_ids,
+                    minute: undefined,
+                }),
+                firstItem,
+            ),
         later: plan.later.map((slot) => ({
+            ...planSpread(slot),
             slot: slot.slot,
             minute: slot.minute,
             options: slot.options.map(itemOption),
         })),
-        adaptations: plan.adaptations.map((adaptation) =>
-            planAdaptation(adaptation, resolver),
+        adaptations: lobby.adaptations,
+        lobby: lobby.lobby,
+    };
+}
+
+function planSpread(value: { shape?: LolmixShape }): LolmixBuildSpread {
+    return {
+        shape: value.shape,
+    };
+}
+
+function withLobby<T extends object>(
+    value: T | undefined,
+    lobby: LolmixBuildLobbyChange | undefined,
+) {
+    return value && { ...value, lobby };
+}
+
+function withContrast<T extends LolmixBuildStats>(
+    option: T,
+    highlight: LolmixPlanHighlight,
+): T {
+    return {
+        ...option,
+        contrast: highlight.type,
+        wrFlag:
+            option.wrFlag ??
+            (highlight.type === "popular_weaker" ? "lower" : "higher"),
+    };
+}
+
+type KeyedOption = LolmixBuildStats & {
+    items?: LolmixBuildItem[];
+    spellIds?: number[];
+    sequence?: LolmixBuildSkillSlot[];
+};
+
+function optionKey(option: KeyedOption) {
+    return lolmixOptionKey({
+        item_ids: option.items?.map((item) => item.id),
+        spell_ids: option.spellIds,
+        sequence: option.sequence?.join(""),
+    });
+}
+
+// Puts a highlight where the card already shows its option, as the words of
+// that option's mark. Only an option the card does not list becomes an extra
+// entry.
+function withHighlight<T extends KeyedOption>(
+    value: LolmixBuildChoice<T> | undefined,
+    highlight: LolmixPlanHighlight | undefined,
+    toOption: (highlight: LolmixPlanHighlight) => T | undefined,
+): LolmixBuildChoice<T> | undefined {
+    if (!value || !highlight) return value;
+    const key = lolmixOptionKey(highlight);
+    const mark = (option: T) =>
+        optionKey(option) === key ? withContrast(option, highlight) : option;
+    const listed = [value.pick, ...value.alternatives].some(
+        (option) => optionKey(option) === key,
+    );
+    const extra = listed ? undefined : toOption(highlight);
+    return {
+        ...value,
+        pick: mark(value.pick),
+        alternatives: value.alternatives.map(mark),
+        rare: extra && withContrast(extra, highlight),
+    };
+}
+
+// The skills row has room for one other order: a marked one first, otherwise
+// the most played one when the choice is a real one.
+function skillChoice(
+    value: LolmixBuildChoice<LolmixBuildSkillOption> | undefined,
+    highlight: LolmixPlanHighlight | undefined,
+    toOption: (
+        option: LolmixPlanOptionStats & { sequence: string },
+    ) => LolmixBuildSkillOption,
+): LolmixBuildSkillChoice | undefined {
+    if (!value) return;
+    if (value.shape === undefined) {
+        // Older servers flag most options, and the card never showed their
+        // flags on skills.
+        const plain = (option: LolmixBuildSkillOption) => ({
+            ...option,
+            wrFlag: undefined,
+        });
+        return {
+            ...value,
+            pick: plain(value.pick),
+            alternatives: value.alternatives.map(plain),
+        };
+    }
+    const marked = withHighlight(value, highlight, (point) =>
+        point.sequence !== undefined
+            ? toOption({ ...point, sequence: point.sequence })
+            : undefined,
+    )!;
+    const real = value.shape === "split" || value.shape === "open";
+    return {
+        ...marked,
+        shown:
+            marked.rare ??
+            marked.alternatives.find((option) => option.contrast) ??
+            marked.alternatives.find((option) => option.wrFlag) ??
+            (real ? marked.alternatives[0] : undefined),
+    };
+}
+
+// The core rows already show pairs of items with their share of all games.
+// The second item given the first is worth a line only when it holds a pair
+// they do not, or when it is itself a real choice.
+function planSecondItem(
+    plan: LolmixBuildPlan,
+    second: LolmixBuildChoice<LolmixBuildItemOption> | undefined,
+    resolver: LolmixBuildResolver,
+): LolmixBuildSecondItem | undefined {
+    const firstIds = plan.second_after_first?.first_item_ids;
+    if (!second || !firstIds || !plan.core) return;
+    const pair = (ids: number[]) => [...ids].sort((a, b) => a - b).join("_");
+    const listed = new Set(
+        [plan.core, ...plan.core_alternatives].map((core) =>
+            pair(core.item_ids),
         ),
+    );
+    const options = [second.pick, ...second.alternatives];
+    const unlisted = options.some(
+        (option) =>
+            !listed.has(
+                pair([...firstIds, ...option.items.map((item) => item.id)]),
+            ),
+    );
+    const realChoice =
+        second.alternatives.length > 0 &&
+        (second.shape === "split" || second.shape === "open");
+    const point = second.rare ?? options.find((option) => option.contrast);
+    if (!unlisted && !realChoice && !point) return;
+
+    const first = firstIds.map(resolver.item);
+    const name = first.map((item) => item.name).join(" + ");
+    const games = plan.second_after_first?.games;
+    const quest =
+        plan.first_item?.support_quest === true &&
+        pair(plan.first_item.pick.item_ids) === pair(firstIds);
+    return {
+        ...second,
+        first,
+        title: [
+            quest
+                ? `Next item after the quest upgrade ${name}`
+                : `Second item in games that opened with ${name}`,
+            games !== undefined
+                ? `${Math.round(games).toLocaleString()} games`
+                : undefined,
+        ]
+            .filter(Boolean)
+            .join(" · "),
+    };
+}
+
+// What the in-game layout leaves out. It is read at a glance, so it gets at
+// most one line the older card did not have, the most useful one: boots that
+// do not go with the core, then boots this lobby favours, then items bought
+// more often in it. Decisions that are over by then lose their remarks.
+export function lolmixInGameBuildView(view: LolmixBuildView): LolmixBuildView {
+    const quiet = <T extends LolmixBuildStats, C extends LolmixBuildChoice<T>>(
+        value: C | undefined,
+    ): C | undefined =>
+        value && {
+            ...value,
+            pick: { ...value.pick, contrast: undefined },
+            alternatives: value.alternatives.map((option) => ({
+                ...option,
+                contrast: undefined,
+            })),
+            rare: undefined,
+            lobby: undefined,
+        };
+    const decided = <
+        T extends LolmixBuildStats,
+        C extends LolmixBuildChoice<T>,
+    >(
+        value: C | undefined,
+    ): C | undefined => {
+        const out = quiet<T, C>(value);
+        return out && { ...out, shape: undefined, shown: undefined };
+    };
+    const misfit = view.boots?.note?.kind === "rare";
+    const bootsChange = misfit ? undefined : view.boots?.lobby;
+    const boots = quiet<LolmixBuildItemOption, LolmixBuildBoots>(view.boots);
+    const more = misfit || bootsChange ? [] : (view.lobby?.more ?? []);
+
+    return {
+        ...view,
+        summoners: decided<
+            LolmixBuildSpellOption,
+            LolmixBuildChoice<LolmixBuildSpellOption>
+        >(view.summoners),
+        skills: {
+            ...view.skills,
+            start: decided<LolmixBuildSkillOption, LolmixBuildSkillChoice>(
+                view.skills.start,
+            ),
+            maxOrder: decided<LolmixBuildSkillOption, LolmixBuildSkillChoice>(
+                view.skills.maxOrder,
+            ),
+        },
+        starter: decided<
+            LolmixBuildItemOption,
+            LolmixBuildChoice<LolmixBuildItemOption>
+        >(view.starter),
+        boots: boots && { ...boots, lobby: bootsChange },
+        secondItem: undefined,
+        firstItem: undefined,
+        lobby:
+            more.length > 0
+                ? { more, less: [], otherBuild: undefined, undone: [] }
+                : undefined,
     };
 }
 
@@ -293,11 +630,12 @@ function planStats(option: LolmixPlanOptionStats): LolmixBuildStats {
 
 function planCore(
     core: LolmixPlanCore,
-    resolver: Resolver,
+    resolver: LolmixBuildResolver,
     bootIds: ReadonlySet<number>,
 ): LolmixBuildCore {
     return {
         ...planStats(core),
+        ...planSpread(core),
         items: core.item_ids.map(resolver.item),
         minutes: core.minutes,
         bootsPosition: core.boots_position,
@@ -312,57 +650,11 @@ function planCore(
     };
 }
 
-function planAdaptation(
-    adaptation: LolmixPlanAdaptation,
-    resolver: Resolver,
-): LolmixBuildAdaptation {
-    const enemy = resolver.enemy(adaptation.slot, adaptation.enemy_champion_id);
-    const items = (adaptation.item_ids ?? []).map(resolver.item);
-    const spells = (adaptation.spell_ids ?? []).map(resolver.spell);
-    const sequence = adaptation.sequence ? skillSlots(adaptation.sequence) : [];
-    const label =
-        items.map((item) => item.name).join(" + ") ||
-        spells.map((spell) => spell.name).join(" + ") ||
-        sequence.join("");
-    const verb =
-        adaptation.kind === "swap" || adaptation.top_in_matchup
-            ? "top pick"
-            : adaptation.kind === "more"
-              ? "more common"
-              : "less common";
-
-    return {
-        section: adaptation.section,
-        sectionLabel: adaptationSectionLabel(adaptation.section),
-        enemy,
-        kind: adaptation.kind,
-        applied: adaptation.applied,
-        items,
-        spells,
-        sequence,
-        label,
-        text: `${verb} vs ${enemy.name}`,
-        shareFrom: adaptation.share_from,
-        shareTo: adaptation.share_to,
-        n: adaptation.n,
-        slotGames: adaptation.slot_games,
-        wrSignal: adaptation.wr_signal,
-        wrDid: adaptation.wr_did,
-    };
-}
-
-function adaptationSectionLabel(section: string) {
-    const known = ADAPTATION_SECTION_LABELS[section];
-    if (known) return known;
-    const slot = /^item_(\d+)$/.exec(section)?.[1];
-    return slot ? `Item ${slot}` : section;
-}
-
 // --- fallback (older servers) ----------------------------------------------
 
 function fallbackView(
     data: LolmixAnalyzeResponse,
-    resolver: Resolver,
+    resolver: LolmixBuildResolver,
 ): LolmixBuildView {
     const section = (name: string) =>
         data.sections.find((candidate) => candidate.name === name);
@@ -397,7 +689,7 @@ function fallbackView(
         section("skill_order"),
         LOLMIX_FALLBACK_ALT_MIN_SHARE,
         (entry) => {
-            const sequence = skillSlots(entry.name.trim().toUpperCase());
+            const sequence = lolmixSkillSlots(entry.name.trim().toUpperCase());
             if (sequence.length === 0) return;
             return { ...entryStats(entry), sequence };
         },
@@ -526,7 +818,7 @@ function entryStats(entry: LolmixRecommendationEntry): LolmixBuildStats {
 
 function fallbackItemOption(
     entry: LolmixRecommendationEntry,
-    resolver: Resolver,
+    resolver: LolmixBuildResolver,
 ): LolmixBuildItemOption | undefined {
     const ids = decodeCompositeIds(entry.id);
     if (!ids) return;
@@ -558,7 +850,7 @@ function fallbackCores(
     data: LolmixAnalyzeResponse,
     bootIds: ReadonlySet<number>,
     bootsPickId: number | undefined,
-    resolver: Resolver,
+    resolver: LolmixBuildResolver,
 ): LolmixBuildCore[] {
     const fullBuild = data.sections.find(
         (section) => section.name === "full_build",
@@ -639,7 +931,7 @@ function fallbackCores(
 function firstTwoItemsCore(
     data: LolmixAnalyzeResponse,
     bootIds: ReadonlySet<number>,
-    resolver: Resolver,
+    resolver: LolmixBuildResolver,
 ): LolmixBuildCore[] {
     const picks: LolmixRecommendationEntry[] = [];
     for (const name of ["first_completed_item", "second_item"]) {
@@ -679,7 +971,7 @@ function fallbackLater(
     data: LolmixAnalyzeResponse,
     coreIds: ReadonlySet<number>,
     bootIds: ReadonlySet<number>,
-    resolver: Resolver,
+    resolver: LolmixBuildResolver,
 ): LolmixBuildLaterSlot[] {
     const used = new Set([...coreIds, ...bootIds]);
     const out: LolmixBuildLaterSlot[] = [];
@@ -793,16 +1085,16 @@ function heaviest(map: Map<string, { ids: number[]; pickRate: number }>) {
 
 // --- shared ----------------------------------------------------------------
 
-type Resolver = {
+export type LolmixBuildResolver = {
     item: (id: number) => LolmixBuildItem;
     spell: (id: number) => LolmixBuildSpell;
-    enemy: (slot: string, championId: number | undefined) => LolmixBuildEnemy;
+    enemy: (slot: string, championId?: number) => LolmixBuildEnemy;
 };
 
 function createResolver(
     data: LolmixAnalyzeResponse,
     dataset: Dataset | undefined,
-): Resolver {
+): LolmixBuildResolver {
     const cdn = dataset ? `${DDRAGON_CDN}/${dataset.version}/img` : undefined;
     return {
         item: (id) => {
@@ -856,12 +1148,6 @@ function enemiesCount(known: number, total: number) {
         enemiesTotal: total,
         enemiesLabel: `${known} of ${total} enemies known`,
     };
-}
-
-function skillSlots(sequence: string): LolmixBuildSkillSlot[] {
-    return /^[QWER]+$/.test(sequence)
-        ? (sequence.split("") as LolmixBuildSkillSlot[])
-        : [];
 }
 
 function hasContent(view: LolmixBuildView) {
