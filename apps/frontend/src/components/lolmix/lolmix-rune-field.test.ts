@@ -342,6 +342,22 @@ describe("the keystone choice", () => {
         expect(keystones!.rows[1]!.pageId).toBe("b");
     });
 
+    test("a page without its own standing takes it from the keystone list", () => {
+        const { pages, keystones } = view(
+            twoPages({ total: 0.01, z: 0.2 }),
+            decision("close", "lean", [
+                key(8008, 0.7, "default"),
+                key(8437, 0.2, "weaker", { page_id: "b" }),
+                key(8021, 0.1, "even", { page_id: "not-sent" }),
+            ]),
+        );
+        expect(pages[1]!.tone).toBe("down");
+        expect(pages[1]!.advantage).toBeUndefined();
+        expect(pages[1]!.tabNote).toBe("50% · players win less");
+        // A page that is not among the tabs cannot be opened from the list.
+        expect(keystones!.rows[2]!.pageId).toBeUndefined();
+    });
+
     test("p_better never reaches the parsed answer", () => {
         const parsed = parseLolmixRuneRecommendation({
             version: 1,
@@ -405,6 +421,42 @@ describe("what a page is", () => {
         expect(other(true).grid.secondary.share).toBeUndefined();
         expect(other(true).treeShare?.share).toBe(0.43);
     });
+});
+
+test("the highest-win version keeps the share only for the same second tree", () => {
+    const variantShare = (tree: number, runes: number[]) => {
+        const base = page("a", 8008, {
+            ...DEFAULT_EXTRA,
+            coverage: {
+                secondary_tree_share_est: 0.48,
+                low: 0.44,
+                high: 0.5,
+                wide: false,
+            },
+        });
+        const second = (id: number) => ({ rune_id: id, tree_id: tree });
+        const slots = page(
+            "w",
+            8008,
+            {},
+            {
+                secondary1: second(runes[0]!),
+                secondary2: second(runes[1]!),
+            },
+        ).slots;
+        const variant = {
+            id: "w",
+            kind: "lolalytics_highest_win",
+            differs_in: ["secondary1"],
+            primary_tree_id: 8000,
+            secondary_tree_id: tree,
+            slots,
+        };
+        const [shown] = view([{ ...base, variants: [variant] }]).pages;
+        return shown!.variant!.grid.secondary.share?.text;
+    };
+    expect(variantShare(8300, [8304, 8347])).toBe("48%");
+    expect(variantShare(8400, [8473, 8451])).toBeUndefined();
 });
 
 describe("rows", () => {
@@ -510,6 +562,13 @@ describe("pick shifts", () => {
             to: "11%",
         });
         expect(pickShifts![0]!.title).toContain("not a sign that it wins more");
+    });
+
+    test("a shard says which row it is in", () => {
+        const { pickShifts } = view(twoPages(), {
+            pick_shifts: [shift({ section: "shard_defense", rune_id: 5001 })],
+        });
+        expect(pickShifts![0]!.place).toBe("defense shard");
     });
 
     test("a note about an enemy that is not in the answer is left out", () => {
