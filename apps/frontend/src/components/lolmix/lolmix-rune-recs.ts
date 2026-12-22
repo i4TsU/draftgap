@@ -9,6 +9,19 @@ import type {
     LolmixRuneSlot,
 } from "../../api/lolmix-rune-recommendation";
 import { parseLolmixRunePageKey } from "./lolmix-display";
+import { lolmixShapeTag } from "./lolmix-evidence";
+import {
+    LOLMIX_RIVAL_RATIO,
+    lolmixKeystoneField,
+    lolmixPageBasisText,
+    lolmixPickShiftViews,
+    lolmixSecondaryShare,
+    lolmixStandingConclusion,
+    shortPercent,
+    type LolmixRuneConclusion,
+    type LolmixRuneKeystoneField,
+    type LolmixRunePickShiftView,
+} from "./lolmix-rune-field";
 import {
     LOLMIX_SHARD_ROWS,
     lolmixRuneIcon,
@@ -26,7 +39,9 @@ import {
 // when present ("recommendation"); older servers only send the legacy
 // `rune_page` section, from which the overall Most Picked page (and the
 // Highest Win page when it differs) is drawn ("fallback"). Page numbers from
-// Lolalytics are keystone-level, so every stat here is labelled as such.
+// Lolalytics are keystone-level, so every stat here is labelled as such. The
+// sentences around a page come from lolmix-rune-field.ts; a server that does
+// not send their inputs leaves them undefined and the card looks as before.
 
 export type LolmixRuneView = {
     source: "recommendation" | "fallback"; // fallback = older server, built from the legacy rune_page section
@@ -34,6 +49,11 @@ export type LolmixRuneView = {
     pages: LolmixRuneViewPage[]; // 1..3, recommended first
     enemiesLabel?: string; // e.g. "2 of 5 enemies loaded"
     note?: string; // one short line, e.g. "Win rates are per keystone, not per page"
+    // The whole keystone choice; undefined on older servers and when there is
+    // only one common keystone.
+    keystones?: LolmixRuneKeystoneField;
+    // What players change against these enemies; usually empty.
+    pickShifts?: LolmixRunePickShiftView[];
 };
 
 export type LolmixRuneViewPage = {
@@ -41,16 +61,29 @@ export type LolmixRuneViewPage = {
     id: string;
     // Distinct within the view.
     label: string;
-    // Plain-words reason ("Most played", "Better in this draft", ...).
+    // Plain-words reason ("Most played", "Alternative keystone", ...).
     tag: string | undefined;
+    // Second line of the tab: the reason, or how many players take the page's
+    // keystone and how its results compare.
+    tabNote?: string;
+    tabTitle?: string;
+    tone?: LolmixRuneConclusion["tone"];
+    // One sentence on the keystone choice (recommended page) or against the
+    // recommended keystone (other pages). Undefined when there is nothing to
+    // say, and on older servers.
+    conclusion?: LolmixRuneConclusion;
+    // What the page is ("The most-picked rune of each row. ...").
+    basis?: string;
     reason: string;
     recommended: boolean;
     keystone: LolmixRuneKeystoneStats;
-    // Versus the recommended keystone; undefined on the recommended page and
-    // on secondary-tree alternatives (their numbers span every keystone).
+    // Versus the recommended keystone, for older servers that send no
+    // standing; undefined on the recommended page and on secondary-tree
+    // alternatives (their numbers span every keystone).
     advantage: LolmixRuneAdvantageView | undefined;
     // Secondary-tree alternatives: how often the tree is taken, over all
-    // keystones' games.
+    // keystones' games. Left out when the share among this keystone's players
+    // is known; the tree's heading shows that one.
     treeShare: LolmixRuneTreeShareView | undefined;
     grid: LolmixRuneGrid;
     // The page is exactly Lolalytics' highest-win page.
@@ -88,6 +121,7 @@ export type LolmixRuneVariantView = {
     label: string;
     // Human slot names, e.g. "Primary row 2", "Defense shard".
     differsIn: string[];
+    basis?: string;
     grid: LolmixRuneGrid;
 };
 
@@ -104,6 +138,11 @@ export type LolmixRuneOption = {
     // Highlighted in a variant because it differs from the page.
     changed?: boolean;
     marker?: LolmixRuneMarker;
+    // Set on the real options of a row whose players are divided, the picked
+    // rune included: its share, drawn on the rune.
+    rivalShare?: string;
+    // Share and win rate, for the tooltip.
+    stats?: string;
 };
 
 export type LolmixRuneRow = {
@@ -117,6 +156,8 @@ export type LolmixRuneTreeView = {
     name: string;
     icon: string | undefined;
     color: string;
+    // How many of the keystone's players use this secondary tree.
+    share?: { text: string; title: string };
     rows: LolmixRuneRow[];
 };
 
@@ -135,7 +176,7 @@ export const LOLMIX_RUNE_KEYSTONE_NOTE =
 
 const REASON_TAGS: Record<string, string> = {
     most_played: "Most played",
-    draft_favoured: "Better in this draft",
+    draft_favoured: "Players win more in this draft",
     alt_keystone: "Alternative keystone",
     alt_secondary: "Alternative secondary",
     lolalytics_highest_win: "Lolalytics highest win",
@@ -150,7 +191,7 @@ export function lolmixRuneView(
 ): LolmixRuneView | undefined {
     const recommendation = data.rune_recommendation;
     if (recommendation) {
-        const view = recommendationView(recommendation, dataset);
+        const view = recommendationView(recommendation, data.enemies, dataset);
         if (view) return view;
     }
     return fallbackView(data, dataset);
@@ -160,6 +201,7 @@ export function lolmixRuneView(
 
 function recommendationView(
     recommendation: LolmixRuneRecommendation,
+    enemies: LolmixAnalyzeResponse["enemies"],
     dataset: Dataset | undefined,
 ): LolmixRuneView | undefined {
     const ordered = orderPages(recommendation);
@@ -171,6 +213,9 @@ function recommendationView(
             tree: lolmixRuneTreeName(page.secondary_tree_id, dataset),
         })),
     );
+
+    const keystones = lolmixKeystoneField(recommendation, shown, dataset);
+    const defaultKeystone = keystoneStats(shown[0]!, dataset);
 
     const pages = shown.map((page, index): LolmixRuneViewPage => {
         const recommended = index === 0;
@@ -185,15 +230,96 @@ function recommendationView(
         // keystone: no advantage line (older servers still send one).
         const treeAlternative = reason === "alt_secondary";
         const treeShare = page.secondary_tree?.share;
+        const keystone = keystoneStats(page, dataset);
+        const secondaryShare = lolmixSecondaryShare(
+            page,
+            keystone.name,
+            dataset,
+        );
+        grid.secondary.share = secondaryShare;
+        // The same keystone has nothing to compare; its standing is about
+        // another keystone only.
+        const otherKeystone =
+            !recommended && keystone.id !== defaultKeystone.id;
+        const inField = recommendation.keystone_decision?.options.find(
+            (option) => option.id === keystone.id,
+        );
+        const fieldStanding =
+            inField?.standing === "default" ? undefined : inField?.standing;
+        const standing = otherKeystone
+            ? (page.advantage?.standing ?? fieldStanding)
+            : undefined;
+        const conclusion = recommended
+            ? keystones?.headline
+            : lolmixStandingConclusion(
+                  standing,
+                  page.advantage ?? inField,
+                  defaultKeystone.name,
+              );
+        const tone = recommended ? "none" : (conclusion?.tone ?? "none");
+        const basisOf = (
+            basis: LolmixRunePage["page_basis"],
+            slots: LolmixRuneSlot[],
+        ) =>
+            lolmixPageBasisText(basis, {
+                keystone: keystone.name,
+                secondaryTree: lolmixRuneTreeName(
+                    page.secondary_tree_id,
+                    dataset,
+                ),
+                treeAlternative,
+                slots,
+            });
+        const winGrid =
+            winVariant && winVariant.differs_in.length > 0
+                ? gridFromSlots(
+                      {
+                          primary_tree_id:
+                              winVariant.primary_tree_id ??
+                              page.primary_tree_id,
+                          secondary_tree_id:
+                              winVariant.secondary_tree_id ??
+                              page.secondary_tree_id,
+                      },
+                      winVariant.slots,
+                      dataset,
+                      {
+                          markers: false,
+                          changed: new Set(
+                              changedIds(page.slots, winVariant.slots),
+                          ),
+                      },
+                  )
+                : undefined;
+        // The share belongs to the tree, so the variant keeps it unless it
+        // uses another one.
+        if (winGrid && winGrid.secondary.id === grid.secondary.id)
+            winGrid.secondary.share = secondaryShare;
+        const tag = REASON_TAGS[reason] ?? undefined;
         return {
             id: page.id,
             label: labels[index]!,
-            tag: REASON_TAGS[reason] ?? undefined,
+            tag,
+            tabNote: tabNote({
+                tag,
+                reason,
+                recommended,
+                share: keystones ? keystone.pickRate : undefined,
+                secondaryShare: secondaryShare?.text,
+                tone,
+            }),
+            tabTitle: (treeAlternative && secondaryShare?.title) || tag,
+            tone,
+            conclusion,
+            basis: basisOf(page.page_basis, page.slots),
             reason,
             recommended,
-            keystone: keystoneStats(page, dataset),
+            keystone,
             advantage:
-                recommended || treeAlternative || !page.advantage
+                recommended ||
+                treeAlternative ||
+                standing !== undefined ||
+                !page.advantage
                     ? undefined
                     : {
                           pp: page.advantage.total * 100,
@@ -215,7 +341,7 @@ function recommendationView(
                                   : page.advantage.draft * 100,
                       },
             treeShare:
-                treeAlternative && treeShare !== undefined
+                treeAlternative && treeShare !== undefined && !secondaryShare
                     ? {
                           tree: lolmixRuneTreeName(
                               page.secondary_tree_id,
@@ -229,7 +355,7 @@ function recommendationView(
                 reason === "lolalytics_highest_win" ||
                 (!!winVariant && winVariant.differs_in.length === 0),
             variant:
-                winVariant && winVariant.differs_in.length > 0
+                winVariant && winGrid
                     ? {
                           label: "Lolalytics' highest-win version",
                           differsIn: variantDifferenceLabels(
@@ -237,24 +363,13 @@ function recommendationView(
                               page.slots,
                               winVariant.slots,
                           ),
-                          grid: gridFromSlots(
-                              {
-                                  primary_tree_id:
-                                      winVariant.primary_tree_id ??
-                                      page.primary_tree_id,
-                                  secondary_tree_id:
-                                      winVariant.secondary_tree_id ??
-                                      page.secondary_tree_id,
-                              },
-                              winVariant.slots,
-                              dataset,
-                              {
-                                  markers: false,
-                                  changed: new Set(
-                                      changedIds(page.slots, winVariant.slots),
-                                  ),
-                              },
-                          ),
+                          basis:
+                              page.page_basis &&
+                              basisOf(
+                                  "lolalytics_highest_win",
+                                  winVariant.slots,
+                              ),
+                          grid: winGrid,
                       }
                     : undefined,
             key: page.key,
@@ -271,7 +386,37 @@ function recommendationView(
                 ? undefined
                 : `${Math.min(loaded, LOLMIX_RUNE_ENEMIES_TOTAL)} of ${LOLMIX_RUNE_ENEMIES_TOTAL} enemies loaded`,
         note: LOLMIX_RUNE_KEYSTONE_NOTE,
+        keystones,
+        pickShifts: lolmixPickShiftViews(
+            recommendation.pick_shifts,
+            enemies,
+            dataset,
+        ),
     };
+}
+
+// Shares say more than "Alternative keystone", but only where the server sent
+// the whole keystone choice; older servers keep the reason.
+function tabNote(page: {
+    tag: string | undefined;
+    reason: string;
+    recommended: boolean;
+    share: number | undefined;
+    secondaryShare: string | undefined;
+    tone: LolmixRuneConclusion["tone"];
+}) {
+    if (page.reason === "alt_secondary" && page.secondaryShare)
+        return `Other second tree · ${page.secondaryShare}`;
+    if (page.share === undefined) return page.tag;
+    if (page.recommended)
+        return page.reason === "most_played"
+            ? `Most played · ${shortPercent(page.share)}`
+            : page.tag;
+    if (page.reason !== "alt_keystone") return page.tag;
+    const share = shortPercent(page.share);
+    if (page.tone === "up") return `${share} · players win more`;
+    if (page.tone === "down") return `${share} · players win less`;
+    return `${share} of players`;
 }
 
 function orderPages(recommendation: LolmixRuneRecommendation) {
@@ -439,7 +584,7 @@ function gridFromSlots(
             const ids = withPick(row.ids, pick?.rune_id);
             return {
                 key: SHARD_SLOTS[index]!,
-                label: row.label,
+                label: rowLabel(row.label, pick),
                 options: ids.map((id) =>
                     option(
                         id,
@@ -489,10 +634,13 @@ function runeRow(
     for (const pick of picks) rowIds = withPick(rowIds, pick.rune_id);
     return {
         key,
-        label,
+        label: rowLabel(label, picks[0]),
         options: rowIds.map((id) => {
             const pick =
                 picks.find((p) => p.rune_id === id) ??
+                picks.find((p) =>
+                    p.options?.some((other) => other.rune_id === id),
+                ) ??
                 picks.find(
                     (p) =>
                         p.alternates.includes(id) ||
@@ -530,7 +678,13 @@ function option(
     nameOf: (id: number) => string,
 ): LolmixRuneOption {
     const picked = slot?.rune_id === id;
-    const result: LolmixRuneOption = { id, name, icon, picked };
+    const result: LolmixRuneOption = {
+        id,
+        name,
+        icon,
+        picked,
+        ...rowNumbers(id, slot),
+    };
     if (options.changed?.has(`${changedKey}:${id}`) && picked)
         result.changed = true;
     if (!options.markers || !slot) return result;
@@ -538,7 +692,7 @@ function option(
     if (suggestion && suggestion.rune_id === id && !picked) {
         result.marker = {
             kind: "suggestion",
-            title: `Matchup option: ${name} does ${formatPp(suggestion.gain * 100)} better against this draft${zText(suggestion.z)}. Not applied.`,
+            title: `Matchup option: the win rate of ${name} moves ${formatPp(suggestion.gain * 100)} against these enemies compared with the pick${zText(suggestion.z)}. Not applied.`,
         };
     } else if (picked && slot.swapped_from !== undefined) {
         result.marker = {
@@ -547,13 +701,58 @@ function option(
                 (suggestion?.gain ?? 0) * 100,
             )}${zText(suggestion?.z)}); most played: ${nameOf(slot.swapped_from)}.`,
         };
-    } else if (!picked && slot.alternates.includes(id)) {
+    } else if (
+        !picked &&
+        // Newer servers send the row's shares, which say how common it is.
+        slot.shape === undefined &&
+        slot.alternates.includes(id)
+    ) {
         result.marker = {
             kind: "alternate",
             title: `${name} is also common on this page.`,
         };
     }
     return result;
+}
+
+// The share and win rate of one option of a row. A rune that many players take
+// in a divided row also gets its share on the board, and so does the pick there:
+// in an open row it can be a rune few players take.
+function rowNumbers(
+    id: number,
+    slot: LolmixRuneSlot | undefined,
+): Pick<LolmixRuneOption, "rivalShare" | "stats"> {
+    const options = slot?.options ?? [];
+    const mine = options.find((option) => option.rune_id === id);
+    if (!slot || !mine) return {};
+    const among = slot.slot.startsWith("secondary")
+        ? " of this second tree's players"
+        : slot.slot.startsWith("shard")
+          ? " of players"
+          : " of this tree's players";
+    const stats = [
+        `${shortPercent(mine.share)}${among}`,
+        mine.wr === undefined
+            ? undefined
+            : `${(mine.wr * 100).toFixed(1)}% win rate with any keystone`,
+    ]
+        .filter(Boolean)
+        .join(" · ");
+    const top = Math.max(...options.map((option) => option.share));
+    const rivals = options.filter(
+        (option) => option.share >= LOLMIX_RIVAL_RATIO * top,
+    );
+    const isRival =
+        !!lolmixShapeTag(slot.shape) &&
+        (slot.rune_id === id || rivals.includes(mine));
+    return isRival
+        ? { stats, rivalShare: shortPercent(mine.share) }
+        : { stats };
+}
+
+function rowLabel(label: string, slot: LolmixRuneSlot | undefined) {
+    const tag = lolmixShapeTag(slot?.shape);
+    return tag ? `${label}. ${tag.title}` : label;
 }
 
 function formatPp(pp: number) {

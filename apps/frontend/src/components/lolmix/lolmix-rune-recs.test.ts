@@ -337,7 +337,7 @@ describe("lolmixRuneView from rune_recommendation", () => {
         expect(view.defaultPageId).toBe("8008-8400");
         expect(view.pages.map((page) => [page.label, page.tag])).toEqual([
             ["Lethal Tempo", "Most played"],
-            ["Fleet Footwork", "Better in this draft"],
+            ["Fleet Footwork", "Players win more in this draft"],
             ["Grasp of the Undying", "Alternative keystone"],
         ]);
         expect(view.enemiesLabel).toBe("2 of 5 enemies loaded");

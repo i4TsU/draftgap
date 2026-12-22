@@ -331,6 +331,12 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
       runes.pages.length,
     );
     expect(runes.defaultPageId).toBe(runes.pages[0]!.id);
+    // The keys behind the card's sentences survive the trip.
+    expect(runes.keystones?.rows.map((row) => row.name)).toEqual([
+      "Electrocute",
+      "Dark Harvest",
+    ]);
+    expect(runes.pages.every((page) => page.basis)).toBe(true);
   });
 
   test("a response without the optional blocks still drives both cards from legacy sections", async () => {
