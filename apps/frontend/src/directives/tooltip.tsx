@@ -1,5 +1,5 @@
 import { Placement } from "@popperjs/core";
-import { Accessor, JSX, onCleanup, onMount } from "solid-js";
+import { Accessor, JSX, onCleanup, onMount, untrack } from "solid-js";
 import { useTooltip } from "../contexts/TooltipContext";
 
 type HelpPopoverParams = {
@@ -15,6 +15,7 @@ export function tooltip(
     const {
         setPopoverContent,
         setPopoverPlacement,
+        popoverTarget,
         setPopoverTarget,
         setPopoverVisible,
     } = useTooltip();
@@ -47,5 +48,8 @@ export function tooltip(
         el.removeEventListener("mouseleave", onHoverLeave);
         el.removeEventListener("mouseenter", onHover);
         clearTimeout(timeout);
+        // An element that is taken away under the pointer never gets a
+        // mouseleave, and its tooltip would stay on the screen.
+        if (untrack(popoverTarget) === el) setPopoverVisible(false);
     });
 }
