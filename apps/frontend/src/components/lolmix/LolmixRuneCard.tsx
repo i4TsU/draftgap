@@ -1,9 +1,19 @@
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { Icon } from "solid-heroicons";
+import { chevronRight } from "solid-heroicons/solid";
 import { cn } from "../../utils/style";
+import { LolmixShapeTag } from "./LolmixShapeTag";
 import {
     formatLolmixCompactCount,
     formatLolmixPercent,
 } from "./lolmix-display";
+import {
+    shortPercent,
+    type LolmixRuneConclusion,
+    type LolmixRuneKeystoneField,
+    type LolmixRuneKeystoneRow,
+    type LolmixRunePickShiftView,
+} from "./lolmix-rune-field";
 import type {
     LolmixRuneGrid,
     LolmixRuneOption,
@@ -21,6 +31,14 @@ import type {
 // three columns under the secondary tree), so positions line up like the
 // client's. Sizes come from CSS variables: `compact` fits roughly 340x300 px;
 // otherwise the hero sizes apply once the card is at least 28rem wide.
+//
+// Around the page, from newer servers only: common keystones without a page sit
+// beside the tabs, one sentence under the numbers says whether the keystone is
+// an open question, "Keystones" opens the whole field, the runes of a divided
+// row stay in colour with their shares, and a line per rune players change
+// against an enemy follows the board. Each is absent when it has nothing to
+// say. `compact` is the in-game card, where the runes are already fixed: it
+// keeps the comparison between keystones and leaves the rest out.
 
 export function LolmixRuneCard(props: {
     view: LolmixRuneView;
@@ -52,10 +70,11 @@ export function LolmixRuneCard(props: {
             setLocalVariant(show ? page().id : undefined);
         }
     };
-    const grid = createMemo(() => {
-        const variant = page().variant;
-        return showVariant() && variant ? variant.grid : page().grid;
-    });
+    const shownVariant = () => (showVariant() ? page().variant : undefined);
+    const grid = createMemo(() => shownVariant()?.grid ?? page().grid);
+    const basis = () => (shownVariant() ? shownVariant()!.basis : page().basis);
+    const [fieldOpen, setFieldOpen] = createSignal(false);
+    const field = () => (props.compact ? undefined : props.view.keystones);
 
     return (
         <div
@@ -65,24 +84,30 @@ export function LolmixRuneCard(props: {
             )}
         >
             <Show when={props.view.pages.length > 1}>
-                <div
-                    role="tablist"
-                    aria-label="Rune pages"
-                    class="flex flex-wrap gap-1"
-                >
-                    <For each={props.view.pages}>
-                        {(tab) => (
-                            <RuneTab
-                                page={tab}
-                                selected={tab.id === page().id}
-                                compact={props.compact}
-                                // The highest-win choice is keyed by page,
-                                // so another tab shows its own page and the
-                                // choice is still there on the way back.
-                                onSelect={() => props.onSelectPage(tab.id)}
-                            />
-                        )}
-                    </For>
+                <div class="flex flex-wrap gap-1">
+                    <div
+                        role="tablist"
+                        aria-label="Rune pages"
+                        class="contents"
+                    >
+                        <For each={props.view.pages}>
+                            {(tab) => (
+                                <RuneTab
+                                    page={tab}
+                                    selected={tab.id === page().id}
+                                    compact={props.compact}
+                                    // The highest-win choice is keyed by page,
+                                    // so another tab shows its own page and the
+                                    // choice is still there on the way back.
+                                    onSelect={() => props.onSelectPage(tab.id)}
+                                />
+                            )}
+                        </For>
+                    </div>
+                    <OtherKeystones
+                        rows={field()?.withoutPage ?? []}
+                        onOpen={() => setFieldOpen(true)}
+                    />
                 </div>
             </Show>
             <Show when={props.view.pages.length === 1 && !props.compact}>
@@ -93,10 +118,43 @@ export function LolmixRuneCard(props: {
                     <Show when={page().tag}>
                         <ReasonTag text={page().tag!} />
                     </Show>
+                    <OtherKeystones
+                        rows={field()?.withoutPage ?? []}
+                        onOpen={() => setFieldOpen(true)}
+                    />
                 </div>
             </Show>
 
-            <StatsLine page={page()} compact={props.compact} />
+            <div class="flex items-baseline gap-x-3">
+                <StatsLine page={page()} compact={props.compact} />
+                <Show when={field()}>
+                    {(current) => (
+                        <FieldToggle
+                            field={current()}
+                            open={fieldOpen()}
+                            onToggle={() => setFieldOpen(!fieldOpen())}
+                        />
+                    )}
+                </Show>
+            </div>
+            <Show
+                when={
+                    // In game the recommended page's sentence is about a
+                    // choice that is already made.
+                    !(props.compact && page().recommended) && page().conclusion
+                }
+            >
+                {(conclusion) => <Conclusion conclusion={conclusion()} />}
+            </Show>
+            <Show when={fieldOpen() && field()}>
+                {(current) => (
+                    <KeystoneList
+                        field={current()}
+                        selectedPageId={page().id}
+                        onSelectPage={props.onSelectPage}
+                    />
+                )}
+            </Show>
 
             <RuneGrid grid={grid()} compact={props.compact} />
 
@@ -138,6 +196,10 @@ export function LolmixRuneCard(props: {
                 </div>
             </Show>
 
+            <Show when={!props.compact && props.view.pickShifts?.length}>
+                <PickShifts shifts={props.view.pickShifts!} />
+            </Show>
+
             <Show
                 when={
                     !props.compact &&
@@ -146,7 +208,9 @@ export function LolmixRuneCard(props: {
                 }
             >
                 <div class="flex flex-wrap justify-between gap-x-3 text-xs text-neutral-500">
-                    <span>{props.view.note}</span>
+                    <span title={basis() ? props.view.note : undefined}>
+                        {basis() ?? props.view.note}
+                    </span>
                     <Show
                         when={
                             props.view.enemiesLabel && !props.hideEnemiesLabel
@@ -173,7 +237,7 @@ function RuneTab(props: {
             type="button"
             role="tab"
             aria-selected={props.selected}
-            title={props.page.tag}
+            title={props.page.tabTitle ?? props.page.tag}
             class={cn(
                 "flex min-w-0 flex-col items-start rounded border text-left transition-colors",
                 props.compact ? "px-1.5 py-0.5" : "px-2 py-1",
@@ -186,7 +250,7 @@ function RuneTab(props: {
             <span class="truncate text-xs font-medium @sm:text-sm">
                 {props.page.label}
             </span>
-            <Show when={props.page.tag && !props.compact}>
+            <Show when={props.page.tabNote && !props.compact}>
                 <span
                     class={cn(
                         "text-[11px] leading-tight",
@@ -195,10 +259,215 @@ function RuneTab(props: {
                             : "text-neutral-400",
                     )}
                 >
-                    {props.page.tag}
+                    <ToneMarker tone={props.page.tone} />
+                    {props.page.tabNote}
                 </span>
             </Show>
         </button>
+    );
+}
+
+// The app's win-rate markers; the text beside them says the same in words.
+function ToneMarker(props: { tone?: LolmixRuneConclusion["tone"] }) {
+    return (
+        <Show when={props.tone && props.tone !== "none"}>
+            <span
+                class={cn(
+                    "mr-1 text-[10px]",
+                    props.tone === "up"
+                        ? "text-winrate-good"
+                        : "text-winrate-meh",
+                )}
+                aria-hidden="true"
+            >
+                {props.tone === "up" ? "▲" : "▼"}
+            </span>
+        </Show>
+    );
+}
+
+// Common keystones that got no page: icon and share, quieter than a tab.
+function OtherKeystones(props: {
+    rows: LolmixRuneKeystoneRow[];
+    onOpen: () => void;
+}) {
+    return (
+        <For each={props.rows}>
+            {(row) => (
+                <button
+                    type="button"
+                    class="flex items-center gap-1 self-center rounded px-1.5 py-1 text-[11px] tabular-nums text-neutral-400 transition-colors hover:bg-neutral-800/60 hover:text-neutral-200"
+                    title={row.title}
+                    aria-label={row.title}
+                    onClick={() => props.onOpen()}
+                >
+                    <RuneIcon
+                        src={row.icon}
+                        name={row.name}
+                        class="h-5 w-5 opacity-80"
+                    />
+                    {shortPercent(row.share)}
+                    <ToneMarker tone={row.tone} />
+                </button>
+            )}
+        </For>
+    );
+}
+
+function FieldToggle(props: {
+    field: LolmixRuneKeystoneField;
+    open: boolean;
+    onToggle: () => void;
+}) {
+    return (
+        <button
+            type="button"
+            aria-expanded={props.open}
+            class="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-neutral-500 transition-colors hover:text-neutral-200"
+            title={props.field.verdictText}
+            onClick={() => props.onToggle()}
+        >
+            <Icon
+                path={chevronRight}
+                class={cn(
+                    "h-3 w-3 shrink-0 transition",
+                    props.open && "rotate-90",
+                )}
+            />
+            <span class="font-semibold uppercase tracking-wide">Keystones</span>
+            <Show when={props.field.verdictLabel}>
+                <span>{props.field.verdictLabel}</span>
+            </Show>
+        </button>
+    );
+}
+
+function Conclusion(props: { conclusion: LolmixRuneConclusion }) {
+    return (
+        <p
+            class={cn(
+                "flex items-center gap-1.5 text-xs",
+                props.conclusion.tone === "none"
+                    ? "text-neutral-400"
+                    : "text-neutral-200",
+            )}
+            title={props.conclusion.title}
+        >
+            <LolmixShapeTag shape={props.conclusion.shape} />
+            <span>
+                <ToneMarker tone={props.conclusion.tone} />
+                {props.conclusion.text}
+            </span>
+        </p>
+    );
+}
+
+// Every common keystone: share as a bar, win rate, and how its results compare
+// with the recommended one. Rows whose keystone has a page select that page.
+function KeystoneList(props: {
+    field: LolmixRuneKeystoneField;
+    selectedPageId: string;
+    onSelectPage: (id: string) => void;
+}) {
+    return (
+        <div class="flex flex-col gap-1 rounded-md bg-neutral-950/30 p-2 text-xs">
+            <For each={props.field.rows}>
+                {(row) => (
+                    <button
+                        type="button"
+                        disabled={!row.pageId}
+                        class={cn(
+                            "grid grid-cols-[1.25rem_minmax(0,8rem)_minmax(2rem,1fr)_2rem_3rem_7.5rem] items-center gap-x-2 rounded-sm text-left tabular-nums text-neutral-400",
+                            row.pageId && "hover:bg-neutral-800/60",
+                        )}
+                        title={`${row.title}${
+                            row.games === undefined
+                                ? ""
+                                : ` · ${formatLolmixCompactCount(row.games)} games`
+                        }`}
+                        onClick={() =>
+                            row.pageId && props.onSelectPage(row.pageId)
+                        }
+                    >
+                        <RuneIcon
+                            src={row.icon}
+                            name={row.name}
+                            class="h-5 w-5"
+                        />
+                        <span
+                            class={cn(
+                                "truncate",
+                                row.pageId && "text-neutral-200",
+                            )}
+                        >
+                            {row.name}
+                        </span>
+                        <span
+                            class="h-1 overflow-hidden rounded-full bg-neutral-800"
+                            aria-hidden="true"
+                        >
+                            <span
+                                class="block h-full rounded-full bg-neutral-400"
+                                style={{ width: `${row.share * 100}%` }}
+                            />
+                        </span>
+                        <span class="text-right">
+                            {shortPercent(row.share)}
+                        </span>
+                        <span class="text-right">
+                            {row.winRate === undefined
+                                ? ""
+                                : formatLolmixPercent(row.winRate)}
+                        </span>
+                        <span class="truncate text-neutral-500">
+                            <ToneMarker tone={row.tone} />
+                            {row.isDefault ? "most played" : row.result}
+                        </span>
+                    </button>
+                )}
+            </For>
+            <Show when={props.field.verdictText}>
+                <p class="mt-1 text-[11px] leading-snug text-neutral-500">
+                    {props.field.verdictText}
+                </p>
+            </Show>
+        </div>
+    );
+}
+
+function PickShifts(props: { shifts: LolmixRunePickShiftView[] }) {
+    return (
+        <ul class="flex flex-col gap-1 text-xs text-neutral-300">
+            <For each={props.shifts}>
+                {(shift) => (
+                    <li
+                        class="flex flex-wrap items-center gap-x-1.5"
+                        title={shift.title}
+                    >
+                        <span class="text-neutral-500">vs</span>
+                        <span>{shift.enemy}</span>
+                        <RuneIcon
+                            src={shift.icon}
+                            name={shift.name}
+                            class="h-5 w-5"
+                        />
+                        <span>
+                            {shift.name}
+                            <Show when={shift.place}>
+                                <span class="text-neutral-500">
+                                    {" "}
+                                    ({shift.place})
+                                </span>
+                            </Show>{" "}
+                            is taken more often{" "}
+                            <span class="tabular-nums text-neutral-500">
+                                {shift.from}→{shift.to}
+                            </span>
+                        </span>
+                    </li>
+                )}
+            </For>
+        </ul>
     );
 }
 
@@ -346,7 +615,12 @@ function RuneGrid(props: { grid: LolmixRuneGrid; compact?: boolean }) {
                 >
                     <For each={props.grid.shards}>
                         {(row) => (
-                            <OptionRow row={row} color="#d4d4d4" size="shard" />
+                            <OptionRow
+                                row={row}
+                                color="#d4d4d4"
+                                size="shard"
+                                compact={props.compact}
+                            />
                         )}
                     </For>
                 </div>
@@ -385,12 +659,23 @@ function TreeColumn(props: {
                 >
                     {props.tree.name}
                 </span>
+                <Show when={!props.compact && props.tree.share}>
+                    {(share) => (
+                        <span
+                            class="text-xs tabular-nums text-neutral-500"
+                            title={share().title}
+                        >
+                            {share().text}
+                        </span>
+                    )}
+                </Show>
             </div>
             <For each={props.tree.rows}>
                 {(row, index) => (
                     <OptionRow
                         row={row}
                         color={props.tree.color}
+                        compact={props.compact}
                         size={props.primary && index() === 0 ? "ks" : "minor"}
                     />
                 )}
@@ -405,6 +690,7 @@ function OptionRow(props: {
     row: LolmixRuneRow;
     color: string;
     size: CellSize;
+    compact?: boolean;
 }) {
     return (
         <div
@@ -424,6 +710,7 @@ function OptionRow(props: {
                         option={option}
                         color={props.color}
                         size={props.size}
+                        compact={props.compact}
                     />
                 )}
             </For>
@@ -441,12 +728,17 @@ function OptionIcon(props: {
     option: LolmixRuneOption;
     color: string;
     size: CellSize;
+    compact?: boolean;
 }) {
+    // One of the runes a divided row is really between.
+    const rivalShare = () =>
+        props.compact ? undefined : props.option.rivalShare;
     const title = () =>
         [
             props.option.name,
             props.option.picked ? "(selected)" : undefined,
             props.option.changed ? "differs from the page" : undefined,
+            props.option.stats,
             props.option.marker?.title,
         ]
             .filter(Boolean)
@@ -476,9 +768,30 @@ function OptionIcon(props: {
                 name={props.option.name}
                 class={cn(
                     "h-full w-full",
-                    !props.option.picked && "opacity-50 grayscale",
+                    !props.option.picked &&
+                        (rivalShare() ? "opacity-80" : "opacity-50 grayscale"),
                 )}
             />
+            <Show when={rivalShare()}>
+                {(share) => (
+                    <span
+                        class={cn(
+                            "absolute z-20 text-[10px] font-medium leading-none tabular-nums",
+                            props.option.picked
+                                ? "text-neutral-100"
+                                : "text-neutral-300",
+                            // Shards are too small to carry a number; the free
+                            // space beside them holds it.
+                            props.size === "shard"
+                                ? "left-full ml-1"
+                                : "-bottom-1.5 rounded-sm bg-neutral-900 px-1 py-0.5",
+                        )}
+                        aria-hidden="true"
+                    >
+                        {share()}
+                    </span>
+                )}
+            </Show>
             <Show when={props.option.marker}>
                 {(marker) => (
                     <span
