@@ -166,7 +166,7 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   threshold and width step is there, with Bun tests, and the components only
   draw. Its rules are at the top of that file and of `DraftTableCells.tsx`.
   What looks like an omission is intended: only the contenders a verdict
-  names show their open answers (each role's leader when several roles are
+  names show their open counters (each role's leader when several roles are
   listed); rows join into a bracket only when one role is listed; the edge
   bars are left out with the advanced win rate columns; and a table narrower
   than the first step in `TABLE_STEPS` shows the rail and the thin mark only.
