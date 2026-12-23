@@ -418,11 +418,11 @@ export default function DraftTable() {
                               class="text-[10px] font-medium leading-4 tracking-wide text-neutral-500"
                               // @ts-ignore
                               use:tooltip={{
-                                  content: `The picks ${otherTeamName()} still has open in lane that the champion's players win least against. Shown for the contenders a list names.`,
+                                  content: `Picks ${otherTeamName()} still has open in lane against which the champion's players fall furthest short of what the two win rates predict. Shown for the contenders named above the table.`,
                                   placement: "bottom",
                               }}
                           >
-                              Open answers
+                              Open counters
                           </span>
                       ),
                       accessorFn: (suggestion) => suggestion,
@@ -518,6 +518,7 @@ export default function DraftTable() {
                         standing={standingOf(info.row.original)}
                         landscape={landscapeOf(info.row.original)}
                         run={runs().get(info.row.id)}
+                        pool={poolName(info.row.original)}
                         room={layout().railRoom}
                     />
                 </div>

@@ -112,10 +112,11 @@ export function FAQDialog() {
                 <p class="font-body mt-2">
                     The verdict compares the estimates with their margin of
                     error, which covers small samples and nothing else. A
-                    champion that is played mostly in another role is never
-                    called clear, because its numbers describe the players who
-                    take it there, not everyone who might. A verdict says what
-                    the numbers show. It does not say how your game will go.
+                    champion that is played mostly in another role is called
+                    lean at most, however far ahead it is, because its numbers
+                    describe the players who take it there, not everyone who
+                    might. A verdict says what the numbers show. It does not say
+                    how your game will go.
                 </p>
             </div>
 

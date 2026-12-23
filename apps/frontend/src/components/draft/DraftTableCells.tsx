@@ -10,8 +10,9 @@ quiet and renders nothing when it has nothing to say:
   win rate, matchups, duos, the order and icons of the Draft Analysis tab).
   A bar to the right is above the field, to the left below it.
 - The thin mark (WinrateText) and OffRoleMark: what qualifies a row.
-- AnswersCell: the open picks of the other team the row's players win least
-  against, for the contenders a list names.
+- AnswersCell: the open picks of the other team against which the row's
+  players fall furthest short of what the two win rates predict, for the
+  contenders a list names.
 
 What is shown follows the width of the table, not of the window (the team
 sidebars take a fixed share of it): tableLayout in draft-evidence.ts decides
@@ -34,9 +35,10 @@ import {
 } from "solid-heroicons/solid-mini";
 import { For, JSX, Show } from "solid-js";
 import type { CounterExposure } from "@draftgap/core/src/draft/exposure";
-import type {
-    RoleLandscape,
-    SuggestionStanding,
+import {
+    MIN_LEADER_ROLE_SHARE,
+    type RoleLandscape,
+    type SuggestionStanding,
 } from "@draftgap/core/src/draft/landscape";
 import type { Suggestion } from "@draftgap/core/src/draft/suggestions";
 import { getStats } from "@draftgap/core/src/draft/utils";
@@ -79,6 +81,7 @@ export function ContentionRail(props: {
     standing: SuggestionStanding | undefined;
     landscape: RoleLandscape | undefined;
     run: RunPosition | undefined;
+    pool: string;
     // Whether the cell leaves room for the rail. Without it the rail is
     // drawn in the gap to the next cell, clear of the number.
     room: boolean;
@@ -116,6 +119,7 @@ export function ContentionRail(props: {
                             standing(),
                             props.landscape!,
                             name(props.landscape!.leader.championKey),
+                            props.pool,
                         ),
                         placement: "left",
                     }}
@@ -203,7 +207,11 @@ function OffRoleMark(props: { suggestion: Suggestion; layout: TableLayout }) {
     const off = () => {
         const share = props.suggestion.evidence?.roleShare;
         // Most rows are not off role; only those read the games per role.
-        if (share === undefined || share >= 0.5 || !dataset30Days()) {
+        if (
+            share === undefined ||
+            share >= MIN_LEADER_ROLE_SHARE ||
+            !dataset30Days()
+        ) {
             return null;
         }
         return offRole(
@@ -419,7 +427,7 @@ export function AnswersCell(props: {
                     <Show
                         when={exposure().answers.length > 0}
                         fallback={
-                            <span class="text-[10px] font-medium uppercase leading-4 tracking-wide text-neutral-600">
+                            <span class="text-[10px] font-medium uppercase leading-4 tracking-wide text-neutral-500">
                                 {exposure().status === "ok"
                                     ? "none stand out"
                                     : "not enough data"}

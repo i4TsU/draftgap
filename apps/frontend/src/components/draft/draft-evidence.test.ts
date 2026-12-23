@@ -35,6 +35,7 @@ import {
     thinTermTitle,
     thinTermWarning,
     verdictSentence,
+    verdictTitle,
 } from "./draft-evidence";
 
 const NAMES: Record<string, string> = {
@@ -126,6 +127,7 @@ function everyText() {
                 texts.push(
                     plainText(verdictSentence(summary), name),
                     plainText(shownFirstSentence(summary), name),
+                    verdictTitle(summary),
                     standingTitle(
                         {
                             tier: "leader",
@@ -133,6 +135,7 @@ function everyText() {
                         } as SuggestionStanding,
                         landscape,
                         "Ahri",
+                        "mid candidates",
                     ),
                     standingTitle(
                         {
@@ -141,6 +144,7 @@ function everyText() {
                         } as SuggestionStanding,
                         landscape,
                         "Ahri",
+                        "mid candidates",
                     ),
                 );
             }
@@ -210,7 +214,7 @@ describe("the verdict sentence", () => {
             "e",
         ]);
         expect(plainText(verdictSentence(summary), name)).toBe(
-            "Ahri has the highest estimate, but Brand, Corki, Diana, Ekko and 2 more are too close to tell apart from it.",
+            "Ahri is highest, but Brand, Corki, Diana, Ekko and 2 more are too close to tell apart.",
         );
     });
 
@@ -226,7 +230,7 @@ describe("the verdict sentence", () => {
             undefined,
         );
         expect(plainText(verdictSentence(summary), name)).toBe(
-            "Ahri has the highest estimate, but Brand is too close to tell apart from it.",
+            "Ahri is highest, but Brand is too close to tell apart.",
         );
     });
 
@@ -274,8 +278,63 @@ describe("the verdict sentence", () => {
             undefined,
         );
         expect(plainText(shownFirstSentence(other), name)).toBe(
-            "At this risk level Corki has the highest win rate shown. The verdict is measured at Medium and does not move with the risk level.",
+            "At this risk level Corki shows the highest win rate; the verdict is always measured at Medium.",
         );
+    });
+});
+
+describe("the standing of a row", () => {
+    const title = (
+        tier: "leader" | "contender" | "rest",
+        overrides: Partial<RoleLandscape>,
+    ) =>
+        standingTitle(
+            { tier, role: Role.Middle } as SuggestionStanding,
+            roleLandscape(overrides),
+            "Ahri",
+            "mid favourites",
+        );
+
+    test("a contender is too close to tell apart only in a toss-up", () => {
+        expect(title("contender", { verdict: "toss-up" })).toContain(
+            "too close to Ahri to tell apart",
+        );
+        for (const overrides of [
+            { verdict: "lean" },
+            { verdict: "clear" },
+            { verdict: "lean", verdictCappedBy: "role-share" },
+        ] as const) {
+            const text = title("contender", overrides);
+            expect(text).toContain("Ahri");
+            expect(text).not.toContain("tell apart");
+        }
+        expect(
+            title("contender", {
+                verdict: "lean",
+                verdictCappedBy: "role-share",
+            }),
+        ).toContain("well ahead");
+    });
+
+    test("the leader is named highest of the pool that was compared", () => {
+        expect(title("leader", { verdict: "lean" })).toBe(
+            "Highest estimate of the mid favourites (lean).",
+        );
+        expect(title("rest", {})).toBe("");
+    });
+});
+
+describe("the tooltip of the verdict tag", () => {
+    test("a verdict held back does not say that others are close", () => {
+        const lean = summarizeVerdict(roleLandscape({ verdict: "lean" }), 0.8);
+        expect(verdictTitle(lean)).toBe(VERDICT_TEXT.lean.title);
+
+        const held = summarizeVerdict(
+            roleLandscape({ verdict: "lean", verdictCappedBy: "role-share" }),
+            0.2,
+        );
+        expect(verdictTitle(held)).not.toContain("close");
+        expect(verdictTitle(held)).toContain("other roles");
     });
 });
 
@@ -288,11 +347,11 @@ describe("the list sentence", () => {
                 visiblePicks,
             );
         expect(sentence(0.9).label).toBe(
-            "40 mid candidates, most within ±2.0 pp of their average. Most of that spread is real difference.",
+            "40 mid candidates, typically ±2.0 pp from their average. Little of that is noise.",
         );
-        expect(sentence(0.7).label).toEndWith("Part of that spread is noise.");
+        expect(sentence(0.7).label).toEndWith("Part of that is noise.");
         expect(sentence(0.5).label).toEndWith(
-            "The margin of error is about as large as that spread.",
+            "The margin of error is about as large.",
         );
         expect(sentence(0.9).title).not.toContain("No picks are visible");
         expect(sentence(0.9, 0).title).toContain("No picks are visible");
@@ -386,7 +445,7 @@ describe("the edge split", () => {
         const title = edgeTitle(standing, "Ahri", "mid candidates");
         expect(title.heading).toStartWith("Ahri: +");
         expect(title.heading).toEndWith(
-            "pp over the average of the mid candidates",
+            "pp against the average of the mid candidates",
         );
         expect(title.rows.map((row) => row.value)).toEqual([
             formatPoints(15),
@@ -501,7 +560,7 @@ describe("counter-exposure", () => {
             "d",
         ]);
         expect(summary.lines[0]!.text).toBe(
-            "Open bot picks: the lower quarter of its matchups averages −1.7 pp. Its players win least against Brand −2.4, Corki −1.8, Diana −1.6.",
+            "Open bot picks: its players fall furthest short of what the two win rates predict against Brand −2.4, Corki −1.8, Diana −1.6 (pp). The lower quarter of its matchups, with the margin of error counted in, averages −1.7 pp.",
         );
         expect(summary.note).toBe(
             "The data cannot say how often the enemy picks one of them.",
@@ -563,7 +622,7 @@ describe("counter-exposure", () => {
         expect(summary.status).toBe("ok");
         expect(summary.answers).toEqual([]);
         expect(summary.lines[0]!.text).toBe(
-            "Open bot picks: the lower quarter of its matchups averages −1.7 pp.",
+            "Open bot picks: the lower quarter of its matchups, with the margin of error counted in, averages −1.7 pp.",
         );
     });
 });

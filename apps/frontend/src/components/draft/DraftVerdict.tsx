@@ -40,6 +40,7 @@ import {
     summarizeList,
     summarizeVerdict,
     verdictSentence,
+    verdictTitle,
     type TextPart,
 } from "./draft-evidence";
 // eslint-disable-next-line
@@ -109,7 +110,7 @@ export function DraftVerdict(props: {
                         <ChampionIcon
                             championKey={part.championKey}
                             size={16}
-                            class="inline-block align-[-3px] mr-1"
+                            class="hidden xl:inline-block align-[-3px] mr-1"
                         />
                         {name(part.championKey)}
                     </span>
@@ -219,9 +220,7 @@ export function DraftVerdict(props: {
                                         class="flex shrink-0 items-center gap-1.5 pt-0.5"
                                         // @ts-ignore
                                         use:tooltip={{
-                                            content:
-                                                VERDICT_TEXT[verdict().verdict]
-                                                    .title,
+                                            content: verdictTitle(verdict()),
                                             placement: "bottom",
                                         }}
                                     >

@@ -12,7 +12,7 @@ Rules for everything a player reads here:
 - A verdict names its champion and never means "the first row": the risk
   level, pinned favourites and a user sort all change the order of the table.
 - The numbers describe how players' games went. Texts say what the numbers
-  show ("stands apart on these numbers", "its players win less against X"),
+  show ("stands apart on these numbers", "its players fall short against X"),
   never that a pick is the right one.
 - The probability behind a verdict is never shown. Edges are shown as
   percentage points of win rate, the unit of the win rate column.
@@ -109,6 +109,14 @@ export const VERDICT_TEXT: Record<
     },
 };
 
+// The tooltip of the tag. A verdict held back by the role share has the
+// word "lean" but not its meaning: nobody needs to be close to the leader.
+export function verdictTitle(summary: VerdictSummary) {
+    return summary.heldBackRoleShare === undefined
+        ? VERDICT_TEXT[summary.verdict].title
+        : "One champion stands apart on these numbers, but it is played mostly in other roles, so it is not called clear.";
+}
+
 export type VerdictSummary = {
     role: Role;
     verdict: SuggestionVerdict;
@@ -190,11 +198,11 @@ export function verdictSentence(summary: VerdictSummary): TextPart[] {
     return hasOthers
         ? [
               leader,
-              " has the highest estimate, but ",
+              " is highest, but ",
               ...others,
-              ` ${one ? "is" : "are"} too close to tell apart from it.`,
+              ` ${one ? "is" : "are"} too close to tell apart.`,
           ]
-        : [leader, " has the highest estimate, by a small margin."];
+        : [leader, " is highest, by a small margin."];
 }
 
 // Shown when the champion the verdict names is not the one with the highest
@@ -204,7 +212,7 @@ export function shownFirstSentence(summary: VerdictSummary): TextPart[] {
     return [
         "At this risk level ",
         { championKey: summary.shownFirst.championKey },
-        " has the highest win rate shown. The verdict is measured at Medium and does not move with the risk level.",
+        " shows the highest win rate; the verdict is always measured at Medium.",
     ];
 }
 
@@ -247,15 +255,15 @@ const RESOLVED_TEXT: Record<
     { label: string; title: string }
 > = {
     mostly: {
-        label: "Most of that spread is real difference.",
+        label: "Little of that is noise.",
         title: "The margin of error is small next to the spread, so the order of the list as a whole means something.",
     },
     partly: {
-        label: "Part of that spread is noise.",
+        label: "Part of that is noise.",
         title: "The margin of error is a sizeable part of the spread. The order means something across the list, less so between neighbours.",
     },
     half: {
-        label: "The margin of error is about as large as that spread.",
+        label: "The margin of error is about as large.",
         title: "Small samples blur most of the differences. The order among the champions at the top means little.",
     },
 };
@@ -271,7 +279,7 @@ export function listSentence(
     const resolved = RESOLVED_TEXT[summary.resolved];
     const points = summary.spreadPoints.toFixed(1);
     return {
-        label: `${summary.candidates} ${pool}, most within ±${points} pp of their average. ${resolved.label}`,
+        label: `${summary.candidates} ${pool}, typically ±${points} pp from their average. ${resolved.label}`,
         title:
             `The estimated win rates of the ${summary.candidates} ${pool} have a standard deviation of ${points} percentage points. ${resolved.title}` +
             (visiblePicks === 0
@@ -310,12 +318,8 @@ export function edgeTerms(standing: SuggestionStanding): EdgeTerm[] {
     });
     return [
         term("own", "Own win rate", standing.edge.champion),
-        term(
-            "matchups",
-            "Matchups with the enemies picked",
-            standing.edge.matchup,
-        ),
-        term("duos", "Duos with the allies picked", standing.edge.duo),
+        term("matchups", "Matchups with enemies", standing.edge.matchup),
+        term("duos", "Duos with allies", standing.edge.duo),
     ];
 }
 
@@ -325,7 +329,7 @@ export function edgeTitle(
     pool: string,
 ) {
     return {
-        heading: `${championName}: ${formatPoints(standing.edge.total)} pp over the average of the ${pool}`,
+        heading: `${championName}: ${formatPoints(standing.edge.total)} pp against the average of the ${pool}`,
         rows: edgeTerms(standing).map((term) => ({
             key: term.key,
             label: term.label,
@@ -353,9 +357,7 @@ export function thinTermTitle(thin: ThinTerm, otherName: string) {
         thin.kind === "duo" ? "with" : "against"
     } ${otherName} (${ROLE_WORD[thin.role]}). With that few, the estimate for this ${
         thin.kind === "duo" ? "duo" : "matchup"
-    } leans more on what such ${
-        thin.kind === "duo" ? "duos" : "matchups"
-    } usually are than on its own games, and most of this row's margin of error comes from it.`;
+    } leans more on the two champions' own win rates than on these games, and most of this row's margin of error comes from it.`;
 }
 
 export type OffRole = {
@@ -408,14 +410,20 @@ export function standingTitle(
     standing: SuggestionStanding,
     landscape: RoleLandscape,
     leaderName: string,
+    pool: string,
 ) {
     if (standing.tier === "leader") {
-        return `Highest estimate of the ${ROLE_WORD[standing.role]} candidates (${VERDICT_TEXT[landscape.verdict].label}).`;
+        return `Highest estimate of the ${pool} (${VERDICT_TEXT[landscape.verdict].label}).`;
     }
-    if (standing.tier === "contender") {
+    if (standing.tier !== "contender") return "";
+    // In step with the sentence above the table (verdictSentence), which
+    // calls only a toss-up too close to tell apart.
+    if (landscape.verdict === "toss-up") {
         return `In contention: too close to ${leaderName} to tell apart on these numbers.`;
     }
-    return "";
+    return landscape.verdict === "clear" || landscape.verdictCappedBy
+        ? `In contention: among the closest to ${leaderName}, which is well ahead on these numbers.`
+        : `In contention: close behind ${leaderName} on these numbers.`;
 }
 
 // The rows the line above the table names: with one role listed, the
@@ -582,11 +590,18 @@ export function summarizeExposure(
                     `${championName(counter.championKey)} ${formatPoints(counter.rating)}`,
             )
             .join(", ");
+        // A counter's number is the matchup term: the win rate beside what
+        // the two champions' own win rates predict. The average of the lower
+        // quarter counts the error of each term in (exposure.ts), so it can
+        // lie below every counter named, and the text has to say so.
         return {
             enemyRole: exposure.enemyRole,
             text:
-                `Open ${role} picks: the lower quarter of its matchups averages ${formatPoints(exposure.tailMean!)} pp.` +
-                (named ? ` Its players win least against ${named}.` : ""),
+                `Open ${role} picks: ` +
+                (named
+                    ? `its players fall furthest short of what the two win rates predict against ${named} (pp). The`
+                    : "the") +
+                ` lower quarter of its matchups, with the margin of error counted in, averages ${formatPoints(exposure.tailMean!)} pp.`,
         };
     });
 
