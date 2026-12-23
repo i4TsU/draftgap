@@ -308,6 +308,12 @@ describe("the standing of a row", () => {
             expect(text).toContain("Ahri");
             expect(text).not.toContain("tell apart");
         }
+        expect(title("contender", { verdict: "lean" })).toContain(
+            "close behind Ahri",
+        );
+        expect(title("contender", { verdict: "clear" })).toContain(
+            "well ahead",
+        );
         expect(
             title("contender", {
                 verdict: "lean",
