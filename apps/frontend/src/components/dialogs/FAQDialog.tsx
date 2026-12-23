@@ -97,6 +97,30 @@ export function FAQDialog() {
             </div>
 
             <div>
+                <h2 class="text-2xl uppercase" id="faq-verdict">
+                    What do clear, lean and toss-up mean?
+                </h2>
+                <p class="font-body">
+                    Above the list, each role gets a verdict about the champion
+                    with the highest estimate. Clear: it stands apart from the
+                    other candidates on these numbers. Lean: it is ahead, and
+                    others are close. Toss-up: the champions at the top are too
+                    close to tell apart, and their order means little. The
+                    champions that are in contention carry a bracket beside
+                    their win rates, wherever they are in the table.
+                </p>
+                <p class="font-body mt-2">
+                    The verdict compares the estimates with their margin of
+                    error, which covers small samples and nothing else. A
+                    champion that is played mostly in another role is called
+                    lean at most, however far ahead it is, because its numbers
+                    describe the players who take it there, not everyone who
+                    might. A verdict says what the numbers show. It does not say
+                    how your game will go.
+                </p>
+            </div>
+
+            <div>
                 <h2 class="text-2xl uppercase" id="faq-risk-level">
                     How does the risk level work?
                 </h2>
@@ -115,6 +139,15 @@ export function FAQDialog() {
                     and matchups with few games show larger swings: a niche
                     counter that is rarely seen can show up, and more of what
                     shows up is noise.
+                </p>
+                <p class="font-body mt-2">
+                    The verdict above the list and the bracket on the champions
+                    in contention do not move with the risk level. They are
+                    always measured at Medium, so a higher level cannot make a
+                    pick look more settled than the data say. The win rate
+                    column does follow the risk level, which is why the champion
+                    a verdict names is not always the one with the highest win
+                    rate shown.
                 </p>
             </div>
 
