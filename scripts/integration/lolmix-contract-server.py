@@ -22,6 +22,15 @@ class Catalog:
     def champion_name(self, key: int) -> str:
         return self.champions[key]
 
+    def champion_slug(self, key: int) -> str:
+        return self.champions[key].lower().replace("'", "")
+
+    def rune_name(self, rune_id: int) -> str:
+        return rune_data.rune_name(rune_id)
+
+    def item_name(self, item_id: int) -> str:
+        return f"item:{item_id}"
+
 
 def entry(
     entry_id: int, section: str, name: str, *, overall_pr: float = 0.42
@@ -152,6 +161,39 @@ def synthetic_analysis(*_args, **_kwargs):
     return report, failures, overall_raw, vs_raw
 
 
+def filter_page(*, keystone=None, first_item=None, **_kwargs) -> dict:
+    """Stands in for Lolalytics: the overall page of one keystone or first item."""
+    if keystone == 8112:
+        raise ValueError("synthetic keystone page unavailable")
+    n = 50_000 if keystone is not None else 30_000
+    raw = raw_payload(n, summaries=False)
+    raw["header"]["wr"] = 52.0
+    for keystone_id in (8112, 8128):
+        raw["runes"]["stats"][str(keystone_id)] = [[0, 0, 0]]
+    raw["runes"]["stats"]["8128"] = [[100.0, 52.0, n]]
+    raw["boots"] = [
+        ["3020", 53.0, 60.0, 30_000, 14],
+        ["3158", 51.0, 30.0, 15_000, 13],
+    ]
+    if first_item is not None:
+        raw["item1"] = [[str(first_item), 52.0, 100.0, n, 13]]
+        raw["item2"] = [
+            ["4645", 56.0, 20.0, 5_000, 22],
+            ["3157", 52.0, 80.0, 20_000, 23],
+        ]
+    else:
+        raw["item1"] = [
+            ["3100", 54.0, 60.0, 30_000, 13],
+            ["3152", 50.0, 40.0, 20_000, 12],
+        ]
+    return raw
+
+
+def synthetic_detail_pages(*args, **kwargs):
+    """LoLMix's own fetch rounds and page checks, without the network."""
+    return analyze.fetch_detail_pages(*args, fetch_fn=filter_page, **kwargs)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--schema-version", type=int, default=export.SCHEMA_VERSION)
@@ -159,7 +201,11 @@ def main() -> None:
     # A second instance tests the consumer's handling of a future API schema.
     export.SCHEMA_VERSION = args.schema_version
     httpd = server.create_server(
-        "127.0.0.1", 0, catalog=Catalog(), analyze_fn=synthetic_analysis
+        "127.0.0.1",
+        0,
+        catalog=Catalog(),
+        analyze_fn=synthetic_analysis,
+        detail_pages_fn=synthetic_detail_pages,
     )
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()

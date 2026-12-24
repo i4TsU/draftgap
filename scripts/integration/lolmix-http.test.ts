@@ -187,6 +187,27 @@ function expectRuneRecommendation(value: unknown) {
   expect(parseLolmixRunePageKey(variant!.key)?.kind).toBe("win");
 }
 
+/** Every value the server sent is in the parsed block; null reads as absent. */
+function expectNothingLost(sent: unknown, parsed: unknown, path: string) {
+  if (sent === null) {
+    expect(parsed, path).toBeUndefined();
+  } else if (Array.isArray(sent)) {
+    expect(parsed, path).toHaveLength(sent.length);
+    sent.forEach((item, index) =>
+      expectNothingLost(item, (parsed as unknown[])[index], `${path}[${index}]`),
+    );
+  } else if (typeof sent === "object") {
+    for (const [key, value] of Object.entries(sent as object))
+      expectNothingLost(
+        value,
+        (parsed as Record<string, unknown>)[key],
+        `${path}.${key}`,
+      );
+  } else {
+    expect(parsed, path).toBe(sent);
+  }
+}
+
 describe("DraftGap client against the real LoLMix HTTP and export stack", () => {
   test("connects and preserves draft metadata, contextual metrics and partial-matchup warnings", async () => {
     expect((await checkLolmixConnection(server)).status).toBe("connected");
@@ -337,6 +358,63 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
       "Dark Harvest",
     ]);
     expect(runes.pages.every((page) => page.basis)).toBe(true);
+  });
+
+  test("a request that lists win_tables gets a block the client's parser reads in full", async () => {
+    // The app does not ask for the block yet, so its own request has none and
+    // brings no filter page and no warning about one.
+    const without = await postRaw({ ...payload, sections: planAwareSections });
+    expect(without).not.toHaveProperty("win_tables");
+    expect(without.warnings).toHaveLength(1);
+
+    const sections = [...planAwareSections, "win_tables"];
+    const raw = await postRaw({ ...payload, sections });
+    expect(raw.schema_version).toBe(1);
+    expect(raw.sections_returned).not.toContain("win_tables");
+    const parsed = parseLolmixResponse(raw)!;
+    const tables = parsed.win_tables!;
+    expect(tables).toBeDefined();
+    // The parser drops what it cannot read, so nothing may be missing.
+    expectNothingLost(raw.win_tables, tables, "win_tables");
+
+    expect(tables.start_keystone_id).toBe(8128);
+    expect(tables.views.map((view) => view.key)).toEqual([
+      "all",
+      "keystone:8128",
+      "first_item:3100",
+    ]);
+    const keystones = tables.views[0]!.tables.find(
+      (table) => table.decision === "keystone",
+    )!;
+    // Wins most first, whatever the pick share.
+    expect(keystones.rows[0]!.key).toBe("8128");
+    expect(keystones.most_picked).toBe("8112");
+    expect(keystones.rows[0]!.vs.map((entry) => entry.slot).sort()).toEqual([
+      "lane",
+      "top",
+    ]);
+    const [build] = tables.builds;
+    expect(build!.runes?.primary[0]).toBe(8128);
+    const second = build!.steps.find((step) => step.decision === "item_2")!;
+    expect(second.view).toBe("first_item:3100");
+    expect(second.pick.ids).toEqual([4645]);
+
+    // A filter page that fails costs itself: named in the block, one warning.
+    expect(tables.pages.failed).toEqual([
+      { kind: "keystone", id: 8112, reason: "not_loaded" },
+    ]);
+    expect(parsed.warnings.at(-1)).toMatchObject({
+      slot: "keystone",
+      enemy_name: "Electrocute",
+      message: "synthetic keystone page unavailable",
+    });
+
+    // Every other key is what the request without the block gets.
+    const { win_tables: _block, sections_requested, warnings, ...rest } = raw;
+    const { sections_requested: _asked, warnings: _w, ...before } = without;
+    expect(sections_requested).toEqual(sections);
+    expect(warnings).toHaveLength(2);
+    expect(rest).toEqual(before);
   });
 
   test("a response without the optional blocks still drives both cards from legacy sections", async () => {

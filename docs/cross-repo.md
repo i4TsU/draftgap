@@ -63,6 +63,35 @@ analysis inputs are synthetic; no Lolalytics/Riot requests or personal data are
 needed. It checks contextual rates, null matchup entries, warnings, observed
 and optimal rune pages, field validation, schema incompatibility and CORS.
 
+### Optional blocks of an `/analyze` response
+
+Beside the sections, LoLMix sends top-level blocks. Each has its own parser in
+`apps/frontend/src/api/`, and a block that is absent or unreadable leaves the
+rest of the response usable.
+
+| key | sent when | parser |
+| --- | --- | --- |
+| `rune_recommendation` | `rune_page` is requested | `lolmix-rune-recommendation.ts` |
+| `build_plan` | `"build_plan"` is in `sections` | `lolmix-build-plan.ts` |
+| `matchup_outlook` | always, when it can be computed | `lolmix-matchup-outlook.ts` |
+| `win_tables` | `"win_tables"` is in `sections` | `lolmix-win-tables.ts` |
+
+`build_plan` and `win_tables` are request-only names, never sections. A request
+without a section list gets every block.
+
+`win_tables` holds one table per decision sorted by win-rate difference and one
+build per loaded keystone; its fields are described in the LoLMix README. It is
+the only block that costs Lolalytics requests of its own: up to six more pages
+per champion, cached by LoLMix for a day. An app version that does not list the
+name causes none of them. The app does not list it yet. When it does, the name
+belongs in `LOLMIX_PSEUDO_SECTIONS`: a LoLMix server from before the block
+answers with an empty section of that name, and `parseLolmixResponse` drops the
+names in that list. A keystone or first-item page that fails to load arrives as
+a warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
+`enemy_name`, and in `win_tables.pages.failed`. The contract test compares the
+parsed block with the raw one value by value, so a key added on the Python side
+fails it until the parser reads the key.
+
 `bun run --bun test:orchestration` additionally checks repeated cleanup,
 startup timeout/interruption, child-process/listener cleanup, existing-service
 ownership and Bun runtime selection. `check:all` runs these regression tests.
@@ -219,5 +248,6 @@ Live Lolalytics fetches can still be affected by network policy or Cloudflare.
 Record the tested commit pair in coordinated PR descriptions. Source history
 remains independent: changes to both projects need two commits/PRs. The current
 contract is schema version 1; schema changes require compatibility decisions and
-the contract check in both directions before rollout. A package version shown in
+the contract check in both directions before rollout. New top-level keys are
+additive and leave the version alone. A package version shown in
 health does not prove which source commit a running server uses.
