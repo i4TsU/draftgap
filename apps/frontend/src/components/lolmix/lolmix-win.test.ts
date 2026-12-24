@@ -368,11 +368,11 @@ describe("win-rate words", () => {
             "tied · most played",
         );
         expect(lolmixWinPickReason("only_option", 2000)).toEqual({
-            label: "only row above floor",
+            label: "only row over 2,000 games",
             text: "The only row with at least 2,000 games.",
         });
         expect(lolmixWinPickReason("no_row_above_floor", 500).text).toBe(
-            "No row has 500 games. This is the most picked one.",
+            "No row has 500 games, so none is compared. This is the most played one.",
         );
         expect(lolmixWinPickReason(undefined, 2000).label).toBe("in the build");
     });
@@ -803,10 +803,9 @@ describe("win-rate table model", () => {
         );
         expect(model.rows[0]!.tail).toBe(false);
         expect(model.rows[0]!.tags.map((tag) => tag.label)).toEqual([
-            "none above floor",
-            "most picked",
-            "low sample",
+            "low sample · most played",
         ]);
+        expect(model.rows[0]!.tags[0]!.kind).toBe("low-sample");
         expect(model.tailCount).toBe(3);
     });
 
@@ -826,6 +825,9 @@ describe("win-rate table model", () => {
         expect(model.cutText).toBe("93 rarely played rows are not listed");
         expect(model.baselineText).toBe(
             "against the games in this table (55.0%)",
+        );
+        expect(model.headText).toBe(
+            "Rune 8229 games, against the games in this table (55.0%)",
         );
         expect(model.hasMinutes).toBe(true);
         expect(model.rows[0]!.minuteText).toBe("18 min");

@@ -1,0 +1,348 @@
+/// <reference types="bun" />
+import { describe, expect, test } from "bun:test";
+import type {
+    LolmixWinBuild,
+    LolmixWinDecision,
+    LolmixWinRow,
+    LolmixWinTable,
+    LolmixWinTables,
+} from "../../api/lolmix-win-tables";
+import type { LolmixWinContext } from "./lolmix-win";
+import {
+    lolmixWinStepList,
+    lolmixWinSteps,
+    lolmixWinStepsSource,
+    lolmixWinTableOfStep,
+} from "./lolmix-win-steps";
+
+// Small hand-made inputs without a dataset: names fall back to "Item 1".
+
+const CTX: LolmixWinContext = {
+    dataset: undefined,
+    enemies: [],
+    championName: "Shaco",
+    floor: 2000,
+};
+
+function row(
+    key: string,
+    n: number,
+    diff: number,
+    extra: Partial<LolmixWinRow> = {},
+): LolmixWinRow {
+    return {
+        key,
+        ids: /^\d/.test(key) ? key.split("_").map(Number) : [],
+        n,
+        wr: 0.5 + diff,
+        diff,
+        share: 0.1,
+        margin: 0.003,
+        low_sample: n < 2000,
+        marks: [],
+        ...extra,
+    };
+}
+
+function table(
+    decision: LolmixWinDecision,
+    rows: LolmixWinRow[],
+    extra: Partial<LolmixWinTable> = {},
+): LolmixWinTable {
+    return {
+        decision,
+        baseline: "slot",
+        baseline_wr: 0.5,
+        rows: rows.map((r) => ({ ...r, vs: [] })),
+        rows_cut: 0,
+        close: [],
+        ...extra,
+    };
+}
+
+const BUILD: LolmixWinBuild = {
+    keystone_id: 8229,
+    view: "keystone:8229",
+    low_sample: false,
+    steps: [
+        {
+            decision: "boots",
+            view: "keystone:8229",
+            pick: row("3158", 40000, 0.005),
+            close: [row("3020", 90000, 0.003)],
+            pick_reason: "tied_most_games",
+        },
+        {
+            decision: "item_1",
+            view: "keystone:8229",
+            pick: row("1", 900, 0.02),
+            close: [],
+            pick_reason: "no_row_above_floor",
+        },
+        {
+            decision: "item_2",
+            view: "first_item:1",
+            pick: row("2", 6800, 0.08, { share: 0.01 }),
+            close: [],
+            most_picked: row("3", 90000, -0.01, { share: 0.6 }),
+            pick_reason: "wins_most",
+        },
+        {
+            decision: "item_3",
+            view: "first_item:1",
+            pick: row("3", 9000, 0.01),
+            close: [],
+            pick_reason: "wins_most",
+        },
+        {
+            decision: "skill_order",
+            view: "keystone:8229",
+            pick: row("QEW", 50000, 0.01),
+            close: [],
+            pick_reason: "only_option",
+        },
+        {
+            decision: "skill_start",
+            view: "keystone:8229",
+            pick: row("WQWEWR", 5000, 0.02),
+            close: [],
+            pick_reason: "wins_most",
+        },
+    ],
+};
+
+const BLOCK: LolmixWinTables = {
+    version: 1,
+    low_sample_games: 2000,
+    views: [
+        {
+            key: "all",
+            kind: "all",
+            tables: [
+                table("keystone", [row("8229", 9000, 0.04)], { pick: "8229" }),
+                table(
+                    "item_2",
+                    [
+                        row("2", 3000, 0.09),
+                        row("4", 8000, 0.08),
+                        row("3", 90000, -0.01),
+                    ],
+                    {
+                        top: "2",
+                        close: ["4"],
+                        pick: "4",
+                        pick_reason: "tied_most_games",
+                        most_picked: "3",
+                    },
+                ),
+                table("starter", [row("5", 90, 0)], {}),
+            ],
+        },
+        {
+            key: "keystone:8229",
+            kind: "keystone",
+            keystone_id: 8229,
+            games: 198000,
+            tables: [
+                table(
+                    "boots",
+                    [row("3158", 40000, 0.005), row("3020", 90000, 0.003)],
+                    { baseline: "champion", pick: "3158" },
+                ),
+                table("item_2", [row("2", 4000, 0.07)], { pick: "2" }),
+            ],
+        },
+        {
+            key: "first_item:1",
+            kind: "first_item",
+            item_id: 1,
+            tables: [
+                table("item_2", [row("2", 6800, 0.08)], {
+                    pick: "2",
+                    pick_reason: "wins_most",
+                }),
+                table(
+                    "item_3",
+                    [
+                        row("2", 9000, 0.05),
+                        row("3", 9000, 0.01),
+                        row("7", 90000, -0.01),
+                    ],
+                    { top: "2", pick: "2", pick_reason: "wins_most" },
+                ),
+            ],
+        },
+    ],
+    builds: [BUILD],
+    pages: {
+        keystones_wanted: [],
+        keystones_loaded: [],
+        first_items_wanted: [],
+        first_items_loaded: [],
+        failed: [],
+    },
+    notes: [],
+};
+
+const steps = lolmixWinSteps(BLOCK, BUILD, CTX);
+const step = (decision: LolmixWinDecision) =>
+    steps.find((s) => s.decision === decision)!;
+
+describe("build steps", () => {
+    test("the pick has its difference, games and share", () => {
+        const pick = step("item_2").pick;
+        expect([pick.diff.text, pick.diff.marginText]).toEqual([
+            "+8.0",
+            "±0.3",
+        ]);
+        expect([pick.gamesText, pick.shareText]).toEqual(["6.8k", "1.0%"]);
+    });
+
+    test("the reason names a tie, and the most picked row of the table", () => {
+        expect(step("item_2").reason.text).toBe("wins most");
+        expect(step("item_3").reason.text).toBe("wins most · most picked");
+        // The tied row has more games than the pick.
+        expect(step("boots").reason.text).toBe("tied · most played");
+        expect(step("boots").others).toMatchObject([
+            { key: "3020", tied: true, mostPicked: true },
+        ]);
+    });
+
+    test("the most picked row stands last when it is neither pick nor tied", () => {
+        expect(step("item_2").others).toMatchObject([
+            { key: "3", tied: false, mostPicked: true },
+        ]);
+    });
+
+    test("no row above the floor is a thin pick, not a finding", () => {
+        expect(step("item_1")).toMatchObject({
+            thin: true,
+            reason: { text: "low sample · most played" },
+        });
+        expect(step("item_2").thin).toBe(false);
+    });
+
+    test("steps from a first-item page say so, once per run", () => {
+        expect(step("item_2").mixedText).toBe("after Item 1, all keystones");
+        expect(steps.map((s) => s.mixedStart)).toEqual([
+            false,
+            false,
+            true,
+            false,
+            false,
+            false,
+        ]);
+        expect(step("boots").mixedText).toBeUndefined();
+        expect(step("item_3").title).toContain("after Item 1, all keystones");
+    });
+
+    test("first levels are said to be counted apart from the skill order", () => {
+        expect(step("skill_start").note).toContain("Counted apart");
+        expect(step("skill_order").note).toBeUndefined();
+        const only = lolmixWinSteps(
+            BLOCK,
+            { ...BUILD, steps: BUILD.steps.slice(-1) },
+            CTX,
+        );
+        expect(only[0]!.note).toBeUndefined();
+    });
+
+    test("the same decision in other games is offered where it exists", () => {
+        expect(step("item_2").otherViews).toEqual([
+            {
+                key: "keystone:8229",
+                id: "keystone:8229/item_2",
+                label: "Second item in Rune 8229 games",
+            },
+            {
+                key: "all",
+                id: "all/item_2",
+                label: "Second item in all Shaco games, keystones mixed",
+            },
+        ]);
+        expect(step("boots").otherViews).toEqual([]);
+    });
+
+    test("the wording makes no claim about cause", () => {
+        const words = JSON.stringify(steps).toLowerCase();
+        for (const banned of ["best", "optimal", "should", "because"]) {
+            expect(words).not.toContain(banned);
+        }
+    });
+
+    test("the source line names the games", () => {
+        expect(lolmixWinStepsSource(BLOCK.views[1], CTX)).toBe(
+            "Rune 8229 games (198k)",
+        );
+        expect(lolmixWinStepsSource(BLOCK.views[0], CTX)).toBe(
+            "all Shaco games, keystones mixed",
+        );
+        expect(lolmixWinStepsSource(undefined, CTX)).toBeUndefined();
+    });
+});
+
+describe("steps without a build", () => {
+    test("each table over all games stands on its own", () => {
+        // No keystone (it has its own table), no table without a pick.
+        const list = lolmixWinStepList(BLOCK, undefined);
+        expect(list.map((s) => s.decision)).toEqual(["item_2"]);
+        expect(list[0]).toMatchObject({
+            view: "all",
+            pick: { key: "4" },
+            close: [{ key: "2" }],
+            most_picked: { key: "3" },
+        });
+    });
+
+    test("an empty block has none", () => {
+        expect(lolmixWinSteps({ ...BLOCK, views: [] }, undefined, CTX)).toEqual(
+            [],
+        );
+    });
+});
+
+describe("the table behind a step", () => {
+    const tableOf = (
+        viewKey: string,
+        decision: LolmixWinDecision,
+        build: LolmixWinBuild | undefined = BUILD,
+    ) => lolmixWinTableOfStep(BLOCK, viewKey, decision, build, CTX)!;
+
+    test("the same pick leaves the table as it is", () => {
+        const model = tableOf("first_item:1", "item_2");
+        expect(model.note).toBeUndefined();
+        expect(model.rows[0]!.tags[0]!.label).toBe("wins most");
+    });
+
+    test("an item the build holds is not its pick in a later slot", () => {
+        const model = tableOf("first_item:1", "item_3");
+        expect(model.rows.map((r) => r.picked)).toEqual([false, true, false]);
+        expect(model.rows[0]!.tags).toMatchObject([
+            { kind: "tied", label: "already in the build" },
+        ]);
+        expect(model.rows[1]!.tags[0]).toMatchObject({
+            kind: "pick",
+            label: "in the build",
+        });
+        expect(model.note).toBe(
+            "The build does not take Item 2 here: it is already in the build. It takes Item 3, the next by the same rule.",
+        );
+    });
+
+    test("an item the build cannot hold beside another is explained too", () => {
+        const other = {
+            ...BUILD,
+            steps: BUILD.steps.filter((s) => s.decision !== "item_2"),
+        };
+        expect(tableOf("first_item:1", "item_3", other).note).toContain(
+            "does not allow it beside an item",
+        );
+    });
+
+    test("other views and a missing table are left alone", () => {
+        expect(tableOf("all", "item_2").note).toBeUndefined();
+        expect(
+            lolmixWinTableOfStep(BLOCK, "all", "boots", BUILD, CTX),
+        ).toBeUndefined();
+    });
+});

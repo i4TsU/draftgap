@@ -176,18 +176,40 @@ export function lolmixWinPickReason(
             };
         case "only_option":
             return {
-                label: "only row above floor",
+                label: `only row over ${games} games`,
                 text: `The only row with at least ${games} games.`,
             };
         case "no_row_above_floor":
             return {
-                label: "none above floor",
-                text: `No row has ${games} games. This is the most picked one.`,
+                label: "low sample · most played",
+                text: `No row has ${games} games, so none is compared. This is the most played one.`,
             };
         default:
             return { label: "in the build", text: "The build takes this row." };
     }
 }
+
+/**
+ * The tag of the row a build takes. The most played row of a table without
+ * one row above the floor is no finding, so it gets the low-sample tag.
+ */
+export function lolmixWinPickTag(
+    reason: LolmixWinPickReason | undefined,
+    floor: number,
+): LolmixWinTag {
+    const words = lolmixWinPickReason(reason, floor);
+    return {
+        kind: reason === "no_row_above_floor" ? "low-sample" : "pick",
+        label: words.label,
+        title: `A build takes this row. ${words.text}`,
+    };
+}
+
+export const LOLMIX_WIN_MOST_PICKED_TAG: LolmixWinTag = {
+    kind: "most-picked",
+    label: "most picked",
+    title: "The most played option of this table.",
+};
 
 const MARK_TEXT: Record<string, { label: string; title: string }> = {
     snowball: {
@@ -250,12 +272,9 @@ function rowTags(
     const tags: LolmixWinTag[] = [];
     const picked = table.pick === row.key;
     if (picked) {
-        const reason = lolmixWinPickReason(table.pick_reason, floor);
-        tags.push({
-            kind: "pick",
-            label: reason.label,
-            title: `A build takes this row. ${reason.text}`,
-        });
+        tags.push(lolmixWinPickTag(table.pick_reason, floor));
+        // Its tag says all there is: few games, and the most played.
+        if (table.pick_reason === "no_row_above_floor") return tags;
     }
     // The pick's own tag already says "tied".
     if (
@@ -272,11 +291,7 @@ function rowTags(
         });
     }
     if (table.most_picked === row.key) {
-        tags.push({
-            kind: "most-picked",
-            label: "most picked",
-            title: "The most played option of this table.",
-        });
+        tags.push(LOLMIX_WIN_MOST_PICKED_TAG);
     }
     if (row.low_sample) {
         tags.push({
@@ -811,6 +826,13 @@ export type LolmixWinTableModel = {
     viewLabel: string;
     // "against all Shaco games (49.3%)"
     baselineText: string;
+    // The baseline with the games it is from: a table measured against its
+    // own rows does not name them otherwise ("after Blackfire Torch, all
+    // keystones, against the games in this table (55.0%)").
+    headText: string;
+    // Why the build this table was opened from takes another row than the
+    // table's own pick. Set by lolmixWinTableOfStep (lolmix-win-steps.ts).
+    note: string | undefined;
     rows: LolmixWinRowModel[];
     axis: LolmixWinAxis;
     tailCount: number;
@@ -834,7 +856,7 @@ export function lolmixWinTableId(viewKey: string, decision: string) {
     return `${viewKey}/${decision}`;
 }
 
-function rowTitle(
+export function lolmixWinRowTitle(
     name: string,
     row: LolmixWinRow,
     baselineText: string,
@@ -901,17 +923,28 @@ export function lolmixWinTableModel(
                     : `${Math.round(row.minute)} min`,
             lobby: lolmixWinLobby(row, ctx),
             select: undefined,
-            title: rowTitle(identity.name, row, baselineText, row.minute),
+            title: lolmixWinRowTitle(
+                identity.name,
+                row,
+                baselineText,
+                row.minute,
+            ),
         };
     });
 
+    const viewLabel = lolmixWinViewLabel(view, ctx);
     return {
         id: lolmixWinTableId(view.key, table.decision),
         decision: table.decision,
         viewKey: view.key,
         label: LOLMIX_WIN_DECISION_LABEL[table.decision],
-        viewLabel: lolmixWinViewLabel(view, ctx),
+        viewLabel,
         baselineText,
+        headText:
+            table.baseline === "slot"
+                ? `${viewLabel}, ${baselineText}`
+                : baselineText,
+        note: undefined,
         rows,
         axis,
         tailCount: folds ? tailCount : 0,
@@ -1171,7 +1204,12 @@ function runeOption(
             row && !unplayed ? formatLolmixWinShare(row.share) : undefined,
         title: [
             row
-                ? rowTitle(icon.name, row, baselineText ?? "", undefined)
+                ? lolmixWinRowTitle(
+                      icon.name,
+                      row,
+                      baselineText ?? "",
+                      undefined,
+                  )
                 : icon.name,
             ...notes,
         ].join(" · "),
