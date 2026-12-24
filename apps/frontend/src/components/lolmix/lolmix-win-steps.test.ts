@@ -136,6 +136,9 @@ const BLOCK: LolmixWinTables = {
                     },
                 ),
                 table("starter", [row("5", 90, 0)], {}),
+                table("summoners", [row("4_14", 9000, 0.01)], {
+                    pick: "4_14",
+                }),
             ],
         },
         {
@@ -283,10 +286,11 @@ describe("build steps", () => {
 
 describe("steps without a build", () => {
     test("each table over all games stands on its own", () => {
-        // No keystone (it has its own table), no table without a pick.
+        // In play order. No keystone (it has its own table), no table without
+        // a pick.
         const list = lolmixWinStepList(BLOCK, undefined);
-        expect(list.map((s) => s.decision)).toEqual(["item_2"]);
-        expect(list[0]).toMatchObject({
+        expect(list.map((s) => s.decision)).toEqual(["summoners", "item_2"]);
+        expect(list[1]).toMatchObject({
             view: "all",
             pick: { key: "4" },
             close: [{ key: "2" }],

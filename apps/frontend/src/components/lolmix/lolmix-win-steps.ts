@@ -83,6 +83,20 @@ export type LolmixWinStepModel = {
     title: string;
 };
 
+// The order of a build's steps, for the tables that come without one.
+const PLAY_ORDER: readonly LolmixWinDecision[] = [
+    "summoners",
+    "starter",
+    "support_item",
+    "item_1",
+    "boots",
+    "item_2",
+    "item_3",
+    "item_4",
+    "skill_order",
+    "skill_start",
+];
+
 const SKILL_DECISIONS: readonly LolmixWinDecision[] = [
     "skill_order",
     "skill_start",
@@ -98,8 +112,9 @@ export function lolmixWinStepList(
 ): LolmixWinStep[] {
     if (build) return build.steps;
     const view = lolmixWinView(block, "all");
-    return (view?.tables ?? []).flatMap((table): LolmixWinStep[] => {
-        if (table.decision === "keystone") return [];
+    return PLAY_ORDER.flatMap((decision): LolmixWinStep[] => {
+        const table = lolmixWinViewTable(view, decision);
+        if (!table) return [];
         const rowOf = (key: string | undefined) =>
             table.rows.find((row) => row.key === key);
         const pick = rowOf(table.pick);

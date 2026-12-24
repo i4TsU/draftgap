@@ -107,7 +107,9 @@ export const LolmixWinSteps: Component<{
             <section class="min-w-0" aria-label="Build steps">
                 <div class={GRID_CLASS}>
                     <div class="col-span-full grid grid-cols-subgrid items-baseline pb-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-neutral-500">
-                        <span class="text-[11px] text-neutral-300">Build</span>
+                        <span class="text-[11px] text-neutral-300">
+                            {props.build ? "Build" : "Steps"}
+                        </span>
                         <span class="text-right @md:order-1">Diff</span>
                         <span class="text-right @md:order-1">Games</span>
                         <span class="text-right @md:order-1">Share</span>
