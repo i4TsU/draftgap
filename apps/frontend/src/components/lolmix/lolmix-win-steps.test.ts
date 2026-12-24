@@ -216,8 +216,12 @@ describe("build steps", () => {
         expect(step("item_2").reason.title).not.toContain("do not count");
     });
 
-    test("a step has its whole table as a strip when there is more than one row", () => {
-        expect(step("item_3").strip?.ticks).toHaveLength(3);
+    test("a step has the options of its table as a strip when there is more than one row", () => {
+        // Item 2 is in the build already and no option here.
+        expect(step("item_3").strip?.ticks.map((t) => t.key)).toEqual([
+            "3",
+            "7",
+        ]);
         expect(step("item_2").strip).toBeUndefined();
     });
 

@@ -138,7 +138,7 @@ export const WinStrip: Component<{
     <span
         class={cn("block", lolmixWinNumberClass(props.number), props.class)}
         style={{ background: lolmixWinStripBackground(props.strip) }}
-        title="Every option of this table by win-rate difference, one tick each, taller with more games. The thick tick is the pick, the line at its foot its margin; the thin full-height line is zero."
+        title="The options of this step by win-rate difference, one tick each, taller with more games; low sample ones only when there are no others. The thick tick is the pick, the line at its foot its margin; the thin full-height line is zero."
         aria-hidden="true"
     />
 );

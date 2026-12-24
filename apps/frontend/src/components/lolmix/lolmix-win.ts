@@ -180,7 +180,7 @@ export function lolmixWinPickReason(
         case "wins_most":
             return {
                 label: "wins most",
-                text: `A clear gap: the highest difference among the rows with at least ${games} games, and no other row is inside the margin of the gap to it.`,
+                text: `A clear gap: the highest difference among the rows with at least ${games} games, and its gap to every other one is outside the margin of that gap.`,
             };
         case "tied_most_games":
             return place.highest
@@ -690,8 +690,12 @@ const STRIP_MIN_HEIGHT = 0.3;
 export function lolmixWinStrip(
     table: LolmixWinTable,
     pickKey: string,
+    // Rows that are no option here: items the build already has.
+    without: ReadonlySet<string> = new Set(),
 ): LolmixWinStrip | undefined {
-    const options = table.rows.filter((row) => row.marks.length === 0);
+    const options = table.rows.filter(
+        (row) => row.marks.length === 0 && !without.has(row.key),
+    );
     const enough = options.some((row) => !row.low_sample);
     const rows = options.filter(
         (row) => !enough || !row.low_sample || row.key === pickKey,

@@ -178,7 +178,13 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                             Updating vs {validRequest()!.enemyCount} enemies…
                         </span>
                     </Show>
-                    <Show when={buildView()?.source === "fallback"}>
+                    <Show
+                        when={
+                            // The win-rate panel does not draw that build.
+                            !success()?.data.win_tables &&
+                            buildView()?.source === "fallback"
+                        }
+                    >
                         <span
                             class="text-[11px] text-neutral-500"
                             title="The server sent no build plan; the build is the most-picked option of each list"

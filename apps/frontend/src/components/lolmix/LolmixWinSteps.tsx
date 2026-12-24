@@ -118,7 +118,7 @@ export const LolmixWinSteps: Component<{
                             {source()}
                         </span>
                         <span class="col-span-full font-normal normal-case leading-tight tracking-normal @md:order-1 @md:col-start-2 @2xl:col-span-1 @2xl:col-start-auto">
-                            =: tied · ticks: every option by diff, tall = many
+                            =: tied · ticks: the options by diff, tall = many
                             games
                         </span>
                     </div>

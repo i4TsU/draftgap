@@ -71,7 +71,7 @@ export type LolmixWinStepModel = {
     // Why the pick is taken: "wins most", "tied · more games", with
     // "most picked" when it is that of the whole table.
     reason: { text: string; title: string };
-    // Every option of the step's table, small; undefined when the pick is the
+    // The options of the step's table, small; undefined when the pick is the
     // only one.
     strip: LolmixWinStrip | undefined;
     // Smaller, beside the pick: the tied rows, then the most picked one.
@@ -273,7 +273,18 @@ export function lolmixWinSteps(
             pick,
             thin,
             reason,
-            strip: table ? lolmixWinStrip(table, step.pick.key) : undefined,
+            strip: table
+                ? lolmixWinStrip(
+                      table,
+                      step.pick.key,
+                      new Set([
+                          ...list
+                              .slice(0, index)
+                              .map((earlier) => earlier.pick.key),
+                          ...(held && table.top ? [table.top] : []),
+                      ]),
+                  )
+                : undefined,
             others: [
                 ...step.close.map((row) => option(row, true)),
                 ...(step.most_picked ? [option(step.most_picked, false)] : []),
