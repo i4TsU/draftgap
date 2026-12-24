@@ -4,11 +4,13 @@ import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
 import type { IconSize } from "./LolmixIcons";
 import {
     lolmixWinNumberClass,
+    lolmixWinStripBackground,
     type LolmixWinAxis,
     type LolmixWinAxisMark,
     type LolmixWinIcon,
     type LolmixWinLobby,
     type LolmixWinNumber,
+    type LolmixWinStrip,
     type LolmixWinTag,
 } from "./lolmix-win";
 
@@ -20,6 +22,7 @@ import {
 //    the number is outside its margin); the sign is always in the text.
 //  - WinAxisMark / WinAxisScale: a dot with a whisker for the margin on the
 //    table's common axis, with the zero line.
+//  - WinStrip: every option of a table as ticks on one line, one element.
 //  - WinTags: "wins most", "tied", "most picked", "low sample" and the marks.
 //    The tag of the row a build takes is filled, the others are outlined.
 //  - WinGamesShare: games and share, which go with every difference.
@@ -43,7 +46,7 @@ export const WinDiff: Component<{
         <Show when={props.number.marginText}>
             <span
                 class={cn(
-                    "ml-1 text-[0.8em] font-normal text-neutral-500",
+                    "ml-1 text-[0.8em] font-normal text-neutral-400",
                     props.marginClass,
                 )}
             >
@@ -109,20 +112,35 @@ export const WinAxisScale: Component<{
 }> = (props) => (
     <span
         class={cn(
-            "relative block h-3 text-[9px] leading-3 tabular-nums text-neutral-600",
+            "relative block h-3 text-[9px] leading-3 tabular-nums text-neutral-500",
             props.class,
         )}
         title="Win-rate difference in points. The dot is the difference, the line its 95% margin."
     >
         <span class="absolute left-0">{props.axis.minText}</span>
         <span
-            class="absolute -translate-x-1/2 text-neutral-500"
+            class="absolute -translate-x-1/2 text-neutral-400"
             style={{ left: `${props.axis.zero * 100}%` }}
         >
             0
         </span>
         <span class="absolute right-0">{props.axis.maxText}</span>
     </span>
+);
+
+// A whole table as one line of ticks (lolmixWinStrip). It sits beside the
+// numbers of the table's pick, which the text states.
+export const WinStrip: Component<{
+    strip: LolmixWinStrip;
+    number: LolmixWinNumber;
+    class?: string;
+}> = (props) => (
+    <span
+        class={cn("block", lolmixWinNumberClass(props.number), props.class)}
+        style={{ background: lolmixWinStripBackground(props.strip) }}
+        title="Every option of this table by win-rate difference, one tick each, taller with more games. The thick tick is the pick, the line at its foot its margin; the thin full-height line is zero."
+        aria-hidden="true"
+    />
 );
 
 const TAG_CLASS: Record<LolmixWinTag["kind"], string> = {
@@ -165,7 +183,7 @@ export const WinGamesShare: Component<{
     >
         {props.gamesText}
         <Show when={props.shareText}>
-            <span class="ml-1.5 text-neutral-500">{props.shareText}</span>
+            <span class="ml-1.5 text-neutral-400">{props.shareText}</span>
         </Show>
     </span>
 );

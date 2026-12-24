@@ -14,7 +14,7 @@ import {
 // The rune page of a build, drawn like the client's rune editor (primary tree
 // left, secondary tree and shards right, options in the client's order) with
 // the numbers beside every option: its win-rate difference against the
-// keystone's games, its games and its share.
+// keystone's games with its margin, its games and its share.
 //
 // A ring marks what the build takes. "=" marks an option the page cannot tell
 // from the highest one of its row. Options under the games floor are dimmed.
@@ -89,9 +89,14 @@ export const LolmixWinRunePage: Component<{
                         each option {props.runes.baselineText}
                     </span>
                 </Show>
-                <span class="ml-auto text-[11px] text-neutral-600">
+                <span class="ml-auto text-[11px] text-neutral-500">
                     ring: in the build · =: tied · faded: low sample
                 </span>
+                <Show when={props.runes.thinText}>
+                    <span class="w-full text-[11px] text-neutral-300">
+                        {props.runes.thinText}
+                    </span>
+                </Show>
             </div>
             <div class="grid grid-cols-2 items-start gap-x-3">
                 <div class="flex min-w-0 flex-col gap-0.5">
@@ -262,7 +267,7 @@ const RuneRow: Component<{
 };
 
 // One option with its numbers: the icon, the difference over games and share.
-// Four elements; a page has some thirty of these.
+// A page has some thirty of these, so it is kept to few elements.
 const Option: Component<{
     option: LolmixWinRuneOption;
     color: string;
@@ -270,8 +275,8 @@ const Option: Component<{
 }> = (props) => (
     <span
         class={cn(
-            "relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1 leading-none",
-            props.option.lowSample && "opacity-50",
+            "relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 leading-none",
+            props.option.lowSample && "opacity-70",
         )}
         title={props.option.title}
     >
@@ -292,6 +297,9 @@ const Option: Component<{
                     )}
                 >
                     {diff().text}
+                    <span class="ml-0.5 text-[10px] font-normal text-neutral-400">
+                        {diff().marginText}
+                    </span>
                 </span>
             )}
         </Show>
@@ -328,7 +336,9 @@ const OptionIcon: Component<{
                 ? "ring-2 ring-offset-1 ring-offset-neutral-900"
                 : props.quiet
                   ? "opacity-40 grayscale"
-                  : "opacity-75",
+                  : props.option.lowSample
+                    ? "opacity-50"
+                    : "opacity-75",
         )}
         style={
             props.option.picked ? { "--tw-ring-color": props.color } : undefined

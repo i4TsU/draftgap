@@ -8,7 +8,7 @@ import type {
 import { cn } from "../../utils/style";
 import { LolmixClientSpellHint } from "./LolmixClientSpellHint";
 import type { IconSize } from "./LolmixIcons";
-import { WinDiff, WinGamesShare, WinIcons } from "./LolmixWinParts";
+import { WinDiff, WinGamesShare, WinIcons, WinStrip } from "./LolmixWinParts";
 import {
     LolmixWinFullTable,
     type LolmixWinDisclosure,
@@ -24,8 +24,9 @@ import {
 } from "./lolmix-win-steps";
 
 // The steps of the shown build in play order. Per step: what the build takes
-// with its difference, games and share in columns shared by all steps, and
-// smaller the rows tied with it and the most picked one. A step opens its full
+// with its difference, games and share in columns shared by all steps, under
+// its name the whole table as a strip of ticks, and smaller the rows tied with
+// it and the most picked one. A step opens its full
 // table in place; from there the same decision in the keystone's own games and
 // in all games is one click away.
 //
@@ -73,7 +74,7 @@ const SIZES: Record<
     large: {
         icon: "lg",
         otherIcon: "sm",
-        name: "text-sm",
+        name: "text-sm @2xl:text-base",
         diff: "text-xl",
         count: "text-base",
         other: "text-xs",
@@ -113,11 +114,12 @@ export const LolmixWinSteps: Component<{
                         <span class="text-right @md:order-1">Diff</span>
                         <span class="text-right @md:order-1">Games</span>
                         <span class="text-right @md:order-1">Share</span>
-                        <span class="col-span-full truncate text-[11px] font-normal normal-case tracking-normal @md:col-span-1">
+                        <span class="col-span-full text-[11px] font-normal normal-case leading-tight tracking-normal @md:col-span-1">
                             {source()}
                         </span>
-                        <span class="hidden font-normal normal-case tracking-normal @2xl:order-1 @2xl:block">
-                            =: tied with the pick
+                        <span class="col-span-full font-normal normal-case leading-tight tracking-normal @md:order-1 @md:col-start-2 @2xl:col-span-1 @2xl:col-start-auto">
+                            =: tied · ticks: every option by diff, tall = many
+                            games
                         </span>
                     </div>
                     <Index each={steps()}>
@@ -187,31 +189,45 @@ const Step: Component<{
                         )}
                         title={props.step.reason.title}
                     >
-                        {props.step.reason.text}
+                        {/* Breaks between its parts only. */}
+                        {props.step.reason.text.replace(
+                            "most picked",
+                            "most\u00a0picked",
+                        )}
                     </span>
                 </span>
                 <span
                     class={cn(
-                        "flex min-w-0 items-center gap-1.5",
-                        props.step.thin && "opacity-60",
+                        "flex min-w-0 gap-1.5",
+                        // The letters are the name: the strip goes below them.
+                        props.step.pick.skills
+                            ? "flex-col items-start"
+                            : "items-center",
                     )}
                 >
                     <PickIcons
                         option={props.step.pick}
                         ordered={props.step.decision === "skill_order"}
                         size={sizes().icon}
+                        dim={props.step.thin}
                     />
+                    <Show when={props.step.pick.skills}>
+                        <Strip step={props.step} />
+                    </Show>
                     <Show when={!props.step.pick.skills}>
-                        <span
-                            class={cn(
-                                "line-clamp-2 min-w-0 leading-tight",
-                                sizes().name,
-                                props.step.thin
-                                    ? "text-neutral-300"
-                                    : "font-medium text-neutral-50",
-                            )}
-                        >
-                            {props.step.pick.name}
+                        <span class="flex min-w-0 flex-1 flex-col gap-1">
+                            <span
+                                class={cn(
+                                    "line-clamp-2 min-w-0 leading-tight",
+                                    sizes().name,
+                                    props.step.thin
+                                        ? "text-neutral-300"
+                                        : "font-medium text-neutral-50",
+                                )}
+                            >
+                                {props.step.pick.name}
+                            </span>
+                            <Strip step={props.step} />
                         </span>
                     </Show>
                 </span>
@@ -220,7 +236,7 @@ const Step: Component<{
                     class={cn(
                         "text-right leading-none",
                         sizes().diff,
-                        props.step.thin && "opacity-60",
+                        props.step.thin && "opacity-75",
                     )}
                     marginClass="text-[0.65em] text-neutral-400"
                 />
@@ -264,7 +280,7 @@ const Step: Component<{
                     </span>
                 </Show>
                 <Show when={props.step.note}>
-                    <span class="col-span-full text-[11px] leading-snug text-neutral-500 @md:col-start-2">
+                    <span class="col-span-full text-[11px] leading-snug text-neutral-400 @md:col-start-2">
                         {props.step.note}
                     </span>
                 </Show>
@@ -345,15 +361,32 @@ const Tables: Component<{
     </div>
 );
 
+const Strip: Component<{ step: LolmixWinStepModel }> = (props) => (
+    <Show when={props.step.strip}>
+        {(strip) => (
+            <WinStrip
+                strip={strip()}
+                number={props.step.pick.diff}
+                class={cn(
+                    "h-3 w-full max-w-40",
+                    props.step.thin && "opacity-75",
+                )}
+            />
+        )}
+    </Show>
+);
+
 const PickIcons: Component<{
     option: LolmixWinStepOption;
     ordered: boolean;
     size: IconSize;
+    dim: boolean;
 }> = (props) => (
     <span
         class={cn(
             "flex shrink-0 items-center",
             props.ordered ? "gap-1" : "gap-0.5",
+            props.dim && "opacity-60",
         )}
     >
         <Show
@@ -418,7 +451,7 @@ const Other: Component<{ option: LolmixWinStepOption; size: IconSize }> = (
             shareText={props.option.shareText}
         />
         <Show when={props.option.mostPicked}>
-            <span class="text-neutral-500">most picked</span>
+            <span class="text-neutral-400">most picked</span>
         </Show>
     </span>
 );

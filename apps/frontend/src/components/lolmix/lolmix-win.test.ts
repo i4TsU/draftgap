@@ -28,6 +28,8 @@ import {
     lolmixWinRowIdentity,
     lolmixWinRunes,
     lolmixWinShownBuild,
+    lolmixWinStrip,
+    lolmixWinStripBackground,
     lolmixWinTableFor,
     lolmixWinTableId,
     lolmixWinTableModel,
@@ -363,18 +365,28 @@ describe("win-rate numbers", () => {
 
 describe("win-rate words", () => {
     test("each pick reason has a tag and a sentence", () => {
-        expect(lolmixWinPickReason("wins_most", 2000).label).toBe("wins most");
-        expect(lolmixWinPickReason("tied_most_games", 2000).label).toBe(
-            "tied · most played",
+        const place = { highest: false, mostPicked: false };
+        const label = (
+            reason: Parameters<typeof lolmixWinPickReason>[0],
+            at: Partial<typeof place> = {},
+        ) => lolmixWinPickReason(reason, 2000, { ...place, ...at }).label;
+        expect(label("wins_most")).toBe("wins most");
+        // A tied pick says whether it is the highest of the tied rows.
+        expect(label("tied_most_games", { highest: true })).toBe(
+            "wins most · tied",
         );
-        expect(lolmixWinPickReason("only_option", 2000)).toEqual({
+        expect(label("tied_most_games")).toBe("tied · more games");
+        expect(label("tied_most_games", { mostPicked: true })).toBe(
+            "tied · most picked",
+        );
+        expect(lolmixWinPickReason("only_option", 2000, place)).toEqual({
             label: "only row over 2,000 games",
             text: "The only row with at least 2,000 games.",
         });
-        expect(lolmixWinPickReason("no_row_above_floor", 500).text).toBe(
-            "No row has 500 games, so none is compared. This is the most played one.",
+        expect(lolmixWinPickReason("no_row_above_floor", 500, place).text).toBe(
+            "No row has 500 games, so none is compared. This is the most picked one.",
         );
-        expect(lolmixWinPickReason(undefined, 2000).label).toBe("in the build");
+        expect(label(undefined)).toBe("in the build");
     });
 
     test("the wording makes no claim about cause", () => {
@@ -551,6 +563,53 @@ describe("win-rate axis", () => {
     });
 });
 
+describe("win-rate strip", () => {
+    const boots = table("boots", [
+        row("1", { n: 40000, diff: 0.02 }),
+        row("2", { n: 90000, diff: -0.01 }),
+        row("3", { n: 100, diff: 0.3, low_sample: true }),
+        row("4", { n: 5000, diff: -0.2, marks: ["pseudo"] }),
+    ]);
+
+    test("a tick per option with enough games, taller with more games", () => {
+        const strip = lolmixWinStrip(boots, "1")!;
+        expect(strip.ticks.map((tick) => tick.key)).toEqual(["1", "2"]);
+        const [first, second] = strip.ticks;
+        expect(first!.at).toBeGreaterThan(strip.zero);
+        expect(second!.at).toBeLessThan(strip.zero);
+        expect(second!.height).toBe(1);
+        expect(first!.height).toBeCloseTo(2 / 3);
+        expect([first!.picked, second!.picked]).toEqual([true, false]);
+        expect(strip.from).toBeLessThanOrEqual(first!.at);
+        expect(strip.to).toBeGreaterThanOrEqual(first!.at);
+    });
+
+    test("a table without a row above the floor shows all its options", () => {
+        const thin = table("boots", [
+            row("1", { n: 900, diff: 0.02, low_sample: true }),
+            row("2", { n: 90, diff: 0.1, low_sample: true }),
+        ]);
+        expect(lolmixWinStrip(thin, "1")!.ticks).toHaveLength(2);
+    });
+
+    test("one option has no strip", () => {
+        expect(
+            lolmixWinStrip(
+                table("boots", [row("1", { n: 9000, diff: 0 })]),
+                "1",
+            ),
+        ).toBeUndefined();
+        expect(lolmixWinStrip(boots, "9")).toBeUndefined();
+    });
+
+    test("it is one background with a layer per tick", () => {
+        const css = lolmixWinStripBackground(lolmixWinStrip(boots, "1")!);
+        // Two ticks, the pick's margin, zero and the ground line.
+        expect(css.match(/linear-gradient/g)).toHaveLength(5);
+        expect(css).not.toContain("NaN");
+    });
+});
+
 describe("win-rate lobby shifts", () => {
     test("a notable average is the row's mark", () => {
         const lobby = lolmixWinLobby(keystoneTable().rows[0]!, CTX);
@@ -672,7 +731,7 @@ describe("win-rate table model", () => {
                 .find((entry) => entry.key === key)!
                 .tags.map((tag) => `${tag.kind}:${tag.label}`);
         // The pick's tag already says "tied".
-        expect(tags("8229")).toEqual(["pick:tied · most played"]);
+        expect(tags("8229")).toEqual(["pick:wins most · tied"]);
         expect(tags("8369")).toEqual(["tied:tied"]);
         expect(tags("9923")).toEqual(["most-picked:most picked"]);
         expect(tags("8010")).toEqual(["low-sample:low sample"]);
@@ -687,7 +746,23 @@ describe("win-rate table model", () => {
         );
         expect(model.rows[1]!.tags.map((tag) => tag.label)).toEqual(["tied"]);
         expect(model.rows[0]!.tags.map((tag) => tag.label)).toEqual([
-            "tied · most played",
+            "tied · more games",
+        ]);
+    });
+
+    test("a tag that says most picked is not followed by the same words", () => {
+        const model = lolmixWinTableModel(
+            {
+                ...keystoneTable(),
+                top: "8369",
+                close: ["8229"],
+                most_picked: "8229",
+            },
+            ALL_VIEW,
+            CTX,
+        );
+        expect(model.rows[0]!.tags.map((tag) => tag.label)).toEqual([
+            "tied · most picked",
         ]);
     });
 
@@ -803,7 +878,7 @@ describe("win-rate table model", () => {
         );
         expect(model.rows[0]!.tail).toBe(false);
         expect(model.rows[0]!.tags.map((tag) => tag.label)).toEqual([
-            "low sample · most played",
+            "low sample · most picked",
         ]);
         expect(model.rows[0]!.tags[0]!.kind).toBe("low-sample");
         expect(model.tailCount).toBe(3);
@@ -928,7 +1003,7 @@ describe("win-rate keystones and builds", () => {
             marginText: "±0.2",
         });
         expect(heading.tags.map((tag) => tag.label)).toEqual([
-            "tied · most played",
+            "wins most · tied",
         ]);
     });
 
@@ -988,6 +1063,21 @@ describe("win-rate rune page", () => {
         });
         expect(first.options[1]!.diff?.text).toBe("+0.1");
         expect(first.title).toContain("Primary row 1, against Rune 8229 games");
+    });
+
+    test("a page without one option above the floor says so once", () => {
+        expect(lolmixWinRunes(block(), build(), CTX)!.thinText).toBeUndefined();
+        const thin = block();
+        thin.views = thin.views.map((view) => ({
+            ...view,
+            tables: view.tables.map((t) => ({
+                ...t,
+                pick_reason: "no_row_above_floor" as const,
+            })),
+        }));
+        expect(lolmixWinRunes(thin, build(), CTX)!.thinText).toBe(
+            "low sample: every option here has under 2,000 games",
+        );
     });
 
     test("a rune nobody took has no numbers", () => {

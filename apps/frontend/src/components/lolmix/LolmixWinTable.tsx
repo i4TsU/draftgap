@@ -193,7 +193,7 @@ export const LolmixWinDecisionTable: Component<{
                 </p>
             </Show>
             <Show when={props.table.cutText}>
-                <p class="mt-0.5 text-[11px] text-neutral-600">
+                <p class="mt-0.5 text-[11px] text-neutral-500">
                     {props.table.cutText}
                 </p>
             </Show>
@@ -302,7 +302,7 @@ const Row: Component<{
                 number={props.row.diff}
                 class={cn(
                     "text-right text-sm leading-5",
-                    dim() && "opacity-60",
+                    dim() && "opacity-75",
                 )}
             />
             <span

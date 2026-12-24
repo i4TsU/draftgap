@@ -15,6 +15,7 @@ import {
     lolmixWinPickReason,
     lolmixWinRowIdentity,
     lolmixWinRowTitle,
+    lolmixWinStrip,
     lolmixWinTableFor,
     lolmixWinTableId,
     lolmixWinView,
@@ -23,6 +24,7 @@ import {
     type LolmixWinContext,
     type LolmixWinIcon,
     type LolmixWinNumber,
+    type LolmixWinStrip,
     type LolmixWinTableModel,
 } from "./lolmix-win";
 
@@ -66,9 +68,12 @@ export type LolmixWinStepModel = {
     pick: LolmixWinStepOption;
     // No row above the games floor: the most played of few games.
     thin: boolean;
-    // Why the pick is taken: "wins most", "tied · most played", with
+    // Why the pick is taken: "wins most", "tied · more games", with
     // "most picked" when it is that of the whole table.
     reason: { text: string; title: string };
+    // Every option of the step's table, small; undefined when the pick is the
+    // only one.
+    strip: LolmixWinStrip | undefined;
     // Smaller, beside the pick: the tied rows, then the most picked one.
     others: LolmixWinStepOption[];
     // "after Blackfire Torch, all keystones"; set when the numbers are from a
@@ -96,6 +101,9 @@ const PLAY_ORDER: readonly LolmixWinDecision[] = [
     "skill_order",
     "skill_start",
 ];
+
+const HELD_TEXT =
+    "Items the build already has, or that the game does not allow beside them, do not count.";
 
 const SKILL_DECISIONS: readonly LolmixWinDecision[] = [
     "skill_order",
@@ -171,23 +179,35 @@ function stepOption(
     };
 }
 
+// `most_picked` is sent only when it is neither the pick nor tied; otherwise
+// it is the one of those with the most games.
+function mostPickedKey(step: LolmixWinStep) {
+    return step.most_picked
+        ? step.most_picked.key
+        : [step.pick, ...step.close].reduce((most, row) =>
+              row.n > most.n ? row : most,
+          ).key;
+}
+
 // In a step every pick is what the build takes, so the reason is plain text
-// and no tag. "most picked" of the whole table includes "most played" of the
-// tied rows.
+// and no tag.
 function reasonOf(
     step: LolmixWinStep,
     mostPicked: boolean,
+    // The table has a higher row the build cannot take here.
+    held: boolean,
     ctx: LolmixWinContext,
 ) {
-    const { label, text } = lolmixWinPickReason(step.pick_reason, ctx.floor);
-    const plain = !mostPicked || step.pick_reason === "no_row_above_floor";
+    const { label, text } = lolmixWinPickReason(step.pick_reason, ctx.floor, {
+        highest: step.close.every((row) => row.diff <= step.pick.diff),
+        mostPicked,
+    });
     return {
-        text: plain
-            ? label
-            : step.pick_reason === "tied_most_games"
-              ? "tied · most picked"
-              : `${label} · most picked`,
-        title: text,
+        text:
+            mostPicked && !label.includes("most picked")
+                ? `${label} · most picked`
+                : label,
+        title: held ? `${text} ${HELD_TEXT}` : text,
     };
 }
 
@@ -224,13 +244,7 @@ export function lolmixWinSteps(
         const table = lolmixWinViewTable(view, step.decision);
         const baselineText =
             view && table ? lolmixWinBaselineText(table, view, ctx) : "";
-        // `most_picked` is sent only when it is neither the pick nor tied;
-        // otherwise it is the one of those with the most games.
-        const mostPicked = step.most_picked
-            ? step.most_picked.key
-            : [step.pick, ...step.close].reduce((most, row) =>
-                  row.n > most.n ? row : most,
-              ).key;
+        const mostPicked = mostPickedKey(step);
         const option = (row: LolmixWinRow, tied: boolean) =>
             stepOption(
                 step,
@@ -246,6 +260,11 @@ export function lolmixWinSteps(
                 ? lolmixWinViewLabel(view, ctx)
                 : undefined;
         const viewText = view ? lolmixWinViewLabel(view, ctx) : undefined;
+        // The table's highest row is neither the pick nor one of its ties.
+        const held =
+            table?.top !== undefined &&
+            ![step.pick, ...step.close].some((row) => row.key === table.top);
+        const reason = reasonOf(step, pick.mostPicked, held, ctx);
         return {
             decision: step.decision,
             label: LOLMIX_WIN_DECISION_LABEL[step.decision],
@@ -253,7 +272,8 @@ export function lolmixWinSteps(
             tableId: lolmixWinTableId(step.view, step.decision),
             pick,
             thin,
-            reason: reasonOf(step, pick.mostPicked, ctx),
+            reason,
+            strip: table ? lolmixWinStrip(table, step.pick.key) : undefined,
             others: [
                 ...step.close.map((row) => option(row, true)),
                 ...(step.most_picked ? [option(step.most_picked, false)] : []),
@@ -268,7 +288,7 @@ export function lolmixWinSteps(
                     : undefined,
             otherViews: otherViews(block, build, step, ctx),
             title: [
-                `${LOLMIX_WIN_DECISION_LABEL[step.decision]}${viewText ? `, ${viewText}` : ""}. ${lolmixWinPickReason(step.pick_reason, ctx.floor).text}`,
+                `${LOLMIX_WIN_DECISION_LABEL[step.decision]}${viewText ? `, ${viewText}` : ""}. ${reason.title}`,
                 pick.title,
                 "Click for every row.",
             ].join("\n"),
@@ -336,7 +356,7 @@ export function lolmixWinTableOfStep(
                     {
                         kind: "pick" as const,
                         label: "in the build",
-                        title: `The build takes this row. ${lolmixWinPickReason(step.pick_reason, ctx.floor).text} Items the build already has do not count.`,
+                        title: `The build takes this row. ${reasonOf(step, mostPickedKey(step) === step.pick.key, true, ctx).title}`,
                     },
                     ...row.tags,
                 ],
@@ -345,7 +365,7 @@ export function lolmixWinTableOfStep(
     };
 }
 
-/** "Arcane Comet games (198k)": the games of a step without a note of its own. */
+/** "Arcane Comet games": the games of a step without a note of its own. */
 export function lolmixWinStepsSource(
     view: LolmixWinView | undefined,
     ctx: LolmixWinContext,
@@ -355,7 +375,7 @@ export function lolmixWinStepsSource(
     if (view.kind === "all") {
         return `${label}, keystones mixed`;
     }
-    return view.games === undefined
-        ? label
-        : `${label} (${formatLolmixWinGames(view.games)})`;
+    // Without a count: the page's own differs a little from the keystone's row
+    // over all games, which stands above.
+    return label;
 }

@@ -204,11 +204,21 @@ describe("build steps", () => {
     test("the reason names a tie, and the most picked row of the table", () => {
         expect(step("item_2").reason.text).toBe("wins most");
         expect(step("item_3").reason.text).toBe("wins most · most picked");
-        // The tied row has more games than the pick.
-        expect(step("boots").reason.text).toBe("tied · most played");
+        // The tied row has more games than the pick, and a lower difference.
+        expect(step("boots").reason.text).toBe("wins most · tied");
         expect(step("boots").others).toMatchObject([
             { key: "3020", tied: true, mostPicked: true },
         ]);
+    });
+
+    test("a pick below a row the build holds says that it does not count", () => {
+        expect(step("item_3").reason.title).toContain("do not count");
+        expect(step("item_2").reason.title).not.toContain("do not count");
+    });
+
+    test("a step has its whole table as a strip when there is more than one row", () => {
+        expect(step("item_3").strip?.ticks).toHaveLength(3);
+        expect(step("item_2").strip).toBeUndefined();
     });
 
     test("the most picked row stands last when it is neither pick nor tied", () => {
@@ -220,7 +230,7 @@ describe("build steps", () => {
     test("no row above the floor is a thin pick, not a finding", () => {
         expect(step("item_1")).toMatchObject({
             thin: true,
-            reason: { text: "low sample · most played" },
+            reason: { text: "low sample · most picked" },
         });
         expect(step("item_2").thin).toBe(false);
     });
@@ -275,7 +285,7 @@ describe("build steps", () => {
 
     test("the source line names the games", () => {
         expect(lolmixWinStepsSource(BLOCK.views[1], CTX)).toBe(
-            "Rune 8229 games (198k)",
+            "Rune 8229 games",
         );
         expect(lolmixWinStepsSource(BLOCK.views[0], CTX)).toBe(
             "all Shaco games, keystones mixed",

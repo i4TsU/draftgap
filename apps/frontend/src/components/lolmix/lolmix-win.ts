@@ -157,10 +157,23 @@ export const LOLMIX_WIN_DECISION_LABEL: Record<LolmixWinDecision, string> = {
     skill_start: "First levels",
 };
 
-/** Why a build takes its pick, as a tag and as a sentence. */
+// Where a pick stands among the rows it was chosen from.
+export type LolmixWinPickPlace = {
+    // No row it is tied with has a higher difference.
+    highest: boolean;
+    // No row of the table has more games.
+    mostPicked: boolean;
+};
+
+/**
+ * Why a build takes its pick, as a tag and as a sentence. A tied pick says
+ * whether it also has the highest difference: "wins most · tied" is another
+ * finding than a row taken over a higher one for its games.
+ */
 export function lolmixWinPickReason(
     reason: LolmixWinPickReason | undefined,
     floor: number,
+    place: LolmixWinPickPlace,
 ) {
     const games = formatLolmixCount(floor);
     switch (reason) {
@@ -170,10 +183,17 @@ export function lolmixWinPickReason(
                 text: `A clear gap: the highest difference among the rows with at least ${games} games, and no other row is inside the margin of the gap to it.`,
             };
         case "tied_most_games":
-            return {
-                label: "tied · most played",
-                text: "Tied: the page cannot tell it from the row with the highest difference. Of the tied rows it is the most played that no other tied row clearly beats.",
-            };
+            return place.highest
+                ? {
+                      label: "wins most · tied",
+                      text: "The highest difference, but other rows are tied with it: the page cannot tell them apart. Of the tied rows that no other clearly beats, it has the most games.",
+                  }
+                : {
+                      label: place.mostPicked
+                          ? "tied · most picked"
+                          : "tied · more games",
+                      text: "Tied: the page cannot tell it from the row with the highest difference. Of the tied rows that no other clearly beats, it has the most games.",
+                  };
         case "only_option":
             return {
                 label: `only row over ${games} games`,
@@ -181,8 +201,8 @@ export function lolmixWinPickReason(
             };
         case "no_row_above_floor":
             return {
-                label: "low sample · most played",
-                text: `No row has ${games} games, so none is compared. This is the most played one.`,
+                label: "low sample · most picked",
+                text: `No row has ${games} games, so none is compared. This is the most picked one.`,
             };
         default:
             return { label: "in the build", text: "The build takes this row." };
@@ -190,14 +210,15 @@ export function lolmixWinPickReason(
 }
 
 /**
- * The tag of the row a build takes. The most played row of a table without
+ * The tag of the row a build takes. The most picked row of a table without
  * one row above the floor is no finding, so it gets the low-sample tag.
  */
 export function lolmixWinPickTag(
     reason: LolmixWinPickReason | undefined,
     floor: number,
+    place: LolmixWinPickPlace,
 ): LolmixWinTag {
-    const words = lolmixWinPickReason(reason, floor);
+    const words = lolmixWinPickReason(reason, floor, place);
     return {
         kind: reason === "no_row_above_floor" ? "low-sample" : "pick",
         label: words.label,
@@ -208,7 +229,7 @@ export function lolmixWinPickTag(
 export const LOLMIX_WIN_MOST_PICKED_TAG: LolmixWinTag = {
     kind: "most-picked",
     label: "most picked",
-    title: "The most played option of this table.",
+    title: "The option of this table with the most games.",
 };
 
 const MARK_TEXT: Record<string, { label: string; title: string }> = {
@@ -264,6 +285,14 @@ function isTied(table: LolmixWinTable, key: string) {
     return table.close.includes(key) || table.top === key;
 }
 
+export function lolmixWinPickPlace(table: LolmixWinTable): LolmixWinPickPlace {
+    return {
+        highest: table.pick !== undefined && table.pick === table.top,
+        mostPicked:
+            table.pick !== undefined && table.pick === table.most_picked,
+    };
+}
+
 function rowTags(
     table: LolmixWinTable,
     row: LolmixWinRow,
@@ -272,8 +301,13 @@ function rowTags(
     const tags: LolmixWinTag[] = [];
     const picked = table.pick === row.key;
     if (picked) {
-        tags.push(lolmixWinPickTag(table.pick_reason, floor));
-        // Its tag says all there is: few games, and the most played.
+        const tag = lolmixWinPickTag(
+            table.pick_reason,
+            floor,
+            lolmixWinPickPlace(table),
+        );
+        tags.push(tag);
+        // Its tag says all there is: few games, and the most picked.
         if (table.pick_reason === "no_row_above_floor") return tags;
     }
     // The pick's own tag already says "tied".
@@ -290,7 +324,10 @@ function rowTags(
                     : "The page cannot tell this row from the one with the highest difference: the gap between them is inside its margin.",
         });
     }
-    if (table.most_picked === row.key) {
+    if (
+        table.most_picked === row.key &&
+        !tags.some((tag) => tag.label.includes("most picked"))
+    ) {
         tags.push(LOLMIX_WIN_MOST_PICKED_TAG);
     }
     if (row.low_sample) {
@@ -627,6 +664,99 @@ export function lolmixWinAxisMark(
         to: place(diff + (margin ?? 0)),
         beyond: diff < axis.min ? "low" : diff > axis.max ? "high" : undefined,
     };
+}
+
+// --- strip -------------------------------------------------------------------
+
+// A whole table in one small line, for a place that shows only its pick: a
+// tick per option on the table's axis, taller with more games. It answers
+// "how do the options of this decision lie" without opening the table; the
+// numbers are in the table.
+export type LolmixWinStrip = {
+    // Where zero sits, 0 to 1.
+    zero: number;
+    ticks: { key: string; at: number; height: number; picked: boolean }[];
+    // The pick's margin.
+    from: number;
+    to: number;
+};
+
+const STRIP_MIN_HEIGHT = 0.3;
+
+/**
+ * The strip of a table: the options with enough games (all options when none
+ * has), and the pick. Undefined when there is nothing to compare it with.
+ */
+export function lolmixWinStrip(
+    table: LolmixWinTable,
+    pickKey: string,
+): LolmixWinStrip | undefined {
+    const options = table.rows.filter((row) => row.marks.length === 0);
+    const enough = options.some((row) => !row.low_sample);
+    const rows = options.filter(
+        (row) => !enough || !row.low_sample || row.key === pickKey,
+    );
+    const pick = rows.find((row) => row.key === pickKey);
+    if (!pick || rows.length < 2) return;
+    const axis = lolmixWinAxis(
+        rows.map((row) => ({
+            diff: row.diff,
+            margin: row.key === pickKey ? row.margin : undefined,
+            scale: true,
+        })),
+    );
+    const most = Math.max(...rows.map((row) => row.n));
+    const { from, to } = lolmixWinAxisMark(axis, pick.diff, pick.margin);
+    return {
+        zero: axis.zero,
+        ticks: rows.map((row) => ({
+            key: row.key,
+            at: lolmixWinAxisMark(axis, row.diff, undefined).at,
+            // The square root keeps an option of 2% visible beside one of 80%.
+            height: Math.max(
+                STRIP_MIN_HEIGHT,
+                most > 0 ? Math.sqrt(row.n / most) : 0,
+            ),
+            picked: row.key === pickKey,
+        })),
+        from,
+        to,
+    };
+}
+
+/**
+ * The strip as one CSS background, so it costs one element. The pick and its
+ * margin are in the element's text colour.
+ */
+export function lolmixWinStripBackground(strip: LolmixWinStrip) {
+    const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
+    const layer = (color: string, at: number, width: string, height: string) =>
+        `linear-gradient(${color}, ${color}) ${percent(at)} 100% / ${width} ${height} no-repeat`;
+    const span = strip.to - strip.from;
+    const ticks = (picked: boolean) =>
+        strip.ticks
+            .filter((tick) => tick.picked === picked)
+            .map((tick) =>
+                layer(
+                    picked ? "currentColor" : "#8a8a8a",
+                    tick.at,
+                    picked ? "3px" : "2px",
+                    percent(tick.height),
+                ),
+            );
+    return [
+        ...ticks(true),
+        // A background's position is relative to the room it leaves free.
+        layer(
+            "currentColor",
+            span >= 1 ? 0 : strip.from / (1 - span),
+            percent(span),
+            "1px",
+        ),
+        ...ticks(false),
+        layer("#525252", strip.zero, "1px", "100%"),
+        layer("#404040", 0, "100%", "1px"),
+    ].join(", ");
 }
 
 // --- against this lobby ------------------------------------------------------
@@ -1124,6 +1254,8 @@ export type LolmixWinRuneRow = {
     options: LolmixWinRuneOption[];
     // One sentence: why the build takes its pick in this row's table.
     title: string | undefined;
+    // No option of its table has enough games to compare.
+    thin: boolean;
 };
 
 export type LolmixWinRuneTree = {
@@ -1138,6 +1270,9 @@ export type LolmixWinRunes = {
     keystoneId: number;
     // "against Arcane Comet games (53.4%)"
     baselineText: string | undefined;
+    // "low sample: every option here has ...": said once for a page that is faded
+    // from top to bottom.
+    thinText: string | undefined;
     primary: LolmixWinRuneTree & {
         // Icons only: the keystone table has their numbers.
         keystones: LolmixWinRuneOption[];
@@ -1181,7 +1316,7 @@ function runeOption(
     const unplayed = !!row && row.marks.includes("unplayed");
     const notes = [
         picked ? "in this build" : undefined,
-        tied ? "tied with the highest row" : undefined,
+        tied ? "tied" : undefined,
         row && table?.most_picked === row.key ? "most picked" : undefined,
         row?.low_sample ? "low sample" : undefined,
         unplayed ? "not played" : undefined,
@@ -1248,8 +1383,9 @@ function runeRow(input: {
             ),
         ),
         title: table
-            ? `${LOLMIX_WIN_DECISION_LABEL[table.decision]}, ${baselineText}. ${lolmixWinPickReason(table.pick_reason, ctx.floor).text}`
+            ? `${LOLMIX_WIN_DECISION_LABEL[table.decision]}, ${baselineText}. ${lolmixWinPickReason(table.pick_reason, ctx.floor, lolmixWinPickPlace(table)).text}`
             : undefined,
+        thin: table?.pick_reason === "no_row_above_floor",
     };
 }
 
@@ -1387,12 +1523,22 @@ export function lolmixWinRunes(
     });
 
     const primaryTable = tableOf("primary_1");
+    const tableRows = [
+        ...primaryRows,
+        ...(secondary?.trees ? [secondary.trees] : []),
+        ...(secondary?.rows ?? []),
+        ...shards,
+    ].filter((row) => row.tableId !== undefined);
     return {
         viewKey: view.key,
         keystoneId: build.keystone_id,
         baselineText: primaryTable
             ? lolmixWinBaselineText(primaryTable, view, ctx)
             : undefined,
+        thinText:
+            tableRows.length > 0 && tableRows.every((row) => row.thin)
+                ? `low sample: every option here has under ${formatLolmixCount(ctx.floor)} games`
+                : undefined,
         primary: {
             ...treeOf(primaryTreeId, ctx),
             keystones: withIds(primaryLayout[0] ?? [], [build.keystone_id]).map(
