@@ -2,6 +2,7 @@ import { Icon } from "solid-heroicons";
 import { chevronRight } from "solid-heroicons/solid";
 import { Component, Index, Show, createMemo } from "solid-js";
 import type {
+    LolmixWinBuild,
     LolmixWinDecision,
     LolmixWinTables,
 } from "../../api/lolmix-win-tables";
@@ -15,12 +16,12 @@ import {
     WinTags,
 } from "./LolmixWinParts";
 import {
-    lolmixWinTableFor,
     type LolmixWinContext,
     type LolmixWinLobby,
     type LolmixWinRowModel,
     type LolmixWinTableModel,
 } from "./lolmix-win";
+import { lolmixWinTableOfStep } from "./lolmix-win-steps";
 
 // One decision as a table: every row the server sent, highest win-rate
 // difference first, with the same columns everywhere. Per row: icons and name
@@ -53,8 +54,12 @@ export type LolmixWinTableWidth = "panel" | "column";
 // Columns: [select] name | difference | games | share | [win rate] | axis.
 // Games and share sit right beside the difference at every width.
 // The class names are written out so that Tailwind finds them.
+//
+// Below 24rem (the side column of champ select) a name has no room beside the
+// numbers, so a row takes two lines: the name, then the numbers. The step is
+// measured on the column (LolmixSizedColumn), which is a container already.
 const NARROW = {
-    plain: "grid-cols-[minmax(0,1fr)_max-content_max-content_max-content_3.5rem]",
+    plain: "grid-cols-[max-content_max-content_max-content_minmax(3rem,1fr)] @sm:grid-cols-[minmax(0,1fr)_max-content_max-content_max-content_3.5rem]",
     select: "grid-cols-[1rem_minmax(0,1fr)_max-content_max-content_max-content_3.5rem]",
 };
 const WIDE = {
@@ -107,12 +112,21 @@ export const LolmixWinDecisionTable: Component<{
                     <Show when={chooser()}>
                         <span />
                     </Show>
-                    <span class={cn(HEAD_CLASS, "min-w-0 truncate")}>
+                    <span
+                        class={cn(
+                            HEAD_CLASS,
+                            "min-w-0",
+                            chooser()
+                                ? "truncate"
+                                : "col-span-full @sm:col-span-1",
+                        )}
+                        title={props.table.headText}
+                    >
                         <span class="text-neutral-300">
                             {props.table.label}
                         </span>
                         <span class="ml-2 font-normal normal-case tracking-normal">
-                            {props.table.baselineText}
+                            {props.table.headText}
                         </span>
                     </span>
                     <span
@@ -173,6 +187,11 @@ export const LolmixWinDecisionTable: Component<{
                         : props.table.tailLabel}
                 </button>
             </Show>
+            <Show when={props.table.note}>
+                <p class="mt-0.5 text-[11px] text-neutral-400">
+                    {props.table.note}
+                </p>
+            </Show>
             <Show when={props.table.cutText}>
                 <p class="mt-0.5 text-[11px] text-neutral-600">
                     {props.table.cutText}
@@ -197,10 +216,15 @@ const Row: Component<{
     const lobbyKey = () => `${props.table.id}/lobby/${props.row.key}`;
     const lobbyOpen = () =>
         !!props.row.lobby?.mark && props.disclosure.isOpen(lobbyKey());
+    // Every shift against this lobby is here, also on a row without a mark.
     const title = () =>
-        props.chooser && props.row.select
-            ? `${props.row.title}\n${props.row.select.title}`
-            : props.row.title;
+        [
+            props.row.title,
+            props.chooser ? props.row.select?.title : undefined,
+            props.row.lobby?.title,
+        ]
+            .filter(Boolean)
+            .join("\n");
 
     return (
         <div
@@ -229,7 +253,12 @@ const Row: Component<{
                     />
                 </Show>
             </Show>
-            <span class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span
+                class={cn(
+                    "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5",
+                    !props.chooser && "col-span-full @sm:col-span-1",
+                )}
+            >
                 <WinIcons
                     icons={props.row.icons}
                     size="sm"
@@ -352,16 +381,20 @@ export const LolmixWinFullTable: Component<{
     ctx: LolmixWinContext;
     viewKey: string;
     decision: LolmixWinDecision;
+    // The build whose step this table is behind: the tags then follow what the
+    // build takes, which can differ from the table's own pick.
+    build?: LolmixWinBuild;
     disclosure: LolmixWinDisclosure;
     // Defaults to "column".
     width?: LolmixWinTableWidth;
     class?: string;
 }> = (props) => {
     const table = createMemo(() =>
-        lolmixWinTableFor(
+        lolmixWinTableOfStep(
             props.block,
             props.viewKey,
             props.decision,
+            props.build,
             props.ctx,
         ),
     );

@@ -7,11 +7,11 @@ import type {
     LolmixConnectionState,
     LolmixRecommendationEntry,
     LolmixRecommendationSection,
+    LolmixWarning,
 } from "../../api/lolmix-api";
 import type { LolmixRecommendationsState } from "../../contexts/LolmixContext";
-import { useBuild } from "../../contexts/BuildContext";
 import { useDataset } from "../../contexts/DatasetContext";
-import { ClientState, useLolClient } from "../../contexts/LolClientContext";
+import { useLolClient } from "../../contexts/LolClientContext";
 import { useLolmix } from "../../contexts/LolmixContext";
 import { useUser } from "../../contexts/UserContext";
 import { cn } from "../../utils/style";
@@ -25,6 +25,7 @@ import {
     BuildStarterRow,
     BuildSummonersRow,
 } from "./LolmixBuildCard";
+import { LolmixClientSpellHint } from "./LolmixClientSpellHint";
 import { LolmixDisclosure } from "./LolmixDisclosure";
 import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
 import { LolmixRuneCard } from "./LolmixRuneCard";
@@ -63,7 +64,6 @@ import {
 } from "./lolmix-display";
 import {
     lolmixAvailableBuildBlocks,
-    lolmixClientSpellMismatch,
     lolmixLayoutStage,
     lolmixRuneSummary,
     lolmixRuneVariantShown,
@@ -77,6 +77,7 @@ import {
 import { lolmixEnemyChip } from "./lolmix-matchup";
 import { lolmixRuneView, type LolmixRuneView } from "./lolmix-rune-recs";
 import { lolmixRuneVisuals } from "./lolmix-runes";
+import { lolmixWinBandWarnings } from "./lolmix-win-notes";
 
 type Props = {
     state: LolmixRecommendationsState;
@@ -454,7 +455,9 @@ const WinRecommendations: Component<{
     return (
         <div class="flex flex-col gap-2">
             <EnemyBar data={props.data} />
-            <WarningBand data={props.data} />
+            <WarningBand
+                warnings={lolmixWinBandWarnings(props.data.warnings)}
+            />
             <LolmixWinPanel
                 data={props.data}
                 block={props.block}
@@ -520,7 +523,7 @@ const CardRecommendations: Component<RecommendationsProps> = (props) => {
     return (
         <div class="flex flex-col gap-2">
             <EnemyBar data={props.data} />
-            <WarningBand data={props.data} />
+            <WarningBand warnings={props.data.warnings} />
 
             <Show when={layout().strip.length > 0}>
                 <StageStrip {...blockProps()} />
@@ -640,10 +643,16 @@ const Block: Component<
                                 view={view()}
                                 size={props.size}
                             />
-                            <ClientSpellHint
-                                size={props.size}
+                            <LolmixClientSpellHint
                                 dataset={props.dataset}
                                 recommended={view().summonerSpellIds}
+                                // Lines up with the row content after its
+                                // label column.
+                                class={
+                                    props.size === "large"
+                                        ? "text-xs @md:pl-[7.75rem]"
+                                        : "text-[11px] @md:pl-[6.75rem]"
+                                }
                             />
                         </div>
                     </Match>
@@ -817,50 +826,6 @@ const StageStrip: Component<BlockProps> = (props) => {
     );
 };
 
-// "Client has Flash + Teleport": only for the local player's own pick during
-// champ select, and only when it differs from the recommended pair.
-const ClientSpellHint: Component<{
-    size: LolmixRowSize;
-    dataset: Dataset | undefined;
-    recommended: number[] | undefined;
-}> = (props) => {
-    const { clientState, localAllyIndex, localSpells } = useLolClient();
-    const { buildPick } = useBuild();
-    const mismatch = () => {
-        const pick = buildPick();
-        return lolmixClientSpellMismatch({
-            champSelectActive: clientState() === ClientState.InChampSelect,
-            showingLocalPick:
-                pick?.team === "ally" && pick.index === localAllyIndex(),
-            recommended: props.recommended,
-            client: localSpells(),
-        });
-    };
-    const names = () =>
-        mismatch()
-            ?.map(
-                (id) =>
-                    props.dataset?.summonerSpellData[id]?.name ?? `Spell ${id}`,
-            )
-            .join(" + ");
-
-    return (
-        <Show when={mismatch()}>
-            <p
-                class={cn(
-                    "text-neutral-500",
-                    // Lines up with the row content after its label column.
-                    props.size === "large"
-                        ? "text-xs @md:pl-[7.75rem]"
-                        : "text-[11px] @md:pl-[6.75rem]",
-                )}
-            >
-                Client has {names()}
-            </p>
-        </Show>
-    );
-};
-
 const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
     <Show when={props.data.enemies.length > 0}>
         <div class="flex flex-wrap items-center gap-1.5">
@@ -910,8 +875,8 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
     </Show>
 );
 
-const WarningBand: Component<{ data: LolmixAnalyzeResponse }> = (props) => {
-    const warnings = () => lolmixWarningLines(props.data);
+const WarningBand: Component<{ warnings: LolmixWarning[] }> = (props) => {
+    const warnings = () => lolmixWarningLines(props);
 
     return (
         <Show when={warnings().length > 0}>

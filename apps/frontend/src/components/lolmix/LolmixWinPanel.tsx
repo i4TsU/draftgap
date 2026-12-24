@@ -174,13 +174,20 @@ export const LolmixWinPanel: Component<{
                 <div
                     class={cn(
                         "grid grid-cols-1 items-start gap-x-4 gap-y-2",
+                        // The side column spans both rows, and the second
+                        // one takes what it needs beyond the first.
                         twoColumns() &&
-                            "@min-[46rem]/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)]",
+                            "@min-[46rem]/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)] @min-[46rem]/lolmix:grid-rows-[auto_1fr]",
                     )}
                 >
                     {column(() => layout().main)}
                     <Show when={layout().side.length > 0}>
-                        {column(() => layout().side)}
+                        <div class="min-w-0 @min-[46rem]/lolmix:row-span-2">
+                            {column(() => layout().side)}
+                        </div>
+                    </Show>
+                    <Show when={layout().under.length > 0}>
+                        {column(() => layout().under)}
                     </Show>
                 </div>
             </Show>
@@ -207,23 +214,23 @@ const WinBlock: Component<
         <Match when={props.name === "winSummary"}>
             <Summary {...props} />
         </Match>
-        <Match when={props.name === "winSteps" && props.build}>
-            {(build) => (
-                <LolmixWinSteps
-                    block={props.block}
-                    build={build()}
-                    ctx={props.ctx}
-                    stage={props.layout.stage}
-                    size={props.size}
-                    disclosure={props.disclosure}
-                />
-            )}
+        <Match when={props.name === "winSteps"}>
+            <LolmixWinSteps
+                block={props.block}
+                build={props.build}
+                ctx={props.ctx}
+                size={props.size}
+                // Beside the rune page the steps have a column of the panel,
+                // otherwise its whole width.
+                width={props.layout.side.length > 0 ? "column" : "panel"}
+                disclosure={props.disclosure}
+            />
         </Match>
         <Match when={props.name === "winLobby"}>
             <LolmixWinLobbySection
                 block={props.block}
+                build={props.build}
                 ctx={props.ctx}
-                stage={props.layout.stage}
                 disclosure={props.disclosure}
             />
         </Match>

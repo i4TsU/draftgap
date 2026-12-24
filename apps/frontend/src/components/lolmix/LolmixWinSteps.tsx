@@ -1,27 +1,422 @@
-import { Component } from "solid-js";
+import { Icon } from "solid-heroicons";
+import { chevronRight } from "solid-heroicons/solid";
+import { Component, For, Index, Show, createMemo } from "solid-js";
 import type {
     LolmixWinBuild,
     LolmixWinTables,
 } from "../../api/lolmix-win-tables";
-import type { LolmixWinDisclosure } from "./LolmixWinTable";
-import type { LolmixLayoutStage, LolmixRowSize } from "./lolmix-layout";
-import type { LolmixWinContext } from "./lolmix-win";
+import { cn } from "../../utils/style";
+import { LolmixClientSpellHint } from "./LolmixClientSpellHint";
+import type { IconSize } from "./LolmixIcons";
+import { WinDiff, WinGamesShare, WinIcons } from "./LolmixWinParts";
+import {
+    LolmixWinFullTable,
+    type LolmixWinDisclosure,
+    type LolmixWinTableWidth,
+} from "./LolmixWinTable";
+import type { LolmixRowSize } from "./lolmix-layout";
+import { lolmixWinView, type LolmixWinContext } from "./lolmix-win";
+import {
+    lolmixWinSteps,
+    lolmixWinStepsSource,
+    type LolmixWinStepModel,
+    type LolmixWinStepOption,
+} from "./lolmix-win-steps";
 
-// The steps of the shown build in play order: summoners, starter, (support
-// item), first item, boots, second to fourth item, skill order, first levels.
-// Not drawn yet: the win-rate panel leaves this place for it (the side column
-// in champ select, the main column in game).
+// The steps of the shown build in play order. Per step: what the build takes
+// with its difference, games and share in columns shared by all steps, and
+// smaller the rows tied with it and the most picked one. A step opens its full
+// table in place; from there the same decision in the keystone's own games and
+// in all games is one click away.
 //
-// `build.steps` has the pick, the tied rows and the most picked row of every
-// step, and `step.view` names the games its numbers are from
-// (lolmixWinViewLabel). A step opens its full table with LolmixWinFullTable
-// and `disclosure`, keyed by lolmixWinTableId(step.view, step.decision).
+// Steps whose numbers come from a first-item page stand behind a rule under a
+// line that names the item. A pick without one row above the games floor is
+// dimmed and its reason is a dashed low-sample tag.
+//
+// The columns follow the width of the layout column (LolmixSizedColumn is the
+// container): narrow, the label is above the pick and the other rows below it;
+// from 28rem the label stands left; from 42rem the other rows stand right.
+
+const GRID_CLASS =
+    "grid gap-x-2.5 grid-cols-[minmax(0,1fr)_max-content_max-content_max-content] @md:grid-cols-[8.25rem_minmax(0,1fr)_max-content_max-content_max-content] @2xl:gap-x-3 @2xl:grid-cols-[8.25rem_minmax(0,1fr)_max-content_max-content_max-content_15.5rem]";
+
+const SIZES: Record<
+    LolmixRowSize,
+    {
+        icon: IconSize;
+        otherIcon: IconSize;
+        name: string;
+        diff: string;
+        count: string;
+        other: string;
+        row: string;
+    }
+> = {
+    compact: {
+        icon: "md",
+        otherIcon: "xs",
+        name: "text-xs",
+        diff: "text-sm",
+        count: "text-xs",
+        other: "text-[11px]",
+        row: "py-1",
+    },
+    regular: {
+        icon: "md",
+        otherIcon: "sm",
+        name: "text-sm",
+        diff: "text-lg",
+        count: "text-sm",
+        other: "text-xs",
+        row: "py-1.5",
+    },
+    large: {
+        icon: "lg",
+        otherIcon: "sm",
+        name: "text-sm",
+        diff: "text-xl",
+        count: "text-base",
+        other: "text-xs",
+        row: "py-1.5",
+    },
+};
+
 export const LolmixWinSteps: Component<{
     block: LolmixWinTables;
-    build: LolmixWinBuild;
+    // Undefined when no keystone page loaded: the tables over all games.
+    build: LolmixWinBuild | undefined;
     ctx: LolmixWinContext;
-    stage: LolmixLayoutStage;
     // The size its column fits (lolmixRowSize).
     size: LolmixRowSize;
+    // The room of an opened table.
+    width: LolmixWinTableWidth;
     disclosure: LolmixWinDisclosure;
-}> = () => null;
+}> = (props) => {
+    const steps = createMemo(() =>
+        lolmixWinSteps(props.block, props.build, props.ctx),
+    );
+    const source = createMemo(() =>
+        lolmixWinStepsSource(
+            lolmixWinView(props.block, props.build?.view ?? "all"),
+            props.ctx,
+        ),
+    );
+
+    return (
+        <Show when={steps().length > 0}>
+            <section class="min-w-0" aria-label="Build steps">
+                <div class={GRID_CLASS}>
+                    <div class="col-span-full grid grid-cols-subgrid items-baseline pb-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-neutral-500">
+                        <span class="text-[11px] text-neutral-300">Build</span>
+                        <span class="text-right @md:order-1">Diff</span>
+                        <span class="text-right @md:order-1">Games</span>
+                        <span class="text-right @md:order-1">Share</span>
+                        <span class="col-span-full truncate text-[11px] font-normal normal-case tracking-normal @md:col-span-1">
+                            {source()}
+                        </span>
+                        <span class="hidden font-normal normal-case tracking-normal @2xl:order-1 @2xl:block">
+                            =: tied with the pick
+                        </span>
+                    </div>
+                    <Index each={steps()}>
+                        {(step) => <Step {...props} step={step()} />}
+                    </Index>
+                </div>
+            </section>
+        </Show>
+    );
+};
+
+const Step: Component<{
+    step: LolmixWinStepModel;
+    block: LolmixWinTables;
+    build: LolmixWinBuild | undefined;
+    ctx: LolmixWinContext;
+    size: LolmixRowSize;
+    width: LolmixWinTableWidth;
+    disclosure: LolmixWinDisclosure;
+}> = (props) => {
+    const sizes = () => SIZES[props.size];
+    const open = () => props.disclosure.isOpen(props.step.tableId);
+    const rule = () =>
+        props.step.mixedText ? "border-neutral-500" : "border-transparent";
+
+    return (
+        <>
+            <Show when={props.step.mixedStart}>
+                <p class="col-span-full border-l-2 border-t border-l-neutral-500 border-t-neutral-800 pl-1.5 pt-1 text-[11px] leading-4 text-neutral-300">
+                    {props.step.mixedText}
+                </p>
+            </Show>
+            <button
+                type="button"
+                aria-expanded={open()}
+                title={props.step.title}
+                class={cn(
+                    "col-span-full grid grid-cols-subgrid items-center gap-y-1 border-l-2 pl-1 text-left transition hover:bg-neutral-800/50",
+                    sizes().row,
+                    rule(),
+                    !props.step.mixedText || !props.step.mixedStart
+                        ? "border-t border-t-neutral-800"
+                        : undefined,
+                    open() && "bg-neutral-800/40",
+                )}
+                onClick={() =>
+                    props.disclosure.setOpen(props.step.tableId, !open())
+                }
+            >
+                <span class="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 @md:col-span-1">
+                    <span class="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400 @md:w-full">
+                        <Icon
+                            path={chevronRight}
+                            class={cn(
+                                "h-3 w-3 shrink-0 text-neutral-500 transition",
+                                open() && "rotate-90",
+                            )}
+                        />
+                        {props.step.label}
+                    </span>
+                    <span
+                        class={cn(
+                            "text-[10px] uppercase leading-[14px] tracking-wide",
+                            props.step.thin
+                                ? "rounded-sm border border-dashed border-neutral-600 px-1 text-neutral-400"
+                                : "text-neutral-300 @md:pl-4",
+                        )}
+                        title={props.step.reason.title}
+                    >
+                        {props.step.reason.text}
+                    </span>
+                </span>
+                <span
+                    class={cn(
+                        "flex min-w-0 items-center gap-1.5",
+                        props.step.thin && "opacity-60",
+                    )}
+                >
+                    <PickIcons
+                        option={props.step.pick}
+                        ordered={props.step.decision === "skill_order"}
+                        size={sizes().icon}
+                    />
+                    <Show when={!props.step.pick.skills}>
+                        <span
+                            class={cn(
+                                "line-clamp-2 min-w-0 leading-tight",
+                                sizes().name,
+                                props.step.thin
+                                    ? "text-neutral-300"
+                                    : "font-medium text-neutral-50",
+                            )}
+                        >
+                            {props.step.pick.name}
+                        </span>
+                    </Show>
+                </span>
+                <WinDiff
+                    number={props.step.pick.diff}
+                    class={cn(
+                        "text-right leading-none",
+                        sizes().diff,
+                        props.step.thin && "opacity-60",
+                    )}
+                    marginClass="text-[0.65em] text-neutral-400"
+                />
+                <span
+                    class={cn(
+                        "text-right tabular-nums",
+                        sizes().count,
+                        props.step.thin
+                            ? "text-neutral-400"
+                            : "text-neutral-100",
+                    )}
+                >
+                    {props.step.pick.gamesText}
+                </span>
+                <span
+                    class={cn(
+                        "text-right tabular-nums",
+                        sizes().count,
+                        props.step.thin
+                            ? "text-neutral-400"
+                            : "text-neutral-100",
+                    )}
+                >
+                    {props.step.pick.shareText}
+                </span>
+                <Show when={props.step.others.length > 0}>
+                    <span
+                        class={cn(
+                            "col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 @md:col-span-4 @md:col-start-2 @md:pl-0 @2xl:col-span-1 @2xl:col-start-auto",
+                            sizes().other,
+                        )}
+                    >
+                        <Index each={props.step.others}>
+                            {(option) => (
+                                <Other
+                                    option={option()}
+                                    size={sizes().otherIcon}
+                                />
+                            )}
+                        </Index>
+                    </span>
+                </Show>
+                <Show when={props.step.note}>
+                    <span class="col-span-full text-[11px] leading-snug text-neutral-500 @md:col-start-2">
+                        {props.step.note}
+                    </span>
+                </Show>
+            </button>
+            <Show when={props.step.decision === "summoners" && props.build}>
+                <div class="col-span-full empty:hidden @md:col-start-2">
+                    <LolmixClientSpellHint
+                        dataset={props.ctx.dataset}
+                        recommended={props.step.pick.icons.flatMap((icon) =>
+                            icon.kind === "spell" ? [icon.id] : [],
+                        )}
+                        class={sizes().other}
+                    />
+                </div>
+            </Show>
+            <Show when={open()}>
+                <Tables {...props} />
+            </Show>
+        </>
+    );
+};
+
+// The table of a step, and the same decision in other games on demand.
+const Tables: Component<{
+    step: LolmixWinStepModel;
+    block: LolmixWinTables;
+    build: LolmixWinBuild | undefined;
+    ctx: LolmixWinContext;
+    width: LolmixWinTableWidth;
+    disclosure: LolmixWinDisclosure;
+}> = (props) => (
+    <div class="col-span-full flex min-w-0 flex-col gap-1 pb-2">
+        <LolmixWinFullTable
+            block={props.block}
+            ctx={props.ctx}
+            viewKey={props.step.viewKey}
+            decision={props.step.decision}
+            build={props.build}
+            disclosure={props.disclosure}
+            width={props.width}
+        />
+        <Index each={props.step.otherViews}>
+            {(other) => {
+                const open = () => props.disclosure.isOpen(other().id);
+                return (
+                    <>
+                        <button
+                            type="button"
+                            aria-expanded={open()}
+                            class="flex items-center gap-1 rounded-sm px-1 text-left text-[11px] text-neutral-400 transition hover:text-neutral-100"
+                            onClick={() =>
+                                props.disclosure.setOpen(other().id, !open())
+                            }
+                        >
+                            <Icon
+                                path={chevronRight}
+                                class={cn(
+                                    "h-3 w-3 shrink-0 transition",
+                                    open() && "rotate-90",
+                                )}
+                            />
+                            {other().label}
+                        </button>
+                        <Show when={open()}>
+                            <LolmixWinFullTable
+                                block={props.block}
+                                ctx={props.ctx}
+                                viewKey={other().key}
+                                decision={props.step.decision}
+                                disclosure={props.disclosure}
+                                width={props.width}
+                            />
+                        </Show>
+                    </>
+                );
+            }}
+        </Index>
+    </div>
+);
+
+const PickIcons: Component<{
+    option: LolmixWinStepOption;
+    ordered: boolean;
+    size: IconSize;
+}> = (props) => (
+    <span
+        class={cn(
+            "flex shrink-0 items-center",
+            props.ordered ? "gap-1" : "gap-0.5",
+        )}
+    >
+        <Show
+            when={props.ordered}
+            fallback={
+                <WinIcons
+                    icons={props.option.icons}
+                    // Six letters stand in the room of an item and its name.
+                    size={props.option.skills ? "sm" : props.size}
+                    class={
+                        props.option.skills && props.size === "lg"
+                            ? "@min-[47rem]:h-7 @min-[47rem]:w-7 @min-[47rem]:text-xs"
+                            : undefined
+                    }
+                />
+            }
+        >
+            <For each={props.option.icons}>
+                {(icon, index) => (
+                    <>
+                        <Show when={index() > 0}>
+                            <span class="text-xs text-neutral-500">›</span>
+                        </Show>
+                        <WinIcons
+                            icons={[icon]}
+                            size={props.size === "lg" ? "md" : props.size}
+                        />
+                    </>
+                )}
+            </For>
+        </Show>
+    </span>
+);
+
+// A tied row or the most picked one: the icon stands for the name.
+const Other: Component<{ option: LolmixWinStepOption; size: IconSize }> = (
+    props,
+) => (
+    <span
+        class="inline-flex items-center gap-1 whitespace-nowrap"
+        title={props.option.title}
+    >
+        <Show when={props.option.tied}>
+            <span class="text-neutral-400">=</span>
+        </Show>
+        <Show
+            when={!props.option.skills}
+            fallback={
+                <span class="font-semibold text-neutral-300">
+                    {props.option.name}
+                </span>
+            }
+        >
+            <WinIcons icons={props.option.icons} size={props.size} />
+        </Show>
+        <WinDiff
+            number={{ ...props.option.diff, marginText: undefined }}
+            class="ml-0.5"
+        />
+        <WinGamesShare
+            gamesText={props.option.gamesText}
+            shareText={props.option.shareText}
+        />
+        <Show when={props.option.mostPicked}>
+            <span class="text-neutral-500">most picked</span>
+        </Show>
+    </span>
+);

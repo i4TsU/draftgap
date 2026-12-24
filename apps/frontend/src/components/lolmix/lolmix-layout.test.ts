@@ -537,8 +537,9 @@ describe("win-rate panel layout", () => {
             strip: ["winKeystones", "winHeading"],
             main: ["winRunes"],
             side: ["winSteps"],
+            under: ["winLobby"],
             more: [],
-            foot: ["winLobby", "winNotes"],
+            foot: ["winNotes"],
             runeCompact: false,
         });
     });
@@ -551,16 +552,18 @@ describe("win-rate panel layout", () => {
         });
         expect(layout.main).toEqual(["winSteps"]);
         expect(layout.side).toEqual([]);
+        expect(layout.under).toEqual([]);
+        expect(layout.foot).toEqual(["winLobby", "winNotes"]);
     });
 
-    test("without a loaded keystone page only the table over all games is left", () => {
+    test("without a loaded keystone page the steps show the tables over all games", () => {
         const layout = lolmixWinStageLayout({
             stage: "champ-select",
             hasBuild: false,
             hasRunes: false,
         });
         expect(layout.strip).toEqual(["winKeystones"]);
-        expect(layout.main).toEqual([]);
+        expect(layout.main).toEqual(["winSteps"]);
         expect(layout.side).toEqual([]);
         expect(layout.foot).toEqual(["winLobby", "winNotes"]);
     });
@@ -578,6 +581,7 @@ describe("win-rate panel layout", () => {
             strip: ["winSummary"],
             main: ["winSteps"],
             side: [],
+            under: [],
             more: [],
             foot: ["winLobby", "winNotes"],
             runeCompact: false,
@@ -588,7 +592,7 @@ describe("win-rate panel layout", () => {
             hasRunes: false,
         });
         expect(bare.strip).toEqual(["winSummary"]);
-        expect(bare.main).toEqual([]);
+        expect(bare.main).toEqual(["winSteps"]);
     });
 
     test("the card layouts have no foot", () => {

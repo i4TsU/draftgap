@@ -728,7 +728,9 @@ export function lolmixRunePageMetrics(
     };
 }
 
-export function lolmixWarningLines(data: LolmixAnalyzeResponse) {
+export function lolmixWarningLines(
+    data: Pick<LolmixAnalyzeResponse, "warnings">,
+) {
     return data.warnings.map(
         (warning) =>
             `${warning.enemy_name ?? warning.slot ?? "matchup"}: ${

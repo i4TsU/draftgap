@@ -76,6 +76,9 @@ export type LolmixStageLayout = {
     // Left (wide) column, then right column; stacked when narrow.
     main: LolmixLayoutBlock[];
     side: LolmixLayoutBlock[];
+    // Below the main column beside a longer side column; after the side
+    // column when stacked. The win-rate panel only.
+    under: LolmixLayoutBlock[];
     // Behind a collapsed disclosure below the columns.
     more: LolmixLayoutBlock[];
     // Full width below the columns. The win-rate panel only.
@@ -133,6 +136,7 @@ export function lolmixStageLayout(input: {
         strip: [] as LolmixLayoutBlock[],
         main: [] as LolmixLayoutBlock[],
         side: [] as LolmixLayoutBlock[],
+        under: [] as LolmixLayoutBlock[],
         more: [] as LolmixLayoutBlock[],
         foot: [] as LolmixLayoutBlock[],
         runeCompact: false,
@@ -188,19 +192,19 @@ export function lolmixStageLayout(input: {
 // The win-rate panel. Champ select: the keystone table, then the shown build
 // with its rune page beside the steps (summoners and starter come first in
 // those). In game the runes are fixed: one line that can be opened, and the
-// steps take the width. Without a loaded keystone page there is no build, and
-// only the table over all games is left.
+// steps take the width. Without a loaded keystone page there is no build; the
+// steps then show the tables over all games.
 export function lolmixWinStageLayout(input: {
     stage: LolmixLayoutStage;
     hasBuild: boolean;
     hasRunes: boolean;
 }): LolmixStageLayout {
     const { stage, hasBuild, hasRunes } = input;
-    const foot: LolmixLayoutBlock[] = ["winLobby", "winNotes"];
     const base = {
         stage,
+        under: [] as LolmixLayoutBlock[],
         more: [] as LolmixLayoutBlock[],
-        foot,
+        foot: ["winLobby", "winNotes"] as LolmixLayoutBlock[],
         runeCompact: false,
     };
     if (stage === "game") {
@@ -208,7 +212,7 @@ export function lolmixWinStageLayout(input: {
             ...base,
             hero: hasBuild ? "build" : "runes",
             strip: ["winSummary"],
-            main: hasBuild ? ["winSteps"] : [],
+            main: ["winSteps"],
             side: [],
         };
     }
@@ -217,7 +221,7 @@ export function lolmixWinStageLayout(input: {
             ...base,
             hero: "runes",
             strip: ["winKeystones"],
-            main: [],
+            main: ["winSteps"],
             side: [],
         };
     }
@@ -227,6 +231,10 @@ export function lolmixWinStageLayout(input: {
         strip: ["winKeystones", "winHeading"],
         main: hasRunes ? ["winRunes"] : ["winSteps"],
         side: hasRunes ? ["winSteps"] : [],
+        // The steps are longer than the rune page: the lobby takes the room
+        // below it.
+        under: hasRunes ? ["winLobby"] : [],
+        foot: hasRunes ? ["winNotes"] : base.foot,
     };
 }
 
