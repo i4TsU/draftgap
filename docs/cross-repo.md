@@ -88,7 +88,10 @@ belongs in `LOLMIX_PSEUDO_SECTIONS`: a LoLMix server from before the block
 answers with an empty section of that name, and `parseLolmixResponse` drops the
 names in that list. A keystone or first-item page that fails to load arrives as
 a warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
-`enemy_name`, and in `win_tables.pages.failed`. The contract test compares the
+`enemy_name`, and in `win_tables.pages.failed`. LoLMix waits at most six
+seconds for each of the two rounds of those pages, which keeps a page that hangs
+inside the app's own limit (`LOLMIX_REQUEST_TIMEOUT_MS`, 20 seconds). Lower that
+limit only together with LoLMix's `DETAIL_ROUND_TIMEOUT_S`. The contract test compares the
 parsed block with the raw one value by value, so a key added on the Python side
 fails it until the parser reads the key.
 
