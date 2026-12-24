@@ -34,7 +34,7 @@ import {
 //
 // The rules:
 //  - The pick's reason says why it is taken. The pick of a table without one row
-//    above the games floor is only the most played row of few games; it is
+//    above the games floor is only the most picked row of few games; it is
 //    `thin` and drawn quiet.
 //  - A step whose numbers come from a first-item page says so (`mixedText`),
 //    because that page mixes all keystones.
@@ -66,7 +66,7 @@ export type LolmixWinStepModel = {
     // The disclosure key of its full table.
     tableId: string;
     pick: LolmixWinStepOption;
-    // No row above the games floor: the most played of few games.
+    // No row above the games floor: the most picked of few games.
     thin: boolean;
     // Why the pick is taken: "wins most", "tied · more games", with
     // "most picked" when it is that of the whole table.

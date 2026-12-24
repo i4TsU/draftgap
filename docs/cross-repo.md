@@ -108,7 +108,8 @@ fails it until the parser reads the key.
 - the keystone table over all games; a row whose keystone page is loaded
   selects that build, and the panel opens on `start_keystone_id`;
 - the selected build: its rune page with the numbers of every option, and its
-  `steps` in play order. Steps from a `first_item` view say so;
+  `steps` in play order, each with the options of its table as a line of
+  ticks. Steps from a `first_item` view say so;
 - behind every rune row and step, the full table of that decision, and for a
   step the same decision in the keystone's view and in the `all` view;
 - "Against this lobby": options of the `all` view with a notable shift that is

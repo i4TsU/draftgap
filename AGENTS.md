@@ -206,6 +206,15 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - A step's pick can differ from the pick of the table behind it: an item the
   build already holds is no option in a later slot. The table then tags the
   build's row and says why (`lolmixWinTableOfStep`).
+- A tied pick says whether it has the highest difference ("wins most · tied")
+  or was taken over a higher row for its games ("tied · more games", "tied ·
+  most picked"). "most played" is not used beside "most picked": it named
+  another row and read as a contradiction.
+- The ticks under a step's pick (`lolmixWinStrip`) are its table in one
+  element: one tick per option at its difference, taller with more games.
+  Low sample rows, marked rows and items the build already has are left out.
+- The lobby section shows `LOLMIX_WIN_LOBBY_ROWS` options over all decisions,
+  the shown build's first, and the rest behind one control.
 - Skill order and first levels can point at different skills. They are two
   separate tables, and the panel says so.
 - Closed tables are not mounted, rows are drawn with `<Index>`, and what is
