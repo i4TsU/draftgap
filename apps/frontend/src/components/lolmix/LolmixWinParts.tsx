@@ -174,6 +174,7 @@ export const WinGamesShare: Component<{
     gamesText: string | undefined;
     shareText: string | undefined;
     class?: string;
+    shareClass?: string;
 }> = (props) => (
     <span
         class={cn(
@@ -183,7 +184,9 @@ export const WinGamesShare: Component<{
     >
         {props.gamesText}
         <Show when={props.shareText}>
-            <span class="ml-1.5 text-neutral-400">{props.shareText}</span>
+            <span class={cn("ml-1.5 text-neutral-400", props.shareClass)}>
+                {props.shareText}
+            </span>
         </Show>
     </span>
 );

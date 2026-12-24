@@ -42,7 +42,7 @@ const SIZES: Record<
     },
     large: {
         keystone: "h-9 w-9",
-        rune: "h-[22px] w-[22px]",
+        rune: "h-5 w-5",
         shard: "h-5 w-5",
         tree: "h-[22px] w-[22px]",
     },
@@ -307,6 +307,7 @@ const Option: Component<{
             gamesText={props.option.gamesText}
             shareText={props.option.shareText}
             class="text-[10px] leading-none"
+            shareClass="ml-1"
         />
         <Show when={props.option.tied}>
             <span
