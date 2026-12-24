@@ -692,9 +692,6 @@ describe("win-rate table model", () => {
             label: "Keystone",
             viewLabel: "all Shaco games",
             baselineText: "against all Shaco games (49.3%)",
-            pickReason: "tied_most_games",
-            hasLobbyMarks: true,
-            hasMinutes: false,
             cutText: undefined,
         });
         expect(model.rows.map((entry) => entry.key)).toEqual([
@@ -904,12 +901,10 @@ describe("win-rate table model", () => {
         expect(model.headText).toBe(
             "Rune 8229 games, against the games in this table (55.0%)",
         );
-        expect(model.hasMinutes).toBe(true);
-        expect(model.rows[0]!.minuteText).toBe("18 min");
         expect(model.rows[0]!.title).toContain(
             "finished at minute 18 on average",
         );
-        expect(model.rows[1]!.minuteText).toBeUndefined();
+        expect(model.rows[1]!.title).not.toContain("minute");
         const one = lolmixWinTableModel(
             table("item_3", [], { rows_cut: 1 }),
             ALL_VIEW,
@@ -988,15 +983,11 @@ describe("win-rate keystones and builds", () => {
     test("the heading is the keystone's row over all games", () => {
         const heading = lolmixWinBuildHeading(block(), build(), CTX);
         expect(heading).toMatchObject({
-            keystoneId: 8229,
-            viewKey: "keystone:8229",
             name: "Rune 8229",
             wrText: "53.4%",
             gamesText: "198k",
             shareText: "18%",
-            lowSample: false,
             treesText: "Sorcery · Precision",
-            baselineText: "against all Shaco games (49.3%)",
         });
         expect(heading.diff).toMatchObject({
             text: "+4.1",
@@ -1031,7 +1022,6 @@ describe("win-rate rune page", () => {
         const runes = lolmixWinRunes(block(), build(), CTX)!;
         expect(runes).toMatchObject({
             viewKey: "keystone:8229",
-            keystoneId: 8229,
             baselineText: "against Rune 8229 games (53.4%)",
         });
         expect(runes.primary).toMatchObject({ id: 8200, name: "Sorcery" });
@@ -1057,7 +1047,6 @@ describe("win-rate rune page", () => {
         expect(first.options[1]).toMatchObject({
             picked: true,
             tied: false,
-            mostPicked: true,
             gamesText: "172k",
             shareText: "88%",
         });

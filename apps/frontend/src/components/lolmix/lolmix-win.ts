@@ -213,7 +213,7 @@ export function lolmixWinPickReason(
  * The tag of the row a build takes. The most picked row of a table without
  * one row above the floor is no finding, so it gets the low-sample tag.
  */
-export function lolmixWinPickTag(
+function pickTag(
     reason: LolmixWinPickReason | undefined,
     floor: number,
     place: LolmixWinPickPlace,
@@ -226,7 +226,7 @@ export function lolmixWinPickTag(
     };
 }
 
-export const LOLMIX_WIN_MOST_PICKED_TAG: LolmixWinTag = {
+const MOST_PICKED_TAG: LolmixWinTag = {
     kind: "most-picked",
     label: "most picked",
     title: "The option of this table with the most games.",
@@ -285,7 +285,7 @@ function isTied(table: LolmixWinTable, key: string) {
     return table.close.includes(key) || table.top === key;
 }
 
-export function lolmixWinPickPlace(table: LolmixWinTable): LolmixWinPickPlace {
+function pickPlace(table: LolmixWinTable): LolmixWinPickPlace {
     return {
         highest: table.pick !== undefined && table.pick === table.top,
         mostPicked:
@@ -301,11 +301,7 @@ function rowTags(
     const tags: LolmixWinTag[] = [];
     const picked = table.pick === row.key;
     if (picked) {
-        const tag = lolmixWinPickTag(
-            table.pick_reason,
-            floor,
-            lolmixWinPickPlace(table),
-        );
+        const tag = pickTag(table.pick_reason, floor, pickPlace(table));
         tags.push(tag);
         // Its tag says all there is: few games, and the most picked.
         if (table.pick_reason === "no_row_above_floor") return tags;
@@ -328,7 +324,7 @@ function rowTags(
         table.most_picked === row.key &&
         !tags.some((tag) => tag.label.includes("most picked"))
     ) {
-        tags.push(LOLMIX_WIN_MOST_PICKED_TAG);
+        tags.push(MOST_PICKED_TAG);
     }
     if (row.low_sample) {
         tags.push({
@@ -769,7 +765,6 @@ export function lolmixWinStripBackground(strip: LolmixWinStrip) {
 // champion's other games.
 export type LolmixWinShift = {
     slot: string;
-    championId: number | undefined;
     enemy: string;
     shift: LolmixWinNumber;
     games: number | undefined;
@@ -843,7 +838,6 @@ export function lolmixWinLobby(
             const enemy = enemyName(entry, ctx);
             return {
                 slot: entry.slot,
-                championId: entry.champion_id,
                 enemy,
                 shift: lolmixWinNumber(entry.shift, entry.margin),
                 games: entry.n,
@@ -925,12 +919,10 @@ export type LolmixWinRowModel = {
     diff: LolmixWinNumber;
     // "53.4%"
     wrText: string;
-    games: number;
     // "198k"
     gamesText: string;
     // "17.6%"; undefined when the server sent no share.
     shareText: string | undefined;
-    share: number | undefined;
     lowSample: boolean;
     // No option of this decision ("no boots", "bought when ahead").
     marked: boolean;
@@ -939,8 +931,6 @@ export type LolmixWinRowModel = {
     axis: LolmixWinAxisMark;
     // Part of the long tail that folds behind one control.
     tail: boolean;
-    // Average minute an item is finished: "14 min".
-    minuteText: string | undefined;
     // Only rows of the "all" view.
     lobby: LolmixWinLobby | undefined;
     // Set by the keystone table only: whether the row selects a build.
@@ -974,10 +964,6 @@ export type LolmixWinTableModel = {
     tailLabel: string | undefined;
     // "93 rarely played rows are not listed"
     cutText: string | undefined;
-    pickReason: LolmixWinPickReason | undefined;
-    // A row shows how this lobby moves it.
-    hasLobbyMarks: boolean;
-    hasMinutes: boolean;
 };
 
 // A row folds into the tail when it is low sample and has no tag of its own
@@ -1041,20 +1027,14 @@ export function lolmixWinTableModel(
             icons: identity.icons,
             diff: lolmixWinNumber(row.diff, row.margin),
             wrText: formatLolmixWinRate(row.wr),
-            games: row.n,
             gamesText: formatLolmixWinGames(row.n),
             shareText: formatLolmixWinShare(row.share),
-            share: row.share,
             lowSample: row.low_sample,
             marked: row.marks.length > 0,
             picked: table.pick === row.key,
             tags: rowTags(table, row, ctx.floor),
             axis: lolmixWinAxisMark(axis, row.diff, row.margin),
             tail: folds && inTail(row),
-            minuteText:
-                row.minute === undefined
-                    ? undefined
-                    : `${Math.round(row.minute)} min`,
             lobby: lolmixWinLobby(row, ctx),
             select: undefined,
             title: lolmixWinRowTitle(
@@ -1089,9 +1069,6 @@ export function lolmixWinTableModel(
             table.rows_cut > 0
                 ? `${table.rows_cut} rarely played ${table.rows_cut === 1 ? "row is" : "rows are"} not listed`
                 : undefined,
-        pickReason: table.pick_reason,
-        hasLobbyMarks: rows.some((row) => row.lobby?.mark),
-        hasMinutes: rows.some((row) => row.minuteText),
     };
 }
 
@@ -1170,22 +1147,16 @@ export function lolmixWinKeystoneTable(
 
 // The heading of the shown build: its keystone's row over all games.
 export type LolmixWinBuildHeading = {
-    keystoneId: number;
-    // Key of the build's keystone view.
-    viewKey: string;
     name: string;
     icon: string | undefined;
     diff: LolmixWinNumber | undefined;
     wrText: string | undefined;
     gamesText: string | undefined;
     shareText: string | undefined;
-    lowSample: boolean;
     // The tags of its row in the keystone table.
     tags: LolmixWinTag[];
     // "Sorcery · Precision"; undefined without a rune page.
     treesText: string | undefined;
-    // "against all Shaco games (49.3%)"
-    baselineText: string | undefined;
     title: string | undefined;
 };
 
@@ -1201,8 +1172,6 @@ export function lolmixWinBuildHeading(
     const row = keystones?.rows.find((r) => r.ids[0] === build.keystone_id);
     const runes = build.runes;
     return {
-        keystoneId: build.keystone_id,
-        viewKey: build.view,
         name: lolmixRuneName(build.keystone_id, ctx.dataset),
         icon: lolmixRuneIcon(build.keystone_id, ctx.dataset),
         diff:
@@ -1218,12 +1187,10 @@ export function lolmixWinBuildHeading(
                 ? row?.gamesText
                 : formatLolmixWinGames(build.games),
         shareText: row?.shareText,
-        lowSample: build.low_sample,
         tags: row?.tags ?? [],
         treesText: runes
             ? `${lolmixRuneTreeName(runes.primary_tree_id, ctx.dataset)} · ${lolmixRuneTreeName(runes.secondary_tree_id, ctx.dataset)}`
             : undefined,
-        baselineText: keystones?.baselineText,
         title: row?.title,
     };
 }
@@ -1238,7 +1205,6 @@ export type LolmixWinRuneOption = {
     picked: boolean;
     // The page cannot tell it from the highest row (and it is not the pick).
     tied: boolean;
-    mostPicked: boolean;
     lowSample: boolean;
     // Undefined when the table has no row for it.
     diff: LolmixWinNumber | undefined;
@@ -1271,7 +1237,6 @@ export type LolmixWinRuneTree = {
 
 export type LolmixWinRunes = {
     viewKey: string;
-    keystoneId: number;
     // "against Arcane Comet games (53.4%)"
     baselineText: string | undefined;
     // "low sample: every option here has ...": said once for a page that is faded
@@ -1331,7 +1296,6 @@ function runeOption(
         icon: "src" in icon ? icon.src : undefined,
         picked,
         tied,
-        mostPicked: !!row && table?.most_picked === row.key,
         lowSample: row?.low_sample ?? false,
         // A rune nobody took has zeros for numbers; none are drawn.
         diff:
@@ -1387,7 +1351,7 @@ function runeRow(input: {
             ),
         ),
         title: table
-            ? `${LOLMIX_WIN_DECISION_LABEL[table.decision]}, ${baselineText}. ${lolmixWinPickReason(table.pick_reason, ctx.floor, lolmixWinPickPlace(table)).text}`
+            ? `${LOLMIX_WIN_DECISION_LABEL[table.decision]}, ${baselineText}. ${lolmixWinPickReason(table.pick_reason, ctx.floor, pickPlace(table)).text}`
             : undefined,
         thin: table?.pick_reason === "no_row_above_floor",
     };
@@ -1535,7 +1499,6 @@ export function lolmixWinRunes(
     ].filter((row) => row.tableId !== undefined);
     return {
         viewKey: view.key,
-        keystoneId: build.keystone_id,
         baselineText: primaryTable
             ? lolmixWinBaselineText(primaryTable, view, ctx)
             : undefined,
