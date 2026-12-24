@@ -110,8 +110,8 @@ const request = buildLolmixAnalyzeRequest({
   dataset,
 });
 if (!request.ok) throw new Error(request.message);
-// The current client asks for the build_plan pseudo-section; the installed
-// (plan-unaware) client asks for exactly the legacy sections.
+// The current client asks for the build_plan and win_tables pseudo-sections;
+// the installed (plan-unaware) client asks for exactly the legacy sections.
 const newClientPayload = request.payload;
 // The view models read names and icons from a full dataset; empty maps are
 // enough for these contract checks.
@@ -315,8 +315,12 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     expect(parseLolmixResponse(raw)).toBeDefined();
   });
 
-  test("current client gets the build plan and rune recommendation through its own parser", async () => {
-    expect(newClientPayload.sections.at(-1)).toBe("build_plan");
+  test("current client gets the build plan, rune recommendation and win tables through its own parser", async () => {
+    // Both request-only names, after every section.
+    expect(newClientPayload.sections.slice(-2)).toEqual([
+      "build_plan",
+      "win_tables",
+    ]);
     const result = await fetchLolmixRecommendations(
       lolmixAnalyzeEndpoint(server.host, server.port)!,
       newClientPayload,
@@ -325,9 +329,15 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     if (result.status !== "success") throw new Error(JSON.stringify(result));
     expect(result.data.sections_requested).toEqual(newClientPayload.sections);
     expect(result.data.sections_returned).not.toContain("build_plan");
-    expect(result.data.sections.map((section) => section.name)).not.toContain(
-      "build_plan",
-    );
+    const sectionNames = result.data.sections.map((section) => section.name);
+    expect(sectionNames).not.toContain("build_plan");
+    expect(result.data.sections_returned).not.toContain("win_tables");
+    expect(sectionNames).not.toContain("win_tables");
+    // The app's own request brings the block.
+    expect(result.data.win_tables?.start_keystone_id).toBe(8128);
+    expect(result.data.win_tables?.builds.map((b) => b.keystone_id)).toEqual([
+      8128,
+    ]);
 
     const plan = result.data.build_plan!;
     expect(plan.version).toBe(1);
@@ -361,8 +371,8 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
   });
 
   test("a request that lists win_tables gets a block the client's parser reads in full", async () => {
-    // The app does not ask for the block yet, so its own request has none and
-    // brings no filter page and no warning about one.
+    // An app version from before the block does not list the name, so its
+    // request has none and brings no filter page and no warning about one.
     const without = await postRaw({ ...payload, sections: planAwareSections });
     expect(without).not.toHaveProperty("win_tables");
     expect(without.warnings).toHaveLength(1);

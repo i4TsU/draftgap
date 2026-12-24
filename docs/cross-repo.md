@@ -83,10 +83,11 @@ without a section list gets every block.
 build per loaded keystone; its fields are described in the LoLMix README. It is
 the only block that costs Lolalytics requests of its own: up to six more pages
 per champion, cached by LoLMix for a day. An app version that does not list the
-name causes none of them. The app does not list it yet. When it does, the name
-belongs in `LOLMIX_PSEUDO_SECTIONS`: a LoLMix server from before the block
-answers with an empty section of that name, and `parseLolmixResponse` drops the
-names in that list. A keystone or first-item page that fails to load arrives as
+name causes none of them. The app lists it (`LOLMIX_PSEUDO_SECTIONS`), and the
+name has to stay in that list: a LoLMix server from before the block answers
+with an empty section of that name, and `parseLolmixResponse` drops the names
+in that list. Without the block the panel shows the rune card and the build
+card as before. A keystone or first-item page that fails to load arrives as
 a warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
 `enemy_name`, and in `win_tables.pages.failed`. LoLMix waits at most six
 seconds for each of the two rounds of those pages, which keeps a page that hangs

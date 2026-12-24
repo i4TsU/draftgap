@@ -13,7 +13,10 @@ import {
     parseLolmixRuneRecommendation,
     type LolmixRuneRecommendation,
 } from "./lolmix-rune-recommendation";
-import { parseLolmixWinTables, type LolmixWinTables } from "./lolmix-win-tables";
+import {
+    parseLolmixWinTables,
+    type LolmixWinTables,
+} from "./lolmix-win-tables";
 
 export const LOLMIX_DEFAULT_PORT = 8765;
 export const LOLMIX_DEFAULT_HOST = "127.0.0.1";
@@ -41,10 +44,12 @@ export const LOLMIX_RECOMMENDATION_SECTIONS = [
     "full_build",
 ] as const;
 
-// Request-only names: they ask the server for top-level blocks (here the
-// `build_plan`) and never name a renderable section. Older servers may echo
-// them back as empty sections, which parseLolmixResponse drops.
-export const LOLMIX_PSEUDO_SECTIONS = ["build_plan"] as const;
+// Request-only names: they ask the server for top-level blocks (`build_plan`,
+// `win_tables`) and never name a renderable section. Older servers may echo
+// them back as empty sections, which parseLolmixResponse drops. `win_tables`
+// is the one name that costs the server Lolalytics pages of its own (up to
+// six per champion, cached for a day).
+export const LOLMIX_PSEUDO_SECTIONS = ["build_plan", "win_tables"] as const;
 
 export type LolmixLane = "top" | "jungle" | "middle" | "bottom" | "support";
 export type LolmixSectionName = (typeof LOLMIX_RECOMMENDATION_SECTIONS)[number];

@@ -184,10 +184,11 @@ describe("buildLolmixAnalyzeRequest", () => {
         });
     });
 
-    test("asks for the build plan with the build_plan pseudo-section", () => {
+    test("asks for the build plan and the win-rate tables with their pseudo-sections", () => {
         expect([...LOLMIX_REQUEST_SECTIONS]).toEqual([
             ...LOLMIX_RECOMMENDATION_SECTIONS,
             "build_plan",
+            "win_tables",
         ]);
     });
 
@@ -549,6 +550,24 @@ describe("parseLolmixResponse", () => {
         ]);
         expect(parsed?.sections_returned).toEqual(["summoners"]);
         expect(parsed?.sections_requested).toEqual(["summoners", "build_plan"]);
+    });
+
+    test("drops the win_tables pseudo section a server from before the block echoes back", () => {
+        const parsed = parseLolmixResponse({
+            ...minimalResponse,
+            sections_requested: ["summoners", "build_plan", "win_tables"],
+            sections_returned: ["summoners", "win_tables"],
+            sections: [
+                ...minimalResponse.sections,
+                { name: "win_tables", entries: [] },
+            ],
+        });
+
+        expect(parsed?.sections.map((section) => section.name)).toEqual([
+            "summoners",
+        ]);
+        expect(parsed?.sections_returned).toEqual(["summoners"]);
+        expect(parsed && "win_tables" in parsed).toBe(false);
     });
 
     test("parses the build plan and rune recommendation blocks", () => {
