@@ -172,7 +172,8 @@ export const SkillBadge: Component<{
     </span>
 );
 
-function initials(name: string) {
+// The letters of a tile that stands in for a missing icon.
+export function initials(name: string) {
     const words = name
         .replace(/[^A-Za-z0-9 ]/g, "")
         .split(" ")

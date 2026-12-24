@@ -1,6 +1,6 @@
 import { Icon } from "solid-heroicons";
 import { chevronRight } from "solid-heroicons/solid";
-import { Component, For, Index, Show, createMemo } from "solid-js";
+import { Component, Index, Show, createMemo } from "solid-js";
 import type {
     LolmixWinBuild,
     LolmixWinTables,
@@ -404,19 +404,19 @@ const PickIcons: Component<{
                 />
             }
         >
-            <For each={props.option.icons}>
+            <Index each={props.option.icons}>
                 {(icon, index) => (
                     <>
-                        <Show when={index() > 0}>
+                        <Show when={index > 0}>
                             <span class="text-xs text-neutral-500">›</span>
                         </Show>
                         <WinIcons
-                            icons={[icon]}
+                            icons={[icon()]}
                             size={props.size === "lg" ? "md" : props.size}
                         />
                     </>
                 )}
-            </For>
+            </Index>
         </Show>
     </span>
 );

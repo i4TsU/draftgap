@@ -1,6 +1,11 @@
-import { Component, For, JSX, Match, Show, Switch } from "solid-js";
+import { Component, Index, JSX, Match, Show, Switch } from "solid-js";
 import { cn } from "../../utils/style";
-import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
+import {
+    ItemIcon,
+    SkillBadge,
+    SummonerSpellIcon,
+    initials,
+} from "./LolmixIcons";
 import type { IconSize } from "./LolmixIcons";
 import {
     lolmixWinNumberClass,
@@ -167,7 +172,7 @@ export const WinTag: Component<{ tag: LolmixWinTag; class?: string }> = (
 );
 
 export const WinTags: Component<{ tags: LolmixWinTag[] }> = (props) => (
-    <For each={props.tags}>{(tag) => <WinTag tag={tag} />}</For>
+    <Index each={props.tags}>{(tag) => <WinTag tag={tag()} />}</Index>
 );
 
 export const WinGamesShare: Component<{
@@ -192,6 +197,9 @@ export const WinGamesShare: Component<{
 );
 
 // A rune, tree or shard as one element. The panel draws some sixty of them.
+// One without a known icon is a lettered tile, like an unknown item. The
+// element is kept when a new response puts another rune in its place, so a
+// loaded image undoes what a failed one before it did.
 export const WinRuneIcon: Component<{
     src: string | undefined;
     name: string;
@@ -203,12 +211,14 @@ export const WinRuneIcon: Component<{
         fallback={
             <span
                 class={cn(
-                    "inline-block shrink-0 rounded-full bg-neutral-800",
+                    "inline-grid shrink-0 place-items-center rounded-full bg-neutral-800 text-[9px] font-bold uppercase leading-none text-neutral-300",
                     props.class,
                 )}
                 style={props.style}
                 title={props.name}
-            />
+            >
+                {initials(props.name)}
+            </span>
         }
     >
         <img
@@ -219,6 +229,9 @@ export const WinRuneIcon: Component<{
             style={props.style}
             onError={(event) => {
                 event.currentTarget.style.visibility = "hidden";
+            }}
+            onLoad={(event) => {
+                event.currentTarget.style.visibility = "";
             }}
         />
     </Show>
@@ -317,11 +330,11 @@ export const WinIcons: Component<{
     size?: IconSize;
     class?: string;
 }> = (props) => (
-    <For each={props.icons}>
+    <Index each={props.icons}>
         {(icon) => (
-            <WinIcon icon={icon} size={props.size} class={props.class} />
+            <WinIcon icon={icon()} size={props.size} class={props.class} />
         )}
-    </For>
+    </Index>
 );
 
 // "▲ +0.7 lobby": the direction is in the marker and in the sign.
