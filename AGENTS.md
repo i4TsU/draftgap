@@ -183,6 +183,37 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - Tests use `packages/core/src/draft/testing/synthetic-dataset.ts`. Real
   dataset files never enter the repository.
 
+## LoLMix panel: what looks wrong but is intended
+
+- The app asks LoLMix for `win_tables`. With the block the Builds tab shows
+  `LolmixWinPanel`; without it (older server, or the server could not compute
+  it) `CardRecommendations` shows the rune card and the build card exactly as
+  before. Keep that path and its output; `docs/cross-repo.md` lists what each
+  shows.
+- The win-rate panel leads with the win-rate difference and keeps the server's
+  order and picks. A rare item with a big difference stays; its games, share
+  and margin stand beside it at every width. Do not add filters or ranking in
+  the app.
+- Logic is in plain modules in `apps/frontend/src/components/lolmix/` with Bun
+  tests beside them: `lolmix-win.ts` (numbers, words, names, tables, keystones,
+  rune page), `lolmix-win-steps.ts` (build steps and their tables),
+  `lolmix-win-lobby.ts` (shifts against this lobby), `lolmix-win-notes.ts`
+  (failed pages and notes), `lolmix-layout.ts` (which block stands where per
+  stage). The `LolmixWin*.tsx` files only draw.
+- All wording is in those modules. It says what the pages show ("wins most",
+  "tied", "most picked", "low sample"), never "best" or "because"; tests hold
+  that.
+- A step's pick can differ from the pick of the table behind it: an item the
+  build already holds is no option in a later slot. The table then tags the
+  build's row and says why (`lolmixWinTableOfStep`).
+- Skill order and first levels can point at different skills. They are two
+  separate tables, and the panel says so.
+- Closed tables are not mounted, rows are drawn with `<Index>`, and what is
+  open is remembered per champion and lane in `LolmixContext`, because the
+  response is replaced several times during champion select.
+- Tests use small hand-made objects. Real LoLMix responses never enter the
+  repository.
+
 ## Coordinated LoLMix work and Codex Cloud
 
 Keep `draftgap/` and `lolmix/` as separate sibling repositories; select both in

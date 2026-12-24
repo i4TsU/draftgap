@@ -87,7 +87,7 @@ name causes none of them. The app lists it (`LOLMIX_PSEUDO_SECTIONS`), and the
 name has to stay in that list: a LoLMix server from before the block answers
 with an empty section of that name, and `parseLolmixResponse` drops the names
 in that list. Without the block the panel shows the rune card and the build
-card as before. A keystone or first-item page that fails to load arrives as
+card as before (see "What the panel shows" below). A keystone or first-item page that fails to load arrives as
 a warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
 `enemy_name`, and in `win_tables.pages.failed`. LoLMix waits at most six
 seconds for each of the two rounds of those pages, which keeps a page that hangs
@@ -95,6 +95,30 @@ inside the app's own limit (`LOLMIX_REQUEST_TIMEOUT_MS`, 20 seconds). Lower that
 limit only together with LoLMix's `DETAIL_ROUND_TIMEOUT_S`. The contract test compares the
 parsed block with the raw one value by value, so a key added on the Python side
 fails it until the parser reads the key.
+
+### What the panel shows
+
+`LolmixRecommendationsPanel.tsx` draws the header and the enemy bar
+(`matchup_outlook`) and then chooses: a response with `win_tables` gets
+`LolmixWinPanel`, any other the rune card and the build card from
+`rune_recommendation` and `build_plan`. The two are never shown together.
+
+`LolmixWinPanel` shows, from `win_tables` only:
+
+- the keystone table over all games; a row whose keystone page is loaded
+  selects that build, and the panel opens on `start_keystone_id`;
+- the selected build: its rune page with the numbers of every option, and its
+  `steps` in play order. Steps from a `first_item` view say so;
+- behind every rune row and step, the full table of that decision, and for a
+  step the same decision in the keystone's view and in the `all` view;
+- "Against this lobby": options of the `all` view with a notable shift that is
+  not low sample. Absent when there is none;
+- one line per kind of filter page that failed (`pages.failed` with the text of
+  its warning) and for the notes a reader needs. Warnings about filter pages
+  are left out of the warning band for that reason.
+
+Without a loaded keystone page there is no build, and the steps are what each
+table of the `all` view picks on its own.
 
 `bun run --bun test:orchestration` additionally checks repeated cleanup,
 startup timeout/interruption, child-process/listener cleanup, existing-service
