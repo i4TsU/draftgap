@@ -379,6 +379,43 @@ describe("the table behind a step", () => {
         );
     });
 
+    test("a tied row the build holds does not change the pick's words", () => {
+        const pair = [row("2", 5000, 0.05), row("3", 9000, 0.04)];
+        const block = {
+            ...BLOCK,
+            views: BLOCK.views.map((view) => ({
+                ...view,
+                tables: [
+                    table("item_3", pair, {
+                        pick: "3",
+                        top: "2",
+                        close: ["3"],
+                        pick_reason: "tied_most_games",
+                    }),
+                ],
+            })),
+        };
+        const build = {
+            ...BUILD,
+            steps: BUILD.steps.map((step) =>
+                step.decision === "item_3"
+                    ? { ...step, pick: pair[1]!, close: [] }
+                    : step,
+            ),
+        };
+        const step = build.steps.find((s) => s.decision === "item_3")!;
+        const model = lolmixWinTableOfStep(
+            block,
+            step.view,
+            "item_3",
+            build,
+            CTX,
+        )!;
+        const labels = model.rows.map((r) => r.tags.map((t) => t.label));
+        expect(labels[0]![0]).toBe("already in the build");
+        expect(labels[1]![0]).toStartWith("wins most");
+    });
+
     test("other views and a missing table are left alone", () => {
         expect(tableOf("all", "item_2").note).toBeUndefined();
         expect(

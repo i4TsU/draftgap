@@ -310,6 +310,60 @@ export function lolmixWinSteps(
     });
 }
 
+// The pick is the same, but the table ranks it against an item the build
+// already has. The step does not, so the pick's tag says what the step says
+// and the held row what it is.
+function withoutHeldRows(
+    model: LolmixWinTableModel,
+    step: LolmixWinStep,
+    earlier: ReadonlySet<string>,
+    ctx: LolmixWinContext,
+): LolmixWinTableModel {
+    const compared = (tag: { kind: string }) =>
+        tag.kind === "tied" || tag.kind === "most-picked";
+    const isHeld = (row: LolmixWinTableModel["rows"][number]) =>
+        !row.picked && earlier.has(row.key) && row.tags.some(compared);
+    if (!model.rows.some(isHeld)) return model;
+    const { text, title } = reasonOf(
+        step,
+        mostPickedKey(step) === step.pick.key,
+        true,
+        ctx,
+    );
+    return {
+        ...model,
+        rows: model.rows.map((row) => {
+            if (isHeld(row)) {
+                return {
+                    ...row,
+                    tags: [
+                        {
+                            kind: "tied" as const,
+                            label: "already in the build",
+                            title: "The build has this item by now, so it is no option here.",
+                        },
+                        ...row.tags.filter((tag) => !compared(tag)),
+                    ],
+                };
+            }
+            if (!row.picked) return row;
+            return {
+                ...row,
+                tags: [
+                    {
+                        kind: "pick" as const,
+                        label: text,
+                        title: `The build takes this row. ${title}`,
+                    },
+                    ...row.tags.filter(
+                        (tag) => tag.kind !== "pick" && !compared(tag),
+                    ),
+                ],
+            };
+        }),
+    };
+}
+
 /**
  * The full table behind a step. In a later slot a build can take another row
  * than the table does: an item it already holds, or one the game does not
@@ -332,11 +386,13 @@ export function lolmixWinTableOfStep(
     if (!model || !build || !step) return model;
     const own = model.rows.find((row) => row.picked);
     const taken = model.rows.find((row) => row.key === step.pick.key);
-    if (!own || !taken || own === taken) return model;
+    if (!own || !taken) return model;
+    const earlier = new Set(
+        build.steps.slice(0, index).map((other) => other.pick.key),
+    );
+    if (own === taken) return withoutHeldRows(model, step, earlier, ctx);
 
-    const held = build.steps
-        .slice(0, index)
-        .some((earlier) => earlier.pick.key === own.key);
+    const held = earlier.has(own.key);
     const why = held
         ? "it is already in the build"
         : "the game does not allow it beside an item the build already has";
