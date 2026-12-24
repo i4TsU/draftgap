@@ -1,18 +1,6 @@
 import { Icon } from "solid-heroicons";
 import { arrowPath } from "solid-heroicons/solid";
-import {
-    Component,
-    For,
-    Index,
-    JSX,
-    Match,
-    Show,
-    Switch,
-    createMemo,
-    createSignal,
-    onCleanup,
-    onMount,
-} from "solid-js";
+import { Component, For, JSX, Match, Show, Switch, createMemo } from "solid-js";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import type {
     LolmixAnalyzeResponse,
@@ -40,7 +28,9 @@ import {
 import { LolmixDisclosure } from "./LolmixDisclosure";
 import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
 import { LolmixRuneCard } from "./LolmixRuneCard";
+import { LolmixSizedColumn } from "./LolmixSizedColumn";
 import { LolmixStageBar } from "./LolmixStageBar";
+import { LolmixWinPanel } from "./LolmixWinPanel";
 import {
     lolmixBuildView,
     lolmixInGameBuildView,
@@ -75,7 +65,6 @@ import {
     lolmixAvailableBuildBlocks,
     lolmixClientSpellMismatch,
     lolmixLayoutStage,
-    lolmixRowSize,
     lolmixRuneSummary,
     lolmixRuneVariantShown,
     lolmixSelectedRunePageId,
@@ -431,12 +420,60 @@ const StateMessage: Component<{
 
 // --- stage layouts -----------------------------------------------------------
 
-const Recommendations: Component<{
+type RecommendationsProps = {
     data: LolmixAnalyzeResponse;
     dataset: Dataset | undefined;
     buildView: LolmixBuildView | undefined;
     runeView: LolmixRuneView | undefined;
+};
+
+// A response with `win_tables` gets the win-rate panel. Without the block (an
+// older server, or one that could not compute it) the rune card and the build
+// card show what they always did.
+const Recommendations: Component<RecommendationsProps> = (props) => (
+    <Show
+        when={props.data.win_tables}
+        fallback={<CardRecommendations {...props} />}
+    >
+        {(block) => (
+            <WinRecommendations
+                data={props.data}
+                dataset={props.dataset}
+                block={block()}
+            />
+        )}
+    </Show>
+);
+
+const WinRecommendations: Component<{
+    data: LolmixAnalyzeResponse;
+    dataset: Dataset | undefined;
+    block: NonNullable<LolmixAnalyzeResponse["win_tables"]>;
 }> = (props) => {
+    const { detailsOpen, setDetailsOpen } = useLolmix();
+    return (
+        <div class="flex flex-col gap-2">
+            <EnemyBar data={props.data} />
+            <WarningBand data={props.data} />
+            <LolmixWinPanel
+                data={props.data}
+                block={props.block}
+                dataset={props.dataset}
+            />
+            <LolmixDisclosure
+                title="Details"
+                summary="every list LoLMix returned, by pick rate"
+                open={detailsOpen()}
+                onToggle={setDetailsOpen}
+                class="border-t border-neutral-800 pt-1"
+            >
+                <DetailsTables data={props.data} dataset={props.dataset} />
+            </LolmixDisclosure>
+        </div>
+    );
+};
+
+const CardRecommendations: Component<RecommendationsProps> = (props) => {
     const { stage } = useLolClient();
     const { detailsOpen, setDetailsOpen, moreOpen, setMoreOpen } = useLolmix();
     const buildView = createMemo(() =>
@@ -572,32 +609,18 @@ type BlockProps = {
     layout: LolmixStageLayout;
 };
 
-// A column of blocks. It measures its own width so the build rows use the
-// biggest size that fits (see lolmixRowSize).
+// A column of blocks, sized by its own width (LolmixSizedColumn).
 const BlockColumn: Component<BlockProps & { blocks: LolmixLayoutBlock[] }> = (
     props,
-) => {
-    let element: HTMLDivElement | undefined;
-    const [width, setWidth] = createSignal<number>();
-    onMount(() => {
-        if (!element || typeof ResizeObserver === "undefined") return;
-        const observer = new ResizeObserver((entries) =>
-            setWidth(entries[0]?.contentRect.width),
-        );
-        observer.observe(element);
-        onCleanup(() => observer.disconnect());
-    });
-    const size = () =>
-        lolmixRowSize({ stage: props.layout.stage, width: width() });
-
-    return (
-        <div ref={element} class="@container flex min-w-0 flex-col gap-2">
-            <Index each={props.blocks}>
-                {(block) => <Block {...props} block={block()} size={size()} />}
-            </Index>
-        </div>
-    );
-};
+) => (
+    <LolmixSizedColumn
+        stage={props.layout.stage}
+        blocks={props.blocks}
+        render={(slot) => (
+            <Block {...props} block={slot.block} size={slot.size} />
+        )}
+    />
+);
 
 const Block: Component<
     BlockProps & { block: LolmixLayoutBlock; size: LolmixRowSize }
