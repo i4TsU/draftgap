@@ -217,9 +217,16 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   the shown build's first, and the rest behind one control.
 - Skill order and first levels can point at different skills. They are two
   separate tables, and the panel says so.
-- Closed tables are not mounted, rows are drawn with `<Index>`, and what is
-  open is remembered per champion and lane in `LolmixContext`, because the
-  response is replaced several times during champion select.
+- The LoLMix query holds a `LolmixQueryValue` (`lolmix-refresh.ts`), a class
+  instance and not the plain response. solid-query keeps the value in a Solid
+  store, which would walk and proxy the whole response on every switch to the
+  Builds tab. The panel follows the response through a memo for the same
+  reason: the state around it is a new object whenever a fetch starts or ends.
+- A keystone whose page is loaded never folds into the low sample rows, because
+  its row is the control that selects its build.
+- Closed tables are not mounted, rows, icons and tags are drawn with `<Index>`,
+  and what is open is remembered per champion and lane in `LolmixContext`,
+  because the response is replaced several times during champion select.
 - Tests use small hand-made objects. Real LoLMix responses never enter the
   repository.
 

@@ -86,9 +86,10 @@ per champion, cached by LoLMix for a day. An app version that does not list the
 name causes none of them. The app lists it (`LOLMIX_PSEUDO_SECTIONS`), and the
 name has to stay in that list: a LoLMix server from before the block answers
 with an empty section of that name, and `parseLolmixResponse` drops the names
-in that list. Without the block the panel shows the rune card and the build
-card as before (see "What the panel shows" below). A keystone or first-item page that fails to load arrives as
-a warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
+in that list. Without the block, or with one that holds no readable table, the
+panel shows the rune card and the build card as before (see "What the panel
+shows" below). A keystone or first-item page that fails to load arrives as a
+warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
 `enemy_name`, and in `win_tables.pages.failed`. LoLMix waits at most six
 seconds for each of the two rounds of those pages, which keeps a page that hangs
 inside the app's own limit (`LOLMIX_REQUEST_TIMEOUT_MS`, 20 seconds). Lower that
