@@ -221,7 +221,7 @@ describe("parseLolmixWinTables", () => {
         expect(parsed.notes).toEqual(["tables_list_the_most_played_rows"]);
     });
 
-    test("rejects unknown versions, non-objects and a block without views", () => {
+    test("rejects unknown versions, non-objects and a block without a table", () => {
         for (const value of [
             undefined,
             null,
@@ -231,6 +231,7 @@ describe("parseLolmixWinTables", () => {
             { ...block, version: 2 },
             { ...block, views: undefined },
             { ...block, views: [{ key: "all" }, { kind: "all" }, null] },
+            { ...block, views: [{ key: "all", kind: "all", tables: [] }] },
         ]) {
             expect(parseLolmixWinTables(value)).toBeUndefined();
         }

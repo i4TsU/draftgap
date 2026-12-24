@@ -2,7 +2,8 @@
 // /analyze response (version 1): one table per decision, sorted by win-rate
 // difference, and one build per loaded keystone page. The server sends it only
 // to a request that lists "win_tables". An unknown version or a block without
-// a readable view yields undefined; malformed parts are dropped. Never throws.
+// one readable table yields undefined, and the panel shows the cards it has
+// without the block; malformed parts are dropped. Never throws.
 //
 // All rates and differences are fractions (0.041 is 4.1 points). `diff` is the
 // row's win rate minus the table's `baseline_wr`, and `margin` the 95%
@@ -200,7 +201,7 @@ function parseBlock(value: unknown): LolmixWinTables | undefined {
     const record = asRecord(value);
     if (!record || record.version !== LOLMIX_WIN_TABLES_VERSION) return;
     const views = list(record.views, view);
-    if (views.length === 0) return;
+    if (!views.some((item) => item.tables.length > 0)) return;
 
     const champion = asRecord(record.champion);
     const games = num(champion?.games);
