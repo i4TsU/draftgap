@@ -7,7 +7,7 @@ import type {
 } from "../../api/lolmix-win-tables";
 import type { LolmixWinContext } from "./lolmix-win";
 import {
-    LOLMIX_WIN_LOBBY_GROUP_ROWS,
+    LOLMIX_WIN_LOBBY_ROWS,
     lolmixWinLobbySection,
 } from "./lolmix-win-lobby";
 
@@ -173,6 +173,39 @@ describe("against this lobby", () => {
             false,
         ]);
         expect(model.hasBuildRows).toBe(true);
-        expect(model.moreCount).toBe(3 - LOLMIX_WIN_LOBBY_GROUP_ROWS);
+        expect(model.moreCount).toBe(0);
+    });
+
+    test("only the clearest rows come first, the build's among them", () => {
+        const rows = Array.from({ length: LOLMIX_WIN_LOBBY_ROWS + 3 }, (_, i) =>
+            row(String(i + 1), { vs: [vs("top", 0.05 - i * 0.003)] }),
+        );
+        const own = row("90", { vs: [vs("top", 0.006)] });
+        const tiny = row("91", {
+            vs: [vs("top", 0.004, { margin: 0.001 })],
+        });
+        const picks = [own, tiny].map((pick) => ({
+            decision: "boots" as const,
+            view: "x",
+            pick,
+            close: [],
+        }));
+        const model = lolmixWinLobbySection(
+            block([...rows, own, tiny]),
+            {
+                keystone_id: 8229,
+                view: "keystone:8229",
+                low_sample: false,
+                steps: picks,
+            },
+            CTX,
+        )!;
+        const first = model.groups[0]!.rows.filter((r) => r.first);
+        expect(first).toHaveLength(LOLMIX_WIN_LOBBY_ROWS);
+        // A shift of half a point counts for the build, a smaller one does not
+        // push a clear one out.
+        expect(first.map((r) => r.key)).toContain("90");
+        expect(first.map((r) => r.key)).not.toContain("91");
+        expect(model.moreCount).toBe(5);
     });
 });

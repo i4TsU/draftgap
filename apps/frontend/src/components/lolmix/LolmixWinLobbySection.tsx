@@ -10,7 +10,6 @@ import { WinDiff, WinIcons } from "./LolmixWinParts";
 import { LolmixWinFullTable, type LolmixWinDisclosure } from "./LolmixWinTable";
 import type { LolmixWinContext } from "./lolmix-win";
 import {
-    LOLMIX_WIN_LOBBY_GROUP_ROWS,
     lolmixWinLobbySection,
     type LolmixWinLobbyGroup,
     type LolmixWinLobbyRow,
@@ -22,6 +21,7 @@ import {
 // opens the full table over all games, where every row has its shifts.
 
 const MORE_KEY = "lobby/more";
+const groupKey = (group: LolmixWinLobbyGroup) => `lobby/${group.decision}`;
 
 export const LolmixWinLobbySection: Component<{
     block: LolmixWinTables;
@@ -33,6 +33,15 @@ export const LolmixWinLobbySection: Component<{
         lolmixWinLobbySection(props.block, props.build, props.ctx),
     );
     const all = () => props.disclosure.isOpen(MORE_KEY);
+    // A group with nothing among the first rows waits behind "more", unless
+    // its table is open.
+    const groups = () =>
+        section()?.groups.filter(
+            (group) =>
+                all() ||
+                group.rows.some((row) => row.first) ||
+                props.disclosure.isOpen(groupKey(group)),
+        ) ?? [];
 
     return (
         <Show when={section()}>
@@ -52,13 +61,13 @@ export const LolmixWinLobbySection: Component<{
                             {current().sourceText}
                         </span>
                         <Show when={current().hasBuildRows}>
-                            <span class="text-[11px] text-neutral-600">
+                            <span class="text-[11px] text-neutral-500">
                                 ring: in the build
                             </span>
                         </Show>
                     </div>
                     <div class="gap-x-6 @2xl:columns-2">
-                        <Index each={current().groups}>
+                        <Index each={groups()}>
                             {(group) => (
                                 <Group {...props} group={group()} all={all()} />
                             )}
@@ -98,12 +107,12 @@ const Group: Component<{
     ctx: LolmixWinContext;
     disclosure: LolmixWinDisclosure;
 }> = (props) => {
-    const key = () => `lobby/${props.group.decision}`;
+    const key = () => groupKey(props.group);
     const open = () => props.disclosure.isOpen(key());
     const rows = () =>
         props.all
             ? props.group.rows
-            : props.group.rows.slice(0, LOLMIX_WIN_LOBBY_GROUP_ROWS);
+            : props.group.rows.filter((row) => row.first);
     return (
         <div class="break-inside-avoid pb-1.5">
             <button
@@ -139,7 +148,7 @@ const Group: Component<{
 const Row: Component<{ row: LolmixWinLobbyRow }> = (props) => (
     <div class="grid grid-cols-[8.5rem_minmax(0,1fr)] items-start gap-x-2 py-0.5 text-xs">
         <span
-            class="flex h-5 min-w-0 items-center gap-1"
+            class="flex min-h-5 min-w-0 items-center gap-1 pl-0.5"
             title={
                 props.row.inBuild
                     ? `${props.row.name}, in the build shown above`
@@ -158,7 +167,7 @@ const Row: Component<{ row: LolmixWinLobbyRow }> = (props) => (
             <Show when={props.row.icons.length === 1}>
                 <span
                     class={cn(
-                        "ml-1 min-w-0 truncate",
+                        "ml-1 line-clamp-2 min-w-0 leading-4",
                         props.row.inBuild
                             ? "font-semibold text-neutral-50"
                             : "text-neutral-300",

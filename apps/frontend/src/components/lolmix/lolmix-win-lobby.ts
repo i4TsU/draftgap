@@ -25,8 +25,12 @@ import {
 // average counts as low sample when every shift in it does. Everything else is
 // left to the full table over all games.
 
-// Rows a group shows before "more".
-export const LOLMIX_WIN_LOBBY_GROUP_ROWS = 2;
+// Rows the section shows before "more", over all groups. A lobby can move
+// twenty options; the clearest few are the finding, the rest is reference.
+export const LOLMIX_WIN_LOBBY_ROWS = 8;
+// An option of the shown build comes before clearer shifts of other options
+// from half a point on, where the app's win-rate scale starts to colour.
+export const LOLMIX_WIN_LOBBY_BUILD_SHIFT = 0.005;
 
 export type LolmixWinLobbyShift = {
     // The enemy's slot, or "average".
@@ -46,6 +50,8 @@ export type LolmixWinLobbyRow = {
     icons: LolmixWinIcon[];
     // The shown build takes this option.
     inBuild: boolean;
+    // Shown before "more".
+    first: boolean;
     // The average first, then the enemies, clearest first.
     shifts: LolmixWinLobbyShift[];
 };
@@ -59,7 +65,7 @@ export type LolmixWinLobbyGroup = {
 
 export type LolmixWinLobbyModel = {
     groups: LolmixWinLobbyGroup[];
-    // Rows beyond LOLMIX_WIN_LOBBY_GROUP_ROWS, over all groups.
+    // Rows beyond the first LOLMIX_WIN_LOBBY_ROWS, over all groups.
     moreCount: number;
     // A row is an option of the shown build.
     hasBuildRows: boolean;
@@ -71,6 +77,10 @@ export type LolmixWinLobbyModel = {
 // How far a shift lies outside its margin: big enough to matter and not noise.
 function clearance(number: LolmixWinNumber) {
     return Math.abs(number.value) - (number.margin ?? 0);
+}
+
+function rowClearance(row: LolmixWinLobbyRow) {
+    return Math.max(...row.shifts.map((shift) => clearance(shift.number)));
 }
 
 function rowShifts(
@@ -158,19 +168,14 @@ export function lolmixWinLobbySection(
                         name: identity.name,
                         icons: identity.icons,
                         inBuild: inBuild.has(`${table.decision}/${row.key}`),
+                        first: false,
                         shifts: rowShifts(row, ctx),
                     };
                 })
                 .filter((row) => row.shifts.length > 0)
                 .sort((a, b) => {
                     if (a.inBuild !== b.inBuild) return a.inBuild ? -1 : 1;
-                    const most = (row: LolmixWinLobbyRow) =>
-                        Math.max(
-                            ...row.shifts.map((shift) =>
-                                clearance(shift.number),
-                            ),
-                        );
-                    return most(b) - most(a);
+                    return rowClearance(b) - rowClearance(a);
                 });
             if (rows.length === 0) return [];
             return [
@@ -183,14 +188,25 @@ export function lolmixWinLobbySection(
         },
     );
     if (groups.length === 0) return;
+    const all = groups.flatMap((group) => group.rows);
+    const leads = (row: LolmixWinLobbyRow) =>
+        row.inBuild &&
+        row.shifts.some(
+            (shift) =>
+                Math.abs(shift.number.value) >= LOLMIX_WIN_LOBBY_BUILD_SHIFT,
+        );
+    for (const row of [...all]
+        .sort(
+            (a, b) =>
+                Number(leads(b)) - Number(leads(a)) ||
+                rowClearance(b) - rowClearance(a),
+        )
+        .slice(0, LOLMIX_WIN_LOBBY_ROWS)) {
+        row.first = true;
+    }
     return {
         groups,
-        moreCount: groups.reduce(
-            (sum, group) =>
-                sum +
-                Math.max(0, group.rows.length - LOLMIX_WIN_LOBBY_GROUP_ROWS),
-            0,
-        ),
+        moreCount: all.filter((row) => !row.first).length,
         hasBuildRows: groups.some((group) =>
             group.rows.some((row) => row.inBuild),
         ),
