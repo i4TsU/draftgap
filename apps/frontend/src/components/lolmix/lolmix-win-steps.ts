@@ -277,12 +277,15 @@ export function lolmixWinSteps(
                 ? lolmixWinStrip(
                       table,
                       step.pick.key,
-                      new Set([
-                          ...list
-                              .slice(0, index)
-                              .map((earlier) => earlier.pick.key),
-                          ...(held && table.top ? [table.top] : []),
-                      ]),
+                      // Without a build no step knows the others.
+                      build
+                          ? new Set([
+                                ...list
+                                    .slice(0, index)
+                                    .map((earlier) => earlier.pick.key),
+                                ...(held && table.top ? [table.top] : []),
+                            ])
+                          : undefined,
                   )
                 : undefined,
             others: [

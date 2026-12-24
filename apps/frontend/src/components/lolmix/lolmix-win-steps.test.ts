@@ -312,6 +312,28 @@ describe("steps without a build", () => {
         });
     });
 
+    test("a pick of one step stays an option in the next", () => {
+        const all = BLOCK.views[0]!;
+        const pair = [row("4", 8000, 0.08), row("3", 90000, -0.01)];
+        const model = lolmixWinSteps(
+            {
+                ...BLOCK,
+                views: [
+                    {
+                        ...all,
+                        tables: [
+                            table("item_2", pair, { pick: "4" }),
+                            table("item_3", pair, { pick: "4" }),
+                        ],
+                    },
+                ],
+            },
+            undefined,
+            CTX,
+        );
+        expect(model.map((s) => s.strip?.ticks.length)).toEqual([2, 2]);
+    });
+
     test("an empty block has none", () => {
         expect(lolmixWinSteps({ ...BLOCK, views: [] }, undefined, CTX)).toEqual(
             [],
