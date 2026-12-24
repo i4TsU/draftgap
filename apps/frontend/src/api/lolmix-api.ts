@@ -13,6 +13,7 @@ import {
     parseLolmixRuneRecommendation,
     type LolmixRuneRecommendation,
 } from "./lolmix-rune-recommendation";
+import { parseLolmixWinTables, type LolmixWinTables } from "./lolmix-win-tables";
 
 export const LOLMIX_DEFAULT_PORT = 8765;
 export const LOLMIX_DEFAULT_HOST = "127.0.0.1";
@@ -143,6 +144,8 @@ export type LolmixAnalyzeResponse = {
     build_plan?: LolmixBuildPlan;
     rune_recommendation?: LolmixRuneRecommendation;
     matchup_outlook?: LolmixMatchupOutlook;
+    // Only when the request lists "win_tables".
+    win_tables?: LolmixWinTables;
 };
 
 export type LolmixServerError = {
@@ -668,6 +671,7 @@ export function parseLolmixResponse(
         record.rune_recommendation,
     );
     const matchupOutlook = parseLolmixMatchupOutlook(record.matchup_outlook);
+    const winTables = parseLolmixWinTables(record.win_tables);
 
     return {
         schema_version: 1,
@@ -689,6 +693,7 @@ export function parseLolmixResponse(
             ? { rune_recommendation: runeRecommendation }
             : {}),
         ...(matchupOutlook ? { matchup_outlook: matchupOutlook } : {}),
+        ...(winTables ? { win_tables: winTables } : {}),
     };
 }
 
