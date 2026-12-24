@@ -225,6 +225,31 @@ describe("build steps", () => {
         expect(step("item_2").strip).toBeUndefined();
     });
 
+    test("the strip leaves out items of earlier steps, also below the top row", () => {
+        const views = BLOCK.views.map((view) =>
+            view.key === "first_item:1"
+                ? {
+                      ...view,
+                      tables: [
+                          table(
+                              "item_3",
+                              [
+                                  row("3", 9000, 0.05),
+                                  row("2", 9000, 0.02),
+                                  row("7", 90000, -0.01),
+                              ],
+                              { top: "3", pick: "3" },
+                          ),
+                      ],
+                  }
+                : view,
+        );
+        const ticks = lolmixWinSteps({ ...BLOCK, views }, BUILD, CTX)
+            .find((s) => s.decision === "item_3")!
+            .strip!.ticks.map((tick) => tick.key);
+        expect(ticks).toEqual(["3", "7"]);
+    });
+
     test("the most picked row stands last when it is neither pick nor tied", () => {
         expect(step("item_2").others).toMatchObject([
             { key: "3", tied: false, mostPicked: true },
