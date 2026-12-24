@@ -30,19 +30,19 @@ const SIZES: Record<
 > = {
     compact: {
         keystone: "h-7 w-7",
-        rune: "h-[22px] w-[22px]",
+        rune: "h-5 w-5",
         shard: "h-4 w-4",
         tree: "h-5 w-5",
     },
     regular: {
         keystone: "h-8 w-8",
-        rune: "h-[22px] w-[22px]",
+        rune: "h-5 w-5",
         shard: "h-[18px] w-[18px]",
         tree: "h-5 w-5",
     },
     large: {
         keystone: "h-9 w-9",
-        rune: "h-6 w-6",
+        rune: "h-[22px] w-[22px]",
         shard: "h-5 w-5",
         tree: "h-[22px] w-[22px]",
     },
@@ -56,6 +56,9 @@ export const LolmixWinRunePage: Component<{
     renderTable: (viewKey: string, decision: LolmixWinDecision) => JSX.Element;
 }> = (props) => {
     const sizes = () => SIZES[props.size];
+    // A string, so an open table is kept when a new response brings a new
+    // page of the same view.
+    const viewKey = createMemo(() => props.runes.viewKey);
     // The decisions whose tables are open, once each, in page order.
     const openDecisions = createMemo(() => {
         const rows = [
@@ -182,7 +185,7 @@ export const LolmixWinRunePage: Component<{
             <For each={openDecisions()}>
                 {(decision) => (
                     <TableSlot
-                        viewKey={props.runes.viewKey}
+                        viewKey={viewKey()}
                         decision={decision}
                         render={props.renderTable}
                     />
@@ -192,7 +195,7 @@ export const LolmixWinRunePage: Component<{
     );
 };
 
-// Re-renders the table when the page changes to another keystone's view.
+// Renders the table again only when the page changes to another view.
 const TableSlot: Component<{
     viewKey: string;
     decision: LolmixWinDecision;
@@ -233,7 +236,7 @@ const RuneRow: Component<{
             aria-label={`${props.row.label}: open the table`}
             title={props.row.title}
             class={cn(
-                "grid items-center gap-x-1 gap-y-1 rounded-sm px-1 py-0.5 text-left transition",
+                "grid items-center gap-x-0.5 gap-y-1 rounded-sm px-1 py-0.5 text-left transition",
                 props.row.tableId && "hover:bg-neutral-800/60",
                 open() && "bg-neutral-800/40",
             )}
@@ -321,7 +324,7 @@ const OptionIcon: Component<{
         />
         <Show when={props.option.tied}>
             <span
-                class="absolute -right-1 -top-1 flex h-3 w-3 items-center justify-center rounded-full border border-neutral-900 bg-neutral-300 text-[9px] font-bold leading-none text-neutral-900"
+                class="absolute -left-1 -top-1 flex h-3 w-3 items-center justify-center rounded-full border border-neutral-900 bg-neutral-300 text-[9px] font-bold leading-none text-neutral-900"
                 aria-hidden="true"
             >
                 =
