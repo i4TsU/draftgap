@@ -111,11 +111,13 @@ export const LolmixWinPanel: Component<{
     // The layout depends on the stage and on what there is to show, not on
     // the response itself: a new response for the same champion keeps it, and
     // with it every mounted block.
+    const hasKeystones = createMemo(() => keystones() !== undefined);
     const hasBuild = createMemo(() => build() !== undefined);
     const hasRunes = createMemo(() => runes() !== undefined);
     const layout = createMemo(() =>
         lolmixWinStageLayout({
             stage: lolmixLayoutStage(stage()),
+            hasKeystones: hasKeystones(),
             hasBuild: hasBuild(),
             hasRunes: hasRunes(),
         }),

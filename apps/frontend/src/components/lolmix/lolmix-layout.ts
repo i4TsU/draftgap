@@ -196,10 +196,11 @@ export function lolmixStageLayout(input: {
 // steps then show the tables over all games.
 export function lolmixWinStageLayout(input: {
     stage: LolmixLayoutStage;
+    hasKeystones: boolean;
     hasBuild: boolean;
     hasRunes: boolean;
 }): LolmixStageLayout {
-    const { stage, hasBuild, hasRunes } = input;
+    const { stage, hasKeystones, hasBuild, hasRunes } = input;
     const base = {
         stage,
         under: [] as LolmixLayoutBlock[],
@@ -211,7 +212,7 @@ export function lolmixWinStageLayout(input: {
         return {
             ...base,
             hero: hasBuild ? "build" : "runes",
-            strip: ["winSummary"],
+            strip: hasKeystones || hasBuild ? ["winSummary"] : [],
             main: ["winSteps"],
             side: [],
         };
@@ -220,7 +221,7 @@ export function lolmixWinStageLayout(input: {
         return {
             ...base,
             hero: "runes",
-            strip: ["winKeystones"],
+            strip: hasKeystones ? ["winKeystones"] : [],
             main: ["winSteps"],
             side: [],
         };
@@ -228,7 +229,7 @@ export function lolmixWinStageLayout(input: {
     return {
         ...base,
         hero: "runes",
-        strip: ["winKeystones", "winHeading"],
+        strip: hasKeystones ? ["winKeystones", "winHeading"] : ["winHeading"],
         main: hasRunes ? ["winRunes"] : ["winSteps"],
         side: hasRunes ? ["winSteps"] : [],
         // The steps are longer than the rune page: the lobby takes the room

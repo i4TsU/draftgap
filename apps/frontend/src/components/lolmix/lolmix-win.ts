@@ -967,7 +967,7 @@ export type LolmixWinTableModel = {
 };
 
 // A row folds into the tail when it is low sample and has no tag of its own
-// (pick, tied, most picked), and only when at least LOLMIX_WIN_TAIL_MIN_ROWS
+// (pick, tied, most picked) and selects no build, and only when at least LOLMIX_WIN_TAIL_MIN_ROWS
 // rows would fold. A keystone table has seventeen rows and often ten of them
 // are below the floor; with one or two such rows they stay in view, dimmed.
 export const LOLMIX_WIN_TAIL_MIN_ROWS = 3;
@@ -999,6 +999,8 @@ export function lolmixWinTableModel(
     table: LolmixWinTable,
     view: LolmixWinView,
     ctx: LolmixWinContext,
+    // Rows that stay in view however few games they have.
+    keep: ReadonlySet<string> = new Set(),
 ): LolmixWinTableModel {
     const baselineText = lolmixWinBaselineText(table, view, ctx);
     const axis = lolmixWinAxis(
@@ -1008,13 +1010,17 @@ export function lolmixWinTableModel(
             scale: !row.low_sample && row.marks.length === 0,
         })),
     );
-    const tagged = new Set(
-        [table.top, table.pick, table.most_picked, ...table.close].filter(
-            (key): key is string => key !== undefined,
-        ),
+    const inView = new Set(
+        [
+            table.top,
+            table.pick,
+            table.most_picked,
+            ...table.close,
+            ...keep,
+        ].filter((key): key is string => key !== undefined),
     );
     const inTail = (row: LolmixWinRow) =>
-        row.low_sample && !tagged.has(row.key);
+        row.low_sample && !inView.has(row.key);
     const tailCount = table.rows.filter(inTail).length;
     const folds = tailCount >= LOLMIX_WIN_TAIL_MIN_ROWS;
 
@@ -1128,14 +1134,23 @@ function keystoneSelect(
 
 /**
  * The keystone table over all games. Rows whose keystone page is loaded
- * select that build.
+ * select that build, so they never fold into the tail.
  */
 export function lolmixWinKeystoneTable(
     block: LolmixWinTables,
     ctx: LolmixWinContext,
 ): LolmixWinTableModel | undefined {
-    const model = lolmixWinTableFor(block, "all", "keystone", ctx);
-    if (!model) return;
+    const view = lolmixWinView(block, "all");
+    const table = lolmixWinViewTable(view, "keystone");
+    if (!view || !table) return;
+    const built = new Set(block.builds.map((build) => build.keystone_id));
+    const keep = table.rows.filter((row) => built.has(row.ids[0] ?? 0));
+    const model = lolmixWinTableModel(
+        table,
+        view,
+        ctx,
+        new Set(keep.map((row) => row.key)),
+    );
     return {
         ...model,
         rows: model.rows.map((row) => ({

@@ -974,6 +974,28 @@ describe("win-rate keystones and builds", () => {
         });
     });
 
+    test("a row that selects a build stays in view however few games it has", () => {
+        const few = (key: string) =>
+            row(key, { n: 300, diff: 0, low_sample: true });
+        const view: LolmixWinView = {
+            ...ALL_VIEW,
+            tables: [
+                table("keystone", [
+                    row("8128", { n: 9000, diff: 0.01 }),
+                    ...["8229", "8369", "9923", "8010"].map(few),
+                ]),
+            ],
+        };
+        const model = lolmixWinKeystoneTable(
+            block({ views: [view], builds: [build()] }),
+            CTX,
+        )!;
+        expect(
+            model.rows.filter((entry) => entry.tail).map((entry) => entry.key),
+        ).toEqual(["8369", "9923", "8010"]);
+        expect(model.tailCount).toBe(3);
+    });
+
     test("without a keystone table there is no keystone model", () => {
         expect(
             lolmixWinKeystoneTable(block({ views: [keystoneView()] }), CTX),

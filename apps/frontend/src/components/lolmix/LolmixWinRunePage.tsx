@@ -223,7 +223,9 @@ const TreeHeading: Component<{
     </div>
 );
 
-// One row of options. The whole row is the control that opens its table.
+// One row of options, three to a line as in the client. A rune the layout does
+// not know goes to a second line. The whole row is the control that opens its
+// table.
 const RuneRow: Component<{
     row: LolmixWinRuneRow;
     color: string;
@@ -246,7 +248,7 @@ const RuneRow: Component<{
                 open() && "bg-neutral-800/40",
             )}
             style={{
-                "grid-template-columns": `repeat(${props.columns ?? Math.max(props.row.options.length, 3)}, minmax(0, 1fr))`,
+                "grid-template-columns": `repeat(${props.columns ?? 3}, minmax(0, 1fr))`,
             }}
             onClick={() =>
                 props.row.tableId &&

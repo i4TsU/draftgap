@@ -528,6 +528,7 @@ describe("win-rate panel layout", () => {
         expect(
             lolmixWinStageLayout({
                 stage: "champ-select",
+                hasKeystones: true,
                 hasBuild: true,
                 hasRunes: true,
             }),
@@ -547,6 +548,7 @@ describe("win-rate panel layout", () => {
     test("a build without a rune page gives its width to the steps", () => {
         const layout = lolmixWinStageLayout({
             stage: "champ-select",
+            hasKeystones: true,
             hasBuild: true,
             hasRunes: false,
         });
@@ -559,6 +561,7 @@ describe("win-rate panel layout", () => {
     test("without a loaded keystone page the steps show the tables over all games", () => {
         const layout = lolmixWinStageLayout({
             stage: "champ-select",
+            hasKeystones: true,
             hasBuild: false,
             hasRunes: false,
         });
@@ -572,6 +575,7 @@ describe("win-rate panel layout", () => {
         expect(
             lolmixWinStageLayout({
                 stage: "game",
+                hasKeystones: true,
                 hasBuild: true,
                 hasRunes: true,
             }),
@@ -588,11 +592,33 @@ describe("win-rate panel layout", () => {
         });
         const bare = lolmixWinStageLayout({
             stage: "game",
+            hasKeystones: true,
             hasBuild: false,
             hasRunes: false,
         });
         expect(bare.strip).toEqual(["winSummary"]);
         expect(bare.main).toEqual(["winSteps"]);
+    });
+
+    test("without a keystone table and a build there is nothing to open", () => {
+        for (const stage of ["champ-select", "game"] as const) {
+            const layout = lolmixWinStageLayout({
+                stage,
+                hasKeystones: false,
+                hasBuild: false,
+                hasRunes: false,
+            });
+            expect(layout.strip).toEqual([]);
+            expect(layout.main).toEqual(["winSteps"]);
+        }
+        expect(
+            lolmixWinStageLayout({
+                stage: "champ-select",
+                hasKeystones: false,
+                hasBuild: true,
+                hasRunes: true,
+            }).strip,
+        ).toEqual(["winHeading"]);
     });
 
     test("the card layouts have no foot", () => {
