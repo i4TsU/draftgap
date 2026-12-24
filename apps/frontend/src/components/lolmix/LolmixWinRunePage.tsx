@@ -1,14 +1,14 @@
 import { Component, For, Index, JSX, Show, createMemo } from "solid-js";
 import type { LolmixWinDecision } from "../../api/lolmix-win-tables";
 import { cn } from "../../utils/style";
-import { RuneImage } from "./LolmixRunePageBoard";
-import { WinDiff, WinGamesShare } from "./LolmixWinParts";
+import { WinGamesShare, WinRuneIcon } from "./LolmixWinParts";
 import type { LolmixWinDisclosure } from "./LolmixWinTable";
 import type { LolmixRowSize } from "./lolmix-layout";
-import type {
-    LolmixWinRuneOption,
-    LolmixWinRuneRow,
-    LolmixWinRunes,
+import {
+    lolmixWinNumberClass,
+    type LolmixWinRuneOption,
+    type LolmixWinRuneRow,
+    type LolmixWinRunes,
 } from "./lolmix-win";
 
 // The rune page of a build, drawn like the client's rune editor (primary tree
@@ -208,7 +208,7 @@ const TreeHeading: Component<{
     color: string;
 }> = (props) => (
     <div class="flex items-center gap-1.5 px-1">
-        <RuneImage src={props.icon} name={props.name} class="h-4 w-4" />
+        <WinRuneIcon src={props.icon} name={props.name} class="h-4 w-4" />
         <span
             class="truncate text-xs font-medium"
             style={{ color: props.color }}
@@ -250,50 +250,68 @@ const RuneRow: Component<{
         >
             <Index each={props.row.options}>
                 {(option) => (
-                    <span
-                        class={cn(
-                            "flex min-w-0 items-center gap-1",
-                            option().lowSample && "opacity-50",
-                        )}
-                        title={option().title}
-                    >
-                        <OptionIcon
-                            option={option()}
-                            color={props.color}
-                            class={props.iconClass}
-                        />
-                        <span class="flex min-w-0 flex-col gap-px leading-none">
-                            <Show
-                                when={option().diff}
-                                fallback={
-                                    <span class="text-[10px] text-neutral-600">
-                                        –
-                                    </span>
-                                }
-                            >
-                                {(diff) => (
-                                    <WinDiff
-                                        number={{
-                                            ...diff(),
-                                            marginText: undefined,
-                                        }}
-                                        class="text-xs leading-none"
-                                    />
-                                )}
-                            </Show>
-                            <WinGamesShare
-                                gamesText={option().gamesText}
-                                shareText={option().shareText}
-                                class="text-[10px] leading-none"
-                            />
-                        </span>
-                    </span>
+                    <Option
+                        option={option()}
+                        color={props.color}
+                        iconClass={props.iconClass}
+                    />
                 )}
             </Index>
         </button>
     );
 };
 
+// One option with its numbers: the icon, the difference over games and share.
+// Four elements; a page has some thirty of these.
+const Option: Component<{
+    option: LolmixWinRuneOption;
+    color: string;
+    iconClass: string;
+}> = (props) => (
+    <span
+        class={cn(
+            "relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1 leading-none",
+            props.option.lowSample && "opacity-50",
+        )}
+        title={props.option.title}
+    >
+        <OptionIcon
+            option={props.option}
+            color={props.color}
+            class={cn("row-span-2", props.iconClass)}
+        />
+        <Show
+            when={props.option.diff}
+            fallback={<span class="text-[10px] text-neutral-600">–</span>}
+        >
+            {(diff) => (
+                <span
+                    class={cn(
+                        "whitespace-nowrap text-xs font-semibold leading-none tabular-nums",
+                        lolmixWinNumberClass(diff()),
+                    )}
+                >
+                    {diff().text}
+                </span>
+            )}
+        </Show>
+        <WinGamesShare
+            gamesText={props.option.gamesText}
+            shareText={props.option.shareText}
+            class="text-[10px] leading-none"
+        />
+        <Show when={props.option.tied}>
+            <span
+                class="absolute -left-1 -top-0.5 flex h-3 w-3 items-center justify-center rounded-full border border-neutral-900 bg-neutral-300 text-[9px] font-bold leading-none text-neutral-900"
+                aria-hidden="true"
+            >
+                =
+            </span>
+        </Show>
+    </span>
+);
+
+// The icon alone. A ring in the tree's colour marks what the build takes.
 const OptionIcon: Component<{
     option: LolmixWinRuneOption;
     color: string;
@@ -301,34 +319,19 @@ const OptionIcon: Component<{
     // Keystone row: the options that are not taken step back.
     quiet?: boolean;
 }> = (props) => (
-    <span
+    <WinRuneIcon
+        src={props.option.icon}
+        name={props.quiet ? props.option.title : props.option.name}
         class={cn(
-            "relative inline-flex shrink-0 rounded-full",
             props.class,
-            props.option.picked &&
-                "ring-2 ring-offset-1 ring-offset-neutral-900",
+            props.option.picked
+                ? "ring-2 ring-offset-1 ring-offset-neutral-900"
+                : props.quiet
+                  ? "opacity-40 grayscale"
+                  : "opacity-75",
         )}
         style={
             props.option.picked ? { "--tw-ring-color": props.color } : undefined
         }
-        title={props.quiet ? props.option.title : undefined}
-    >
-        <RuneImage
-            src={props.option.icon}
-            name={props.option.name}
-            class={cn(
-                "h-full w-full",
-                !props.option.picked &&
-                    (props.quiet ? "opacity-40 grayscale" : "opacity-75"),
-            )}
-        />
-        <Show when={props.option.tied}>
-            <span
-                class="absolute -left-1 -top-1 flex h-3 w-3 items-center justify-center rounded-full border border-neutral-900 bg-neutral-300 text-[9px] font-bold leading-none text-neutral-900"
-                aria-hidden="true"
-            >
-                =
-            </span>
-        </Show>
-    </span>
+    />
 );

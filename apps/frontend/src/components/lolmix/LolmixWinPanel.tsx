@@ -8,11 +8,10 @@ import type {
 import { useLolClient } from "../../contexts/LolClientContext";
 import { useLolmix } from "../../contexts/LolmixContext";
 import { cn } from "../../utils/style";
-import { RuneImage } from "./LolmixRunePageBoard";
 import { LolmixSizedColumn } from "./LolmixSizedColumn";
 import { LolmixWinLobbySection } from "./LolmixWinLobbySection";
 import { LolmixWinNotes } from "./LolmixWinNotes";
-import { WinDiff, WinGamesShare, WinTags } from "./LolmixWinParts";
+import { WinDiff, WinGamesShare, WinRuneIcon, WinTags } from "./LolmixWinParts";
 import { LolmixWinRunePage } from "./LolmixWinRunePage";
 import { LolmixWinSteps } from "./LolmixWinSteps";
 import {
@@ -249,6 +248,7 @@ const Keystones: Component<BlockProps & { table: LolmixWinTableModel }> = (
             table={props.table}
             disclosure={props.disclosure}
             selectedKey={selectedKey()}
+            width="panel"
             onSelect={(row) => {
                 const id = row.ids[0];
                 if (id !== undefined) props.onSelectKeystone(id);
@@ -264,7 +264,7 @@ const Heading: Component<{ heading: LolmixWinBuildHeading }> = (props) => (
         class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-t border-neutral-800 pt-2"
         title={props.heading.title}
     >
-        <RuneImage
+        <WinRuneIcon
             src={props.heading.icon}
             name={props.heading.name}
             class="h-7 w-7"
@@ -331,7 +331,7 @@ const Summary: Component<BlockProps> = (props) => {
                     Runes
                 </span>
                 <Show when={props.heading ?? pick()}>
-                    <RuneImage
+                    <WinRuneIcon
                         src={props.heading?.icon ?? iconOf(pick())}
                         name={props.heading?.name ?? pick()?.name ?? ""}
                         class="h-5 w-5"

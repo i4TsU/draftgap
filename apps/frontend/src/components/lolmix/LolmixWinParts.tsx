@@ -1,8 +1,7 @@
-import { Component, For, Match, Show, Switch } from "solid-js";
+import { Component, For, JSX, Match, Show, Switch } from "solid-js";
 import { cn } from "../../utils/style";
 import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
 import type { IconSize } from "./LolmixIcons";
-import { RuneImage } from "./LolmixRunePageBoard";
 import {
     lolmixWinNumberClass,
     type LolmixWinAxis,
@@ -24,31 +23,27 @@ import {
 //  - WinTags: "wins most", "tied", "most picked", "low sample" and the marks.
 //    The tag of the row a build takes is filled, the others are outlined.
 //  - WinGamesShare: games and share, which go with every difference.
-//  - WinIcons: runes, trees, shards, items, spells and skill letters.
+//  - WinIcons / WinRuneIcon: runes, trees, shards, items, spells and skill
+//    letters.
 //  - WinLobbyMark: how this lobby moves a row, in a few characters.
 
 export const WinDiff: Component<{
     number: LolmixWinNumber;
-    // The margin on its own line under the number (cells of the rune page).
-    stacked?: boolean;
     class?: string;
     marginClass?: string;
 }> = (props) => (
     <span
         class={cn(
-            "whitespace-nowrap tabular-nums",
-            props.stacked && "inline-flex flex-col items-end leading-none",
+            "whitespace-nowrap font-semibold tabular-nums",
+            lolmixWinNumberClass(props.number),
             props.class,
         )}
     >
-        <span class={cn("font-semibold", lolmixWinNumberClass(props.number))}>
-            {props.number.text}
-        </span>
+        {props.number.text}
         <Show when={props.number.marginText}>
             <span
                 class={cn(
-                    "text-[0.8em] font-normal text-neutral-500",
-                    !props.stacked && "ml-1",
+                    "ml-1 text-[0.8em] font-normal text-neutral-500",
                     props.marginClass,
                 )}
             >
@@ -59,7 +54,8 @@ export const WinDiff: Component<{
 );
 
 // One row's mark. The parent gives it a width; rows stacked without a gap join
-// their zero lines into one.
+// their zero lines into one. The zero line is a background, not an element:
+// a table has one of these per row.
 export const WinAxisMark: Component<{
     axis: LolmixWinAxis;
     mark: LolmixWinAxisMark;
@@ -68,12 +64,11 @@ export const WinAxisMark: Component<{
 }> = (props) => (
     <span
         class={cn("relative block h-full min-h-4", props.class)}
+        style={{
+            background: `linear-gradient(#404040, #404040) ${props.axis.zero * 100}% 0 / 1px 100% no-repeat`,
+        }}
         aria-hidden="true"
     >
-        <span
-            class="absolute inset-y-0 w-px bg-neutral-700"
-            style={{ left: `${props.axis.zero * 100}%` }}
-        />
         <Show
             when={!props.mark.beyond}
             fallback={
@@ -117,7 +112,7 @@ export const WinAxisScale: Component<{
             "relative block h-3 text-[9px] leading-3 tabular-nums text-neutral-600",
             props.class,
         )}
-        title={`Win-rate difference in points, from ${props.axis.minText} to ${props.axis.maxText}. The dot is the difference, the line its 95% margin.`}
+        title="Win-rate difference in points. The dot is the difference, the line its 95% margin."
     >
         <span class="absolute left-0">{props.axis.minText}</span>
         <span
@@ -162,12 +157,50 @@ export const WinGamesShare: Component<{
     shareText: string | undefined;
     class?: string;
 }> = (props) => (
-    <span class={cn("whitespace-nowrap tabular-nums", props.class)}>
-        <span class="text-neutral-300">{props.gamesText}</span>
+    <span
+        class={cn(
+            "whitespace-nowrap tabular-nums text-neutral-300",
+            props.class,
+        )}
+    >
+        {props.gamesText}
         <Show when={props.shareText}>
             <span class="ml-1.5 text-neutral-500">{props.shareText}</span>
         </Show>
     </span>
+);
+
+// A rune, tree or shard as one element. The panel draws some sixty of them.
+export const WinRuneIcon: Component<{
+    src: string | undefined;
+    name: string;
+    class?: string;
+    style?: JSX.CSSProperties;
+}> = (props) => (
+    <Show
+        when={props.src}
+        fallback={
+            <span
+                class={cn(
+                    "inline-block shrink-0 rounded-full bg-neutral-800",
+                    props.class,
+                )}
+                style={props.style}
+                title={props.name}
+            />
+        }
+    >
+        <img
+            src={props.src}
+            alt={props.name}
+            loading="lazy"
+            class={cn("shrink-0 rounded-full object-contain", props.class)}
+            style={props.style}
+            onError={(event) => {
+                event.currentTarget.style.visibility = "hidden";
+            }}
+        />
+    </Show>
 );
 
 const RUNE_SIZE: Record<IconSize, string> = {
@@ -246,7 +279,7 @@ export const WinIcon: Component<{
             </Match>
             <Match when={rune()}>
                 {(icon) => (
-                    <RuneImage
+                    <WinRuneIcon
                         src={icon().src}
                         name={icon().name}
                         class={cn(RUNE_SIZE[size()], props.class)}
@@ -257,33 +290,27 @@ export const WinIcon: Component<{
     );
 };
 
+// The icons of a row, as siblings: the parent spaces them.
 export const WinIcons: Component<{
     icons: LolmixWinIcon[];
     size?: IconSize;
+    class?: string;
 }> = (props) => (
-    <span class="inline-flex shrink-0 items-center gap-0.5">
-        <For each={props.icons}>
-            {(icon) => <WinIcon icon={icon} size={props.size} />}
-        </For>
-    </span>
+    <For each={props.icons}>
+        {(icon) => (
+            <WinIcon icon={icon} size={props.size} class={props.class} />
+        )}
+    </For>
 );
 
 // "▲ +0.7 lobby": the direction is in the marker and in the sign.
 export const WinLobbyMark: Component<{
     mark: NonNullable<LolmixWinLobby["mark"]>;
-    title?: string;
-    class?: string;
 }> = (props) => (
-    <span
-        class={cn(
-            "inline-flex items-baseline gap-1 whitespace-nowrap text-[11px] tabular-nums",
-            props.class,
-        )}
-        title={props.title}
-    >
+    <>
         <span
             class={cn(
-                "text-[9px]",
+                "mr-1 text-[9px]",
                 props.mark.direction === "up"
                     ? "text-winrate-good"
                     : "text-winrate-meh",
@@ -292,10 +319,10 @@ export const WinLobbyMark: Component<{
         >
             {props.mark.direction === "up" ? "▲" : "▼"}
         </span>
-        <span class="text-neutral-200">{props.mark.text}</span>
-        <span class="text-neutral-500">
+        {props.mark.text}
+        <span class="ml-1 text-neutral-500">
             {props.mark.label}
             <Show when={props.mark.more > 0}> +{props.mark.more} more</Show>
         </span>
-    </span>
+    </>
 );

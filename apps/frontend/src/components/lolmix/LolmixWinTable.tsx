@@ -26,7 +26,7 @@ import {
 // difference first, with the same columns everywhere. Per row: icons and name
 // with its tags, the difference with its margin (the loudest number), the mark
 // on the table's common axis, win rate, games and share. Games and share are
-// never dropped; the win rate column and the wide axis need room
+// never dropped; the win rate column and the wide axis need room (`width`)
 // (LolmixWinTableModel carries every number in the row's title as well).
 //
 // Rows under the games floor and rows that are no option are dimmed and
@@ -43,13 +43,28 @@ export type LolmixWinDisclosure = {
     setOpen: (key: string, open: boolean) => void;
 };
 
+// How much room a table has. "panel": it spans the LoLMix panel and follows
+// the panel's width (the win rate column and a wider axis appear when there
+// is room). "column": it sits in a column of the panel and stays narrow. The
+// panel is the only size container: a container of the table's own made
+// every table cost a second pass of style and layout.
+export type LolmixWinTableWidth = "panel" | "column";
+
 // Columns: [select] name | difference | games | share | [win rate] | axis.
-// Games and share sit right beside the difference at every width; the win
-// rate needs room, and the axis grows with the table.
+// Games and share sit right beside the difference at every width.
 // The class names are written out so that Tailwind finds them.
-const COLUMNS = {
-    plain: "grid-cols-[minmax(0,1fr)_max-content_max-content_max-content_3.5rem] @lg/wintable:grid-cols-[minmax(0,1fr)_max-content_max-content_max-content_max-content_7rem] @2xl/wintable:grid-cols-[minmax(0,1fr)_max-content_max-content_max-content_max-content_11rem]",
-    select: "grid-cols-[1rem_minmax(0,1fr)_max-content_max-content_max-content_3.5rem] @lg/wintable:grid-cols-[1rem_minmax(0,1fr)_max-content_max-content_max-content_max-content_7rem] @2xl/wintable:grid-cols-[1rem_minmax(0,1fr)_max-content_max-content_max-content_max-content_11rem]",
+const NARROW = {
+    plain: "grid-cols-[minmax(0,1fr)_max-content_max-content_max-content_3.5rem]",
+    select: "grid-cols-[1rem_minmax(0,1fr)_max-content_max-content_max-content_3.5rem]",
+};
+const WIDE = {
+    plain: "@lg/lolmix:grid-cols-[minmax(0,1fr)_max-content_max-content_max-content_max-content_7rem] @2xl/lolmix:grid-cols-[minmax(0,1fr)_max-content_max-content_max-content_max-content_11rem]",
+    select: "@lg/lolmix:grid-cols-[1rem_minmax(0,1fr)_max-content_max-content_max-content_max-content_7rem] @2xl/lolmix:grid-cols-[1rem_minmax(0,1fr)_max-content_max-content_max-content_max-content_11rem]",
+};
+// The win rate cell: only where the wide columns have a place for it.
+const WR_CELL = {
+    panel: "hidden @lg/lolmix:block",
+    column: "hidden",
 };
 
 const HEAD_CLASS =
@@ -60,8 +75,11 @@ export const LolmixWinDecisionTable: Component<{
     disclosure: LolmixWinDisclosure;
     selectedKey?: string;
     onSelect?: (row: LolmixWinRowModel) => void;
+    // Defaults to "column".
+    width?: LolmixWinTableWidth;
     class?: string;
 }> = (props) => {
+    const width = () => props.width ?? "column";
     const tailKey = () => `${props.table.id}/tail`;
     const tailOpen = () => props.disclosure.isOpen(tailKey());
     const rows = createMemo(() =>
@@ -72,11 +90,12 @@ export const LolmixWinDecisionTable: Component<{
     const chooser = () => props.onSelect !== undefined;
 
     return (
-        <div class={cn("@container/wintable min-w-0", props.class)}>
+        <div class={cn("min-w-0", props.class)}>
             <div
                 class={cn(
                     "grid items-center gap-x-2.5",
-                    chooser() ? COLUMNS.select : COLUMNS.plain,
+                    NARROW[chooser() ? "select" : "plain"],
+                    width() === "panel" && WIDE[chooser() ? "select" : "plain"],
                 )}
                 role="table"
                 aria-label={`${props.table.label}, ${props.table.viewLabel}`}
@@ -110,10 +129,7 @@ export const LolmixWinDecisionTable: Component<{
                         Share
                     </span>
                     <span
-                        class={cn(
-                            HEAD_CLASS,
-                            "hidden text-right @lg/wintable:block",
-                        )}
+                        class={cn(HEAD_CLASS, "text-right", WR_CELL[width()])}
                     >
                         WR
                     </span>
@@ -130,6 +146,7 @@ export const LolmixWinDecisionTable: Component<{
                                 props.selectedKey !== undefined &&
                                 props.selectedKey === row().key
                             }
+                            width={width()}
                             onSelect={props.onSelect}
                         />
                     )}
@@ -171,6 +188,7 @@ const Row: Component<{
     disclosure: LolmixWinDisclosure;
     chooser: boolean;
     selected: boolean;
+    width: LolmixWinTableWidth;
     onSelect: ((row: LolmixWinRowModel) => void) | undefined;
 }> = (props) => {
     const selectable = () => props.chooser && !!props.row.select?.available;
@@ -196,43 +214,39 @@ const Row: Component<{
             onClick={() => selectable() && props.onSelect?.(props.row)}
         >
             <Show when={props.chooser}>
-                <span class="flex justify-end">
-                    <Show when={selectable()}>
-                        <button
-                            type="button"
-                            role="radio"
-                            aria-checked={props.selected}
-                            aria-label={props.row.select?.title}
-                            class={cn(
-                                "h-2.5 w-2.5 shrink-0 rounded-full border",
-                                props.selected
-                                    ? "border-neutral-100 bg-neutral-100"
-                                    : "border-neutral-500",
-                            )}
-                        />
-                    </Show>
-                </span>
+                <Show when={selectable()} fallback={<span />}>
+                    <button
+                        type="button"
+                        role="radio"
+                        aria-checked={props.selected}
+                        aria-label={props.row.select?.title}
+                        class={cn(
+                            "h-2.5 w-2.5 justify-self-end rounded-full border",
+                            props.selected
+                                ? "border-neutral-100 bg-neutral-100"
+                                : "border-neutral-500",
+                        )}
+                    />
+                </Show>
             </Show>
             <span class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <WinIcons
+                    icons={props.row.icons}
+                    size="sm"
+                    class={dim() ? "opacity-60" : undefined}
+                />
                 <span
                     class={cn(
-                        "flex min-w-0 items-center gap-1.5",
+                        "truncate text-xs",
+                        props.row.picked
+                            ? "font-semibold text-neutral-50"
+                            : selectable()
+                              ? "text-neutral-200"
+                              : "text-neutral-300",
                         dim() && "opacity-60",
                     )}
                 >
-                    <WinIcons icons={props.row.icons} size="sm" />
-                    <span
-                        class={cn(
-                            "truncate text-xs",
-                            props.row.picked
-                                ? "font-semibold text-neutral-50"
-                                : selectable()
-                                  ? "text-neutral-200"
-                                  : "text-neutral-300",
-                        )}
-                    >
-                        {props.row.name}
-                    </span>
+                    {props.row.name}
                 </span>
                 <WinTags tags={props.row.tags} />
                 <Show when={props.row.lobby?.mark}>
@@ -240,7 +254,7 @@ const Row: Component<{
                         <button
                             type="button"
                             aria-expanded={lobbyOpen()}
-                            class="ml-auto rounded-sm px-0.5 hover:bg-neutral-700/60"
+                            class="ml-auto whitespace-nowrap rounded-sm px-0.5 text-[11px] tabular-nums text-neutral-200 hover:bg-neutral-700/60"
                             title={props.row.lobby?.title}
                             onClick={(event) => {
                                 event.stopPropagation();
@@ -277,7 +291,8 @@ const Row: Component<{
             </span>
             <span
                 class={cn(
-                    "hidden text-right text-xs tabular-nums text-neutral-400 @lg/wintable:block",
+                    "text-right text-xs tabular-nums text-neutral-400",
+                    WR_CELL[props.width],
                     dim() && "opacity-60",
                 )}
             >
@@ -338,6 +353,8 @@ export const LolmixWinFullTable: Component<{
     viewKey: string;
     decision: LolmixWinDecision;
     disclosure: LolmixWinDisclosure;
+    // Defaults to "column".
+    width?: LolmixWinTableWidth;
     class?: string;
 }> = (props) => {
     const table = createMemo(() =>
@@ -360,6 +377,7 @@ export const LolmixWinFullTable: Component<{
                     <LolmixWinDecisionTable
                         table={current()}
                         disclosure={props.disclosure}
+                        width={props.width}
                     />
                 </div>
             )}

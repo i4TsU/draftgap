@@ -500,6 +500,22 @@ describe("win-rate axis", () => {
         expect(axis.maxText).toBe("+5.5");
     });
 
+    test("an end that zero sits close to has no label", () => {
+        const high = lolmixWinAxis([
+            { diff: 0.004, margin: 0.001, scale: true },
+            { diff: -0.03, margin: 0.005, scale: true },
+        ]);
+        expect(high.zero).toBeGreaterThan(0.7);
+        expect(high.maxText).toBeUndefined();
+        expect(high.minText).toBe("−3.7");
+        const low = lolmixWinAxis([
+            { diff: 0.03, margin: 0.005, scale: true },
+            { diff: -0.004, margin: 0.001, scale: true },
+        ]);
+        expect(low.minText).toBeUndefined();
+        expect(low.maxText).toBe("+3.7");
+    });
+
     test("near-equal rows do not look like a spread", () => {
         const axis = lolmixWinAxis([
             { diff: 0.0005, margin: 0.0001, scale: true },

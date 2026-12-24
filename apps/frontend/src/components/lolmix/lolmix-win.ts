@@ -540,8 +540,10 @@ export type LolmixWinAxis = {
     max: number;
     // Where zero sits, 0 to 1.
     zero: number;
-    minText: string;
-    maxText: string;
+    // The labels of the two ends. An end that zero sits close to has none:
+    // on a short axis its label would run into the "0".
+    minText: string | undefined;
+    maxText: string | undefined;
 };
 
 export type LolmixWinAxisMark = {
@@ -558,6 +560,7 @@ export type LolmixWinAxisMark = {
 // of near-equal rows does not look like a spread.
 export const LOLMIX_WIN_AXIS_MIN_REACH = 0.005;
 const AXIS_PADDING = 0.06;
+const AXIS_LABEL_CLEARANCE = 0.3;
 
 /**
  * The domain every row of a table is drawn on: the rows that count
@@ -580,12 +583,19 @@ export function lolmixWinAxis(
     const pad = (max - min) * AXIS_PADDING;
     min -= pad;
     max += pad;
+    const zero = (0 - min) / (max - min);
     return {
         min,
         max,
-        zero: (0 - min) / (max - min),
-        minText: formatLolmixWinPoints(min),
-        maxText: formatLolmixWinPoints(max),
+        zero,
+        minText:
+            zero < AXIS_LABEL_CLEARANCE
+                ? undefined
+                : formatLolmixWinPoints(min),
+        maxText:
+            zero > 1 - AXIS_LABEL_CLEARANCE
+                ? undefined
+                : formatLolmixWinPoints(max),
     };
 }
 
