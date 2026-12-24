@@ -6,6 +6,7 @@ import type {
     LolmixClientResult,
 } from "../../api/lolmix-api";
 import {
+    LolmixQueryValue,
     lockedEnemyCount,
     lolmixDroppedEnemyCount,
     lolmixFetchAllowed,
@@ -49,9 +50,24 @@ function success(
     };
 }
 
+const held = (result: LolmixClientResult) => new LolmixQueryValue(result);
+
+describe("LolmixQueryValue", () => {
+    test("is no plain object, so that a Solid store neither walks nor wraps it", () => {
+        // The store's own rule (isWrappable): no prototype, Object.prototype
+        // or an array.
+        const value = held(success());
+        const prototype = Object.getPrototypeOf(value);
+        expect(prototype).not.toBeNull();
+        expect(prototype).not.toBe(Object.prototype);
+        expect(Array.isArray(value)).toBe(false);
+        expect(value.result).toEqual(success());
+    });
+});
+
 describe("lolmixPlaceholder", () => {
     test("keeps the previous success for the same champion and lane", () => {
-        const previous = success();
+        const previous = held(success());
         expect(
             lolmixPlaceholder(
                 previous,
@@ -68,28 +84,34 @@ describe("lolmixPlaceholder", () => {
     });
 
     test("drops it for another champion or lane", () => {
-        expect(lolmixPlaceholder(success(238), request, true)).toBeUndefined();
         expect(
-            lolmixPlaceholder(success(157, "top"), request, true),
+            lolmixPlaceholder(held(success(238)), request, true),
+        ).toBeUndefined();
+        expect(
+            lolmixPlaceholder(held(success(157, "top")), request, true),
         ).toBeUndefined();
     });
 
     test("never keeps an error or a result without a request", () => {
         expect(
             lolmixPlaceholder(
-                { status: "unavailable", message: "down" },
+                held({ status: "unavailable", message: "down" }),
                 request,
                 true,
             ),
         ).toBeUndefined();
         expect(lolmixPlaceholder(undefined, request, true)).toBeUndefined();
-        expect(lolmixPlaceholder(success(), undefined, true)).toBeUndefined();
+        expect(
+            lolmixPlaceholder(held(success()), undefined, true),
+        ).toBeUndefined();
     });
 
     test("never serves old data when no fetch can run", () => {
         // LoLMix unreachable or the view does not allow a fetch: the panel
         // must fall back to its unavailable/idle state, not a stale result.
-        expect(lolmixPlaceholder(success(), request, false)).toBeUndefined();
+        expect(
+            lolmixPlaceholder(held(success()), request, false),
+        ).toBeUndefined();
     });
 });
 

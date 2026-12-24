@@ -130,15 +130,19 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
         props.state.status === "validation-error" ? props.state : undefined;
     const unexpectedError = () =>
         props.state.status === "unexpected-error" ? props.state : undefined;
-    const success = () =>
-        props.state.status === "success" ? props.state : undefined;
+    // A memo, because the state is a new object whenever a fetch starts or
+    // ends: everything below follows the response itself, which stays the same
+    // object until another one replaces it.
+    const data = createMemo(() =>
+        props.state.status === "success" ? props.state.data : undefined,
+    );
     const buildView = createMemo(() => {
-        const current = success();
-        return current ? lolmixBuildView(current.data, dataset()) : undefined;
+        const current = data();
+        return current ? lolmixBuildView(current, dataset()) : undefined;
     });
     const runeView = createMemo(() => {
-        const current = success();
-        return current ? lolmixRuneView(current.data, dataset()) : undefined;
+        const current = data();
+        return current ? lolmixRuneView(current, dataset()) : undefined;
     });
     const enemiesLabel = () =>
         buildView()?.enemiesLabel ??
@@ -181,7 +185,7 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                     <Show
                         when={
                             // The win-rate panel does not draw that build.
-                            !success()?.data.win_tables &&
+                            !data()?.win_tables &&
                             buildView()?.source === "fallback"
                         }
                     >
@@ -192,10 +196,9 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                             build from section lists
                         </span>
                     </Show>
-                    <Show when={success()}>
+                    <Show when={data()}>
                         <span class="text-[11px] uppercase text-neutral-600">
-                            Patch {success()!.data.patch} /{" "}
-                            {success()!.data.tier}
+                            Patch {data()!.patch} / {data()!.tier}
                         </span>
                     </Show>
                 </div>
@@ -288,10 +291,10 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                         remains available below.
                     </StateMessage>
                 </Match>
-                <Match when={success()}>
+                <Match when={data()}>
                     {(current) => (
                         <Recommendations
-                            data={current().data}
+                            data={current()}
                             dataset={dataset()}
                             buildView={buildView()}
                             runeView={runeView()}

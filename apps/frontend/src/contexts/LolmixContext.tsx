@@ -22,6 +22,7 @@ import {
 } from "../api/lolmix-api";
 import { createLolmixConnectionQuery } from "../api/lolmix-desktop";
 import {
+    LolmixQueryValue,
     lockedEnemyCount,
     lolmixDroppedEnemyCount,
     lolmixFetchAllowed,
@@ -152,7 +153,7 @@ export function createLolmixContext() {
             fetchAllowed(),
     );
 
-    const query = createQuery<LolmixClientResult>(() => {
+    const query = createQuery<LolmixQueryValue>(() => {
         const currentRequest = request();
         const currentEndpoint = endpoint();
         return {
@@ -163,23 +164,25 @@ export function createLolmixContext() {
             ],
             queryFn: async ({ signal }) => {
                 if (!currentRequest.ok) {
-                    return {
+                    return new LolmixQueryValue({
                         status: "unexpected-error",
                         message: currentRequest.message,
-                    } satisfies LolmixClientResult;
+                    });
                 }
                 if (!currentEndpoint) {
-                    return {
+                    return new LolmixQueryValue({
                         status: "unexpected-error",
                         message: "Configure a lolmix-server host first.",
-                    } satisfies LolmixClientResult;
+                    });
                 }
 
-                return fetchLolmixRecommendations(
-                    currentEndpoint,
-                    currentRequest.payload,
-                    fetch,
-                    signal,
+                return new LolmixQueryValue(
+                    await fetchLolmixRecommendations(
+                        currentEndpoint,
+                        currentRequest.payload,
+                        fetch,
+                        signal,
+                    ),
                 );
             },
             get enabled() {
@@ -187,7 +190,7 @@ export function createLolmixContext() {
             },
             // Keep the previous result on screen while a new enemy lock is
             // fetched, for the same champion and lane, while a fetch can run.
-            placeholderData: (previous: LolmixClientResult | undefined) =>
+            placeholderData: (previous: LolmixQueryValue | undefined) =>
                 lolmixPlaceholder(
                     previous,
                     currentRequest.ok ? currentRequest.payload : undefined,
@@ -254,7 +257,7 @@ export function createLolmixContext() {
         }
 
         return {
-            ...query.data,
+            ...query.data.result,
             request: currentRequest,
         };
     });
