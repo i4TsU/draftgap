@@ -31,8 +31,11 @@ import {
 import {
     lolmixRunePageScope,
     lolmixRuneVariantSelectionAfter,
+    lolmixWinOpenAfter,
     type LolmixRunePageSelection,
     type LolmixRuneVariantSelection,
+    type LolmixWinKeystoneSelection,
+    type LolmixWinOpenState,
 } from "../components/lolmix/lolmix-layout";
 import { isLocalLockedBuildPick } from "../components/lolmix/lolmix-stage";
 import { useBuild } from "./BuildContext";
@@ -273,6 +276,11 @@ export function createLolmixContext() {
         createSignal<LolmixRunePageSelection>();
     const [runeVariantSelection, setRuneVariantSelection] =
         createSignal<LolmixRuneVariantSelection>();
+    // The win-rate panel's keystone and what is open in it, with the same
+    // scope as the rune page.
+    const [winKeystoneSelection, setWinKeystoneSelection] =
+        createSignal<LolmixWinKeystoneSelection>();
+    const [winOpenState, setWinOpenState] = createSignal<LolmixWinOpenState>();
     // A new champion or lane starts from the default page again, also when
     // the previous one comes back later.
     createEffect(
@@ -285,10 +293,24 @@ export function createLolmixContext() {
                 if (runeVariantSelection()?.scope !== scope) {
                     setRuneVariantSelection(undefined);
                 }
+                if (winKeystoneSelection()?.scope !== scope) {
+                    setWinKeystoneSelection(undefined);
+                }
+                if (winOpenState()?.scope !== scope) {
+                    setWinOpenState(undefined);
+                }
             },
             { defer: true },
         ),
     );
+    const selectWinKeystone = (keystoneId: number) => {
+        const scope = runePageScope();
+        if (scope) setWinKeystoneSelection({ scope, keystoneId });
+    };
+    const setWinOpen = (key: string, open: boolean) =>
+        setWinOpenState((state) =>
+            lolmixWinOpenAfter(state, runePageScope(), key, open),
+        );
     const selectRunePage = (pageId: string) => {
         const scope = runePageScope();
         if (scope) setRunePageSelection({ scope, pageId });
@@ -323,6 +345,10 @@ export function createLolmixContext() {
         selectRunePage,
         runeVariantSelection,
         setRuneVariantShown,
+        winKeystoneSelection,
+        selectWinKeystone,
+        winOpenState,
+        setWinOpen,
     };
 }
 
