@@ -560,7 +560,7 @@ export type LolmixWinAxisMark = {
 // of near-equal rows does not look like a spread.
 export const LOLMIX_WIN_AXIS_MIN_REACH = 0.005;
 const AXIS_PADDING = 0.06;
-const AXIS_LABEL_CLEARANCE = 0.3;
+const AXIS_LABEL_CLEARANCE = 0.34;
 
 /**
  * The domain every row of a table is drawn on: the rows that count
