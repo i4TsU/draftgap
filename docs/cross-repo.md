@@ -47,8 +47,9 @@ by bounded termination of only the owned Windows process tree or Unix process
 group. Typing `stop`, Ctrl+C, or closing stdin initiates the same cleanup.
 Use a terminal session with stdin kept open
 (for example, `tty=true` in Codex's terminal tool).
-Use a separate worktree per concurrent task; pytest's `.pytest-tmp` is scoped
-to each LoLMix checkout. Avoid concurrent dependency installs in one checkout.
+Use a separate worktree per concurrent task; pytest's temp root, which it
+empties when a run starts, is one per LoLMix checkout (`.pytest-tmp` inside it,
+and on Windows a folder beside the one `pyproject.toml` names). Avoid concurrent dependency installs in one checkout.
 
 To run the contract check alone:
 
