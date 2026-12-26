@@ -351,7 +351,7 @@ function planView(
         championName: data.champion_name,
         lane: data.lane,
         games: plan.games,
-        ...enemiesCount(plan.enemies_known, plan.enemies_total),
+        ...enemiesCount(data, plan.enemies_known, plan.enemies_total),
         summoners,
         summonerSpellIds: summoners?.pick.spellIds,
         skills: {
@@ -728,7 +728,7 @@ function fallbackView(
     const core = cores[0];
     const coreIds = new Set(core?.items.map((item) => item.id) ?? []);
     const later = fallbackLater(data, coreIds, bootIds, resolver);
-    const enemies = data.enemies.filter(
+    const loaded = data.enemies.filter(
         (enemy) =>
             enemy.slot &&
             !data.warnings.some((warning) => warning.slot === enemy.slot),
@@ -741,7 +741,7 @@ function fallbackView(
         championName: data.champion_name,
         lane: data.lane,
         games: undefined,
-        ...enemiesCount(enemies, LOLMIX_BUILD_ENEMIES_TOTAL),
+        ...enemiesCount(data, loaded, LOLMIX_BUILD_ENEMIES_TOTAL),
         summoners,
         summonerSpellIds: summoners?.pick.spellIds,
         skills: {
@@ -1142,11 +1142,20 @@ function createResolver(
     };
 }
 
-function enemiesCount(known: number, total: number) {
+// The server's `enemies_known` counts the matchup pages that loaded, while the
+// response lists every enemy it was asked about. The two differ when a page
+// failed, and only then does the label need both.
+function enemiesCount(
+    data: LolmixAnalyzeResponse,
+    loaded: number,
+    total: number,
+) {
+    const known = Math.max(data.enemies.length, loaded);
+    const label = `${known} of ${total} enemies known`;
     return {
         enemiesKnown: known,
         enemiesTotal: total,
-        enemiesLabel: `${known} of ${total} enemies known`,
+        enemiesLabel: loaded < known ? `${label}, ${loaded} loaded` : label,
     };
 }
 

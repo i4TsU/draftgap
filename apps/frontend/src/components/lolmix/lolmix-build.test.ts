@@ -183,6 +183,24 @@ describe("lolmixBuildView from a build plan", () => {
         expect(view.enemiesLabel).toBe("2 of 5 enemies known");
     });
 
+    // The server's `enemies_known` leaves out an enemy whose page failed.
+    test("a failed matchup page does not make an enemy unknown", () => {
+        const label = (enemies: typeof base.enemies, enemies_known: number) =>
+            lolmixBuildView(
+                {
+                    ...base,
+                    enemies,
+                    build_plan: { ...plan, enemies_known },
+                },
+                dataset,
+            )!.enemiesLabel;
+        expect(label(base.enemies, 1)).toBe("2 of 5 enemies known, 1 loaded");
+        expect(label(base.enemies.slice(0, 1), 0)).toBe(
+            "1 of 5 enemies known, 0 loaded",
+        );
+        expect(label([], 0)).toBe("0 of 5 enemies known");
+    });
+
     test("resolves names and icons from the dataset", () => {
         expect(view.summonerSpellIds).toEqual([4, 14]);
         expect(view.summoners?.pick.spells.map((spell) => spell.name)).toEqual([
@@ -353,7 +371,7 @@ describe("lolmixBuildView fallback for older servers", () => {
             1086, 2003, 2003,
         ]);
         expect(view.skills.maxOrderSequence).toEqual(["Q", "E", "W"]);
-        expect(view.enemiesLabel).toBe("1 of 5 enemies known");
+        expect(view.enemiesLabel).toBe("2 of 5 enemies known, 1 loaded");
         expect(view.adaptations).toEqual([]);
     });
 
