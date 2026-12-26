@@ -73,7 +73,8 @@ export type LolmixRunePickShiftView = {
     enemy: string;
     name: string;
     icon: string | undefined;
-    // "secondary", "offense shard"; undefined for keystones and primary runes.
+    // "primary", "secondary", "offense shard"; undefined for keystones. The
+    // shares count only the players who take the rune there.
     place: string | undefined;
     from: string;
     to: string;
@@ -388,6 +389,7 @@ export function lolmixPickShiftViews(
         const name = shard
             ? lolmixShardName(shift.rune_id)
             : lolmixRuneName(shift.rune_id, dataset, shift.name);
+        const [place, taken] = shiftPlace(shift.section, shard);
         const from = shortPercent(shift.share);
         const to = shortPercent(shift.matchup_share);
         return [
@@ -397,17 +399,24 @@ export function lolmixPickShiftViews(
                 icon: shard
                     ? lolmixShardIcon(shift.rune_id)
                     : lolmixRuneIcon(shift.rune_id, dataset),
-                place: shard
-                    ? `${shard} shard`
-                    : shift.section === "secondary"
-                      ? "secondary"
-                      : undefined,
+                place,
                 from,
                 to,
-                title: `Against ${enemy}, ${to} of players take ${name}; in the champion's other games ${from} do. This is what players do, not a sign that it wins more.`,
+                title: `Against ${enemy}, ${to} of players take ${name}${taken}; in the champion's other games ${from} do. This is what players do, not a sign that it wins more.`,
             },
         ];
     });
+}
+
+// Where a shifted rune is taken: beside its name, and within a sentence.
+function shiftPlace(
+    section: string,
+    shard: string | undefined,
+): [string | undefined, string] {
+    if (shard) return [`${shard} shard`, ` as their ${shard} shard`];
+    if (section === "primary" || section === "secondary")
+        return [section, ` in their ${section} tree`];
+    return [undefined, ""];
 }
 
 export function shortPercent(value: number) {

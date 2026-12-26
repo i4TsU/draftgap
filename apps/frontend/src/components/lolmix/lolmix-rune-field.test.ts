@@ -561,7 +561,28 @@ describe("pick shifts", () => {
             from: "6%",
             to: "11%",
         });
-        expect(pickShifts![0]!.title).toContain("not a sign that it wins more");
+        expect(pickShifts![0]!.title).toBe(
+            "Against Zed, 11% of players take Bone Plating in their secondary tree; in the champion's other games 6% do. This is what players do, not a sign that it wins more.",
+        );
+    });
+
+    // The server counts the two trees apart, so neither share is the share of
+    // all players who take the rune.
+    test("a primary rune says so, and a keystone needs no place", () => {
+        const { pickShifts } = view(twoPages(), {
+            pick_shifts: [
+                shift({ section: "primary" }),
+                shift({ section: "keystone", rune_id: 8437, name: "Grasp" }),
+            ],
+        });
+        expect(pickShifts!.map((entry) => entry.place)).toEqual([
+            "primary",
+            undefined,
+        ]);
+        expect(pickShifts![0]!.title).toContain(
+            "take Bone Plating in their primary tree;",
+        );
+        expect(pickShifts![1]!.title).toContain("take Grasp;");
     });
 
     test("a shard says which row it is in", () => {
@@ -569,6 +590,7 @@ describe("pick shifts", () => {
             pick_shifts: [shift({ section: "shard_defense", rune_id: 5001 })],
         });
         expect(pickShifts![0]!.place).toBe("defense shard");
+        expect(pickShifts![0]!.title).toContain(" as their defense shard;");
     });
 
     test("a note about an enemy that is not in the answer is left out", () => {
