@@ -416,6 +416,15 @@ describe("edge over the field and the list-level line", () => {
         );
         expect(noisy.resolution).toBeCloseTo(45 / 445, 12);
 
+        // Unequal errors count by their variances: 1, 4, 9, 16 and 100
+        // average 26.
+        const uneven = top(
+            [9, 3, 0, -3, -9].map((total, i) =>
+                candidate(`c${i}`, Role.Top, total, [1, 2, 3, 4, 10][i]!),
+            ),
+        );
+        expect(uneven.resolution).toBeCloseTo(45 / 71, 12);
+
         // An even number of candidates: the median is between the two
         // middle ones.
         expect(
