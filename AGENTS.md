@@ -227,6 +227,14 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - Closed tables are not mounted, rows, icons and tags are drawn with `<Index>`,
   and what is open is remembered per champion and lane in `LolmixContext`,
   because the response is replaced several times during champion select.
+- LoLMix is asked about locked picks only. The League client puts a champion
+  into a slot as soon as its player clicks it on their turn, and the draft
+  shows it as picked; `LolmixContext` leaves it out until its pick action is
+  completed (`unlockedClientPicks`, `lolmixLockedTeam`) and guesses roles from
+  the locked picks alone. So the panel can name fewer enemies than the sidebar
+  shows, and a lane there can differ from the draft's until the lock-in. Do not
+  feed the draft analysis' team comps into the request again: they include
+  hovers, and each hover would cost Lolalytics requests.
 - Tests use small hand-made objects. Real LoLMix responses never enter the
   repository.
 

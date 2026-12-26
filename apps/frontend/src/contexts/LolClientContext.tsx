@@ -26,6 +26,7 @@ import {
 } from "../utils/champ-select";
 import {
     LOLMIX_AUTO_OPEN_BUILDS_ON_LOCK,
+    NO_UNLOCKED_CLIENT_PICKS,
     champSelectSecondsLeft,
     deriveAutoGameStage,
     isLocalPickCompleted,
@@ -34,6 +35,8 @@ import {
     pruneGameStageOverride,
     resolveGameStage,
     planLocalLockIn,
+    sameUnlockedClientPicks,
+    unlockedClientPicks,
     type GameStage,
     type GameStageOverride,
 } from "../components/lolmix/lolmix-stage";
@@ -422,6 +425,17 @@ export const createLolClientContext = () => {
     const localSpells = createMemo(() =>
         localSummonerSpells(champSelectSession),
     );
+    // Champions shown in the client while their player is still choosing. The
+    // draft holds them as picks; LoLMix waits for the lock-in. Every poll
+    // stores new arrays, so compare by value.
+    const unlockedPicks = createMemo(
+        () =>
+            inChampSelect()
+                ? unlockedClientPicks(champSelectSession)
+                : NO_UNLOCKED_CLIENT_PICKS,
+        undefined,
+        { equals: sameUnlockedClientPicks },
+    );
     // The client's timer is a snapshot that changes only when champ select
     // itself changes, so count down locally from when each snapshot arrived.
     // Every poll stores a new timer object; compare its values, not the
@@ -637,6 +651,7 @@ export const createLolClientContext = () => {
         localAllyIndex,
         localPickCompleted,
         localSpells,
+        unlockedPicks,
         secondsLeft,
         autoStage,
         stage,

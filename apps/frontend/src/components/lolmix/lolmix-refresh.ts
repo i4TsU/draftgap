@@ -51,6 +51,48 @@ export function lockedEnemyCount(
     ).length;
 }
 
+type DraftPick<R> = {
+    championKey: string | undefined;
+    role: R | undefined;
+    hover: boolean;
+};
+
+// A team as LoLMix may use it: locked picks only. A hover, and a champion the
+// client shows while its player is still choosing (`unlocked`, by slot), leave
+// an empty slot. The request and the roles guessed for it are built from this,
+// so clicking through champions sends nothing; `sameLolmixLockedTeam` lets a
+// memo keep its value while only hovers change.
+export function lolmixLockedTeam<R>(
+    team: readonly DraftPick<R>[],
+    unlocked: readonly (string | undefined)[] | undefined,
+): DraftPick<R>[] {
+    return team.map((pick, index) => {
+        const locked =
+            pick.championKey !== undefined &&
+            !pick.hover &&
+            unlocked?.[index] !== pick.championKey;
+        return {
+            championKey: locked ? pick.championKey : undefined,
+            role: locked ? pick.role : undefined,
+            hover: false,
+        };
+    });
+}
+
+export function sameLolmixLockedTeam<R>(
+    a: readonly DraftPick<R>[],
+    b: readonly DraftPick<R>[],
+) {
+    return (
+        a.length === b.length &&
+        a.every(
+            (pick, index) =>
+                pick.championKey === b[index].championKey &&
+                pick.role === b[index].role,
+        )
+    );
+}
+
 // Locked enemies left out of the request because no role could be inferred.
 export function lolmixDroppedEnemyCount(
     lockedEnemies: number,

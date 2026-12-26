@@ -10,6 +10,8 @@ import {
     pruneGameStageOverride,
     resolveGameStage,
     planLocalLockIn,
+    sameUnlockedClientPicks,
+    unlockedClientPicks,
     type ChampSelectSnapshot,
 } from "./lolmix-stage";
 
@@ -69,6 +71,67 @@ describe("local player helpers", () => {
         expect(isLocalPickCompleted(session({ localPick: "completed" }))).toBe(
             true,
         );
+    });
+
+    test("a champion clicked on a player's turn is unlocked until the pick action completes", () => {
+        const pick = (actorCellId: number, completed: boolean) => ({
+            actorCellId,
+            completed,
+            type: "pick",
+        });
+        const draft = {
+            myTeam: [
+                { cellId: 0, championId: 157 },
+                { cellId: 1, championId: 64 },
+                { cellId: 2, championId: 0 },
+            ],
+            theirTeam: [
+                { cellId: 5, championId: 122 },
+                { cellId: 6, championId: 238 },
+            ],
+            actions: [
+                [{ actorCellId: 1, completed: true, type: "ban" }],
+                [pick(0, true)],
+                [pick(5, true), pick(6, false)],
+                [pick(1, false), pick(2, false)],
+            ],
+        };
+        expect(unlockedClientPicks(draft)).toEqual({
+            ally: [undefined, "64", undefined],
+            opponent: [undefined, "238"],
+        });
+    });
+
+    test("a cell without a pick action has nothing left to lock", () => {
+        expect(
+            unlockedClientPicks({
+                myTeam: [{ cellId: 0, championId: 157 }],
+                theirTeam: [{ cellId: 5, championId: 122 }],
+                actions: [[{ actorCellId: 0, completed: false, type: "ban" }]],
+            }),
+        ).toEqual({ ally: [undefined], opponent: [undefined] });
+    });
+
+    test("compares unlocked picks by value", () => {
+        const a = { ally: [undefined, "64"], opponent: ["238"] };
+        expect(
+            sameUnlockedClientPicks(a, {
+                ally: [undefined, "64"],
+                opponent: ["238"],
+            }),
+        ).toBe(true);
+        expect(
+            sameUnlockedClientPicks(a, {
+                ally: [undefined, "64"],
+                opponent: ["122"],
+            }),
+        ).toBe(false);
+        expect(
+            sameUnlockedClientPicks(a, {
+                ally: [undefined],
+                opponent: ["238"],
+            }),
+        ).toBe(false);
     });
 
     test("reads the local summoner spells", () => {

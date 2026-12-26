@@ -65,6 +65,63 @@ export function isLocalPickCompleted(
     );
 }
 
+// Per team, by slot: the champion the client shows there without a lock-in.
+export type UnlockedClientPicks = {
+    ally: readonly (string | undefined)[];
+    opponent: readonly (string | undefined)[];
+};
+
+export const NO_UNLOCKED_CLIENT_PICKS: UnlockedClientPicks = {
+    ally: [],
+    opponent: [],
+};
+
+type ClientSelection = Pick<
+    LolChampSelectChampSelectPlayerSelection,
+    "cellId" | "championId"
+>;
+
+// A champion a player clicks on their turn is the slot's championId at once;
+// the pick is final only when its pick action is completed. A cell without a
+// pick action (a mode with no pick phase) has nothing left to lock.
+export function unlockedClientPicks(session: {
+    myTeam: readonly ClientSelection[];
+    theirTeam: readonly ClientSelection[];
+    actions: ChampSelectSnapshot["actions"];
+}): UnlockedClientPicks {
+    const pickCompleted = new Map<number, boolean>();
+    for (const turn of session.actions) {
+        for (const action of turn) {
+            if (action.type !== "pick") continue;
+            pickCompleted.set(
+                action.actorCellId,
+                (pickCompleted.get(action.actorCellId) ?? false) ||
+                    action.completed,
+            );
+        }
+    }
+    const unlocked = (selection: ClientSelection) =>
+        selection.championId > 0 &&
+        pickCompleted.get(selection.cellId) === false
+            ? String(selection.championId)
+            : undefined;
+    return {
+        ally: session.myTeam.map(unlocked),
+        opponent: session.theirTeam.map(unlocked),
+    };
+}
+
+export function sameUnlockedClientPicks(
+    a: UnlockedClientPicks,
+    b: UnlockedClientPicks,
+) {
+    const same = (
+        x: readonly (string | undefined)[],
+        y: readonly (string | undefined)[],
+    ) => x.length === y.length && x.every((key, index) => key === y[index]);
+    return same(a.ally, b.ally) && same(a.opponent, b.opponent);
+}
+
 export function localSummonerSpells(
     session: Pick<ChampSelectSnapshot, "localPlayerCellId" | "myTeam">,
 ) {

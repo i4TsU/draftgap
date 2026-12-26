@@ -18,6 +18,7 @@ import {
     roleToLolmixLane,
 } from "./lolmix-api";
 import { parseLolmixBuildPlan } from "./lolmix-build-plan";
+import { lolmixLockedTeam } from "../components/lolmix/lolmix-refresh";
 
 const champion = (key: number, id: string, name: string): ChampionData => ({
     id,
@@ -238,6 +239,35 @@ describe("buildLolmixAnalyzeRequest", () => {
         expect(result.ok).toBe(false);
         if (result.ok) return;
         expect(result.reason).toBe("missing-selected-champion");
+    });
+
+    test("sends the same request while an enemy clicks through champions", () => {
+        const request = (clicked: string) =>
+            buildLolmixAnalyzeRequest({
+                buildPick: { team: "ally", index: 0 },
+                allyTeam: lolmixLockedTeam(
+                    [{ championKey: "157", role: Role.Middle, hover: false }],
+                    [],
+                ),
+                opponentTeam: lolmixLockedTeam(
+                    [
+                        { championKey: "122", role: Role.Top, hover: false },
+                        { championKey: clicked, role: undefined, hover: false },
+                    ],
+                    [undefined, clicked],
+                ),
+                allyTeamComp: new Map([[Role.Middle, "157"]]),
+                opponentTeamComp: new Map([[Role.Top, "122"]]),
+                dataset,
+            });
+
+        const first = request("64");
+        expect(first.ok).toBe(true);
+        if (!first.ok) return;
+        expect(first.payload.enemies).toEqual([
+            { champion_id: 122, lane: "top" },
+        ]);
+        expect(request("238")).toEqual(first);
     });
 
     test("does not send hover-only opponent champions", () => {

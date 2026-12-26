@@ -11,7 +11,9 @@ import {
     lolmixDroppedEnemyCount,
     lolmixFetchAllowed,
     lolmixIsUpdating,
+    lolmixLockedTeam,
     lolmixPlaceholder,
+    sameLolmixLockedTeam,
 } from "./lolmix-refresh";
 
 const request: LolmixAnalyzeRequest = {
@@ -183,6 +185,67 @@ describe("dropped enemies", () => {
         expect(lolmixDroppedEnemyCount(3, 2)).toBe(1);
         expect(lolmixDroppedEnemyCount(2, 2)).toBe(0);
         expect(lolmixDroppedEnemyCount(1, 2)).toBe(0);
+    });
+});
+
+describe("lolmixLockedTeam", () => {
+    const empty = { championKey: undefined, role: undefined, hover: false };
+    const pick = (championKey: string, role?: string, hover = false) => ({
+        championKey,
+        role,
+        hover,
+    });
+
+    test("keeps locked picks and empties hovers", () => {
+        expect(
+            lolmixLockedTeam(
+                [pick("157", "middle"), pick("64", "jungle", true), empty],
+                undefined,
+            ),
+        ).toEqual([pick("157", "middle"), empty, empty]);
+    });
+
+    test("empties a champion the client shows before its lock-in", () => {
+        const team = [pick("122", "top"), pick("238")];
+        expect(lolmixLockedTeam(team, [undefined, "238"])).toEqual([
+            pick("122", "top"),
+            empty,
+        ]);
+        // Another champion in that slot is no longer the one being chosen.
+        expect(lolmixLockedTeam(team, [undefined, "64"])).toEqual(team);
+        expect(lolmixLockedTeam(team, [])).toEqual(team);
+    });
+
+    test("stays the same team while a player clicks through champions", () => {
+        const before = lolmixLockedTeam(
+            [pick("122", "top"), pick("238")],
+            [undefined, "238"],
+        );
+        const after = lolmixLockedTeam(
+            [pick("122", "top"), pick("64")],
+            [undefined, "64"],
+        );
+        expect(sameLolmixLockedTeam(before, after)).toBe(true);
+
+        const locked = lolmixLockedTeam(
+            [pick("122", "top"), pick("64")],
+            [undefined, undefined],
+        );
+        expect(sameLolmixLockedTeam(after, locked)).toBe(false);
+        expect(
+            sameLolmixLockedTeam(locked, [pick("122", "middle"), pick("64")]),
+        ).toBe(false);
+    });
+
+    test("leaves a champion that is not locked out of the enemy count", () => {
+        const allies = lolmixLockedTeam([pick("157", "middle")], []);
+        const enemies = lolmixLockedTeam(
+            [pick("122", "top"), pick("238")],
+            [undefined, "238"],
+        );
+        expect(
+            lockedEnemyCount({ team: "ally", index: 0 }, allies, enemies),
+        ).toBe(1);
     });
 });
 
