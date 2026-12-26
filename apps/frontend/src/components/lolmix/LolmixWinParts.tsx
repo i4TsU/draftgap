@@ -66,8 +66,9 @@ export const WinDiff: Component<{
 // a table has one of these per row.
 export const WinAxisMark: Component<{
     axis: LolmixWinAxis;
-    mark: LolmixWinAxisMark;
-    number: LolmixWinNumber;
+    // Both undefined for a row without numbers: the zero line alone.
+    mark: LolmixWinAxisMark | undefined;
+    number: LolmixWinNumber | undefined;
     class?: string;
 }> = (props) => (
     <span
@@ -77,35 +78,46 @@ export const WinAxisMark: Component<{
         }}
         aria-hidden="true"
     >
-        <Show
-            when={!props.mark.beyond}
-            fallback={
-                // The difference lies outside the axis: an arrow at that end.
-                <span
-                    class={cn(
-                        "absolute top-1/2 -translate-y-1/2 text-[9px] leading-none",
-                        props.mark.beyond === "low" ? "left-0" : "right-0",
-                        lolmixWinNumberClass(props.number),
-                    )}
-                >
-                    {props.mark.beyond === "low" ? "◀" : "▶"}
-                </span>
-            }
-        >
-            <span
-                class="absolute top-1/2 h-px -translate-y-1/2 bg-neutral-400"
-                style={{
-                    left: `${props.mark.from * 100}%`,
-                    width: `${(props.mark.to - props.mark.from) * 100}%`,
-                }}
-            />
-            <span
-                class={cn(
-                    "absolute top-1/2 h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-current",
-                    lolmixWinNumberClass(props.number),
-                )}
-                style={{ left: `${props.mark.at * 100}%` }}
-            />
+        <Show when={props.mark}>
+            {(mark) => {
+                const color = () =>
+                    props.number && lolmixWinNumberClass(props.number);
+                return (
+                    <Show
+                        when={!mark().beyond}
+                        fallback={
+                            // The difference lies outside the axis: an arrow at
+                            // that end.
+                            <span
+                                class={cn(
+                                    "absolute top-1/2 -translate-y-1/2 text-[9px] leading-none",
+                                    mark().beyond === "low"
+                                        ? "left-0"
+                                        : "right-0",
+                                    color(),
+                                )}
+                            >
+                                {mark().beyond === "low" ? "◀" : "▶"}
+                            </span>
+                        }
+                    >
+                        <span
+                            class="absolute top-1/2 h-px -translate-y-1/2 bg-neutral-400"
+                            style={{
+                                left: `${mark().from * 100}%`,
+                                width: `${(mark().to - mark().from) * 100}%`,
+                            }}
+                        />
+                        <span
+                            class={cn(
+                                "absolute top-1/2 h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-current",
+                                color(),
+                            )}
+                            style={{ left: `${mark().at * 100}%` }}
+                        />
+                    </Show>
+                );
+            }}
         </Show>
     </span>
 );

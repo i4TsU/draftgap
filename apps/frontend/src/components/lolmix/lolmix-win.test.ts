@@ -832,8 +832,8 @@ describe("win-rate table model", () => {
         const model = lolmixWinTableModel(keystoneTable(), ALL_VIEW, CTX);
         // Conqueror at −7.2 lies beyond an axis that ends near −0.6.
         expect(model.axis.min).toBeGreaterThan(-0.02);
-        expect(model.rows[3]!.axis.beyond).toBe("low");
-        expect(model.rows[0]!.axis.beyond).toBeUndefined();
+        expect(model.rows[3]!.axis!.beyond).toBe("low");
+        expect(model.rows[0]!.axis!.beyond).toBeUndefined();
     });
 
     test("three or more untagged low-sample rows fold into a tail", () => {
@@ -1098,7 +1098,24 @@ describe("win-rate rune page", () => {
         const unplayed = runes.primary.rows[0]!.options[2]!;
         expect(unplayed.diff).toBeUndefined();
         expect(unplayed.shareText).toBeUndefined();
-        expect(unplayed.title).toContain("not played");
+        // Neither in the tooltip nor in the full table: the server's zeros are
+        // no win rate.
+        expect(unplayed.title).toBe("Rune 8275: not played in these games");
+        const model = lolmixWinTableFor(
+            block(),
+            "keystone:8229",
+            "primary_1",
+            CTX,
+        )!;
+        const entry = model.rows.find((r) => r.key === "8275")!;
+        expect(entry).toMatchObject({
+            diff: undefined,
+            wrText: undefined,
+            shareText: undefined,
+            axis: undefined,
+            gamesText: "0",
+            title: "Rune 8275: not played in these games",
+        });
     });
 
     test("an option the page cannot tell from the highest one is tied", () => {

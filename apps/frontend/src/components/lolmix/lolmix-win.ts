@@ -280,6 +280,10 @@ function markTag(mark: string, decision: LolmixWinDecision): LolmixWinTag {
     };
 }
 
+function isUnplayed(row: Pick<LolmixWinRow, "marks">) {
+    return row.marks.includes("unplayed");
+}
+
 function isTied(table: LolmixWinTable, key: string) {
     if (table.close.length === 0) return false;
     return table.close.includes(key) || table.top === key;
@@ -920,9 +924,11 @@ export type LolmixWinRowModel = {
     ids: number[];
     name: string;
     icons: LolmixWinIcon[];
-    diff: LolmixWinNumber;
+    // This, the win rate, the share and the mark are undefined for a rune
+    // nobody took: the server sends zeros for its numbers.
+    diff: LolmixWinNumber | undefined;
     // "53.4%"
-    wrText: string;
+    wrText: string | undefined;
     // "198k"
     gamesText: string;
     // "17.6%"; undefined when the server sent no share.
@@ -932,7 +938,7 @@ export type LolmixWinRowModel = {
     marked: boolean;
     picked: boolean;
     tags: LolmixWinTag[];
-    axis: LolmixWinAxisMark;
+    axis: LolmixWinAxisMark | undefined;
     // Part of the long tail that folds behind one control.
     tail: boolean;
     // Only rows of the "all" view.
@@ -986,6 +992,7 @@ export function lolmixWinRowTitle(
     baselineText: string,
     minute: number | undefined,
 ) {
+    if (isUnplayed(row)) return `${name}: not played in these games`;
     const share = formatLolmixWinShare(row.share);
     return [
         `${name}: ${(row.wr * 100).toFixed(2)}% win rate in ${formatLolmixCount(row.n)} games${share ? ` (${share} of the table)` : ""}`,
@@ -1030,20 +1037,23 @@ export function lolmixWinTableModel(
 
     const rows = table.rows.map((row): LolmixWinRowModel => {
         const identity = lolmixWinRowIdentity(table.decision, row, ctx);
+        const unplayed = isUnplayed(row);
         return {
             key: row.key,
             ids: row.ids,
             name: identity.name,
             icons: identity.icons,
-            diff: lolmixWinNumber(row.diff, row.margin),
-            wrText: formatLolmixWinRate(row.wr),
+            diff: unplayed ? undefined : lolmixWinNumber(row.diff, row.margin),
+            wrText: unplayed ? undefined : formatLolmixWinRate(row.wr),
             gamesText: formatLolmixWinGames(row.n),
-            shareText: formatLolmixWinShare(row.share),
+            shareText: unplayed ? undefined : formatLolmixWinShare(row.share),
             lowSample: row.low_sample,
             marked: row.marks.length > 0,
             picked: table.pick === row.key,
             tags: rowTags(table, row, ctx.floor),
-            axis: lolmixWinAxisMark(axis, row.diff, row.margin),
+            axis: unplayed
+                ? undefined
+                : lolmixWinAxisMark(axis, row.diff, row.margin),
             tail: folds && inTail(row),
             lobby: lolmixWinLobby(row, ctx),
             select: undefined,
@@ -1302,13 +1312,12 @@ function runeOption(
     const icon = lolmixWinIcon(kind, id, ctx);
     const row = table?.rows.find((candidate) => candidate.ids[0] === id);
     const tied = !!table && !!row && !picked && isTied(table, row.key);
-    const unplayed = !!row && row.marks.includes("unplayed");
+    const unplayed = !!row && isUnplayed(row);
     const notes = [
         picked ? "in this build" : undefined,
         tied ? "tied" : undefined,
         row && table?.most_picked === row.key ? "most picked" : undefined,
-        row?.low_sample ? "low sample" : undefined,
-        unplayed ? "not played" : undefined,
+        row?.low_sample && !unplayed ? "low sample" : undefined,
     ].filter(Boolean);
     return {
         id,
@@ -1317,7 +1326,6 @@ function runeOption(
         picked,
         tied,
         lowSample: row?.low_sample ?? false,
-        // A rune nobody took has zeros for numbers; none are drawn.
         diff:
             row && !unplayed
                 ? lolmixWinNumber(row.diff, row.margin)

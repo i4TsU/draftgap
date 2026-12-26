@@ -298,13 +298,22 @@ const Row: Component<{
                     )}
                 </Show>
             </span>
-            <WinDiff
-                number={props.row.diff}
-                class={cn(
-                    "text-right text-sm leading-5",
-                    dim() && "opacity-75",
+            <Show
+                when={props.row.diff}
+                fallback={
+                    <span class="text-right text-xs text-neutral-600">–</span>
+                }
+            >
+                {(diff) => (
+                    <WinDiff
+                        number={diff()}
+                        class={cn(
+                            "text-right text-sm leading-5",
+                            dim() && "opacity-75",
+                        )}
+                    />
                 )}
-            />
+            </Show>
             <span
                 class={cn(
                     "text-right text-xs tabular-nums",
