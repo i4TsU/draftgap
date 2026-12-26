@@ -32,8 +32,9 @@ export type DatasetEnvironment = {
         get: (name: DatasetName) => Promise<SavedDataset | undefined>;
         set: (name: DatasetName, saved: SavedDataset) => Promise<void>;
     };
-    fetch: (url: string) => Promise<Response>;
+    fetch: (url: string, signal: AbortSignal) => Promise<Response>;
     wait: (ms: number) => Promise<void>;
+    stallMs?: number;
 };
 
 /**
@@ -51,6 +52,10 @@ const retryDelay = (retry: number) => 1000 * 2 ** retry;
 // those that never answer.
 const STORE_TIMEOUT_MS = 10_000;
 
+// How long a download may go without receiving anything. It limits the silence,
+// not the whole download, which may take minutes on a slow connection.
+const DOWNLOAD_STALL_MS = 15_000;
+
 export const datasetUrl = (name: DatasetName) =>
     `https://bucket.draftgap.com/datasets/v${DATASET_VERSION}/${name}.json`;
 
@@ -60,16 +65,45 @@ async function download(
     savedLastModified: string | null | undefined,
     environment: DatasetEnvironment,
 ) {
-    const response = await environment.fetch(url);
-    if (!response.ok) {
-        throw new Error(`Failed to fetch ${url}: ${response.status}`);
+    const { stallMs = DOWNLOAD_STALL_MS } = environment;
+    const controller = new AbortController();
+    let stallTimer: ReturnType<typeof setTimeout> | undefined;
+    const received = () => {
+        clearTimeout(stallTimer);
+        stallTimer = setTimeout(
+            () =>
+                controller.abort(
+                    new Error(`Received nothing from ${url} for ${stallMs} ms`),
+                ),
+            stallMs,
+        );
+    };
+
+    received();
+    try {
+        const response = await environment.fetch(url, controller.signal);
+        if (!response.ok) {
+            throw new Error(`Failed to fetch ${url}: ${response.status}`);
+        }
+        const lastModified = response.headers.get("last-modified");
+        if (lastModified !== null && lastModified === savedLastModified) {
+            await response.body?.cancel();
+            return undefined;
+        }
+        received();
+        const body = response.body!.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+                transform(chunk, stream) {
+                    received();
+                    stream.enqueue(chunk);
+                },
+            }),
+        );
+        const dataset = (await new Response(body).json()) as Dataset;
+        return { lastModified, dataset };
+    } finally {
+        clearTimeout(stallTimer);
     }
-    const lastModified = response.headers.get("last-modified");
-    if (lastModified !== null && lastModified === savedLastModified) {
-        await response.body?.cancel();
-        return undefined;
-    }
-    return { lastModified, dataset: (await response.json()) as Dataset };
 }
 
 /**
@@ -171,7 +205,7 @@ export function browserDatasetEnvironment(): DatasetEnvironment {
             set: async (name, saved) =>
                 withTimeLimit(set(name, saved, store), STORE_TIMEOUT_MS),
         },
-        fetch: (url) => fetch(url),
+        fetch: (url, signal) => fetch(url, { signal }),
         wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     };
 }

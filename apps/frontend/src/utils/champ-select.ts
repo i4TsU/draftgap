@@ -28,18 +28,32 @@ export function shouldOpenAnalysisOnDraftFinished(view: DraftViewLike) {
 
 // The draft cannot show a champion the dataset does not have (a new one), so
 // the slot would keep the champion the player clicked before, and count as
-// that pick. True when the slot has to be emptied. A champion put there by hand
-// in place of the missing one is not the client's and stays.
+// that pick. True when the slot has to be emptied. A hover always comes from the
+// client; a champion put there by hand in place of the missing one does not, and
+// stays.
 export function isReplacedByUnknownChampion(input: {
     draftKey: string | undefined;
+    draftKeyIsHover: boolean;
     previousClientKey: string | undefined;
     clientKeyKnown: boolean;
 }) {
     return (
         !input.clientKeyKnown &&
         input.draftKey !== undefined &&
-        input.draftKey === input.previousClientKey
+        (input.draftKeyIsHover || input.draftKey === input.previousClientKey)
     );
+}
+
+// The champion the slot shows as hovered. One the dataset does not have counts as
+// no hover, or the slot would keep the champion the player hovered before.
+export function clientHoverKey(input: {
+    pickIntent: number;
+    isLocalPlayer: boolean;
+    isKnown: (championKey: string) => boolean;
+}) {
+    if (!input.pickIntent || input.isLocalPlayer) return undefined;
+    const championKey = input.pickIntent.toString();
+    return input.isKnown(championKey) ? championKey : undefined;
 }
 
 // The suggestions role filter during champ-select sync. Until the local

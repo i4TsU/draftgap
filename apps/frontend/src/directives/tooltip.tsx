@@ -1,5 +1,13 @@
 import { Placement } from "@popperjs/core";
-import { Accessor, JSX, onCleanup, onMount, untrack } from "solid-js";
+import {
+    Accessor,
+    JSX,
+    createRoot,
+    getOwner,
+    onCleanup,
+    onMount,
+    untrack,
+} from "solid-js";
 import { useTooltip } from "../contexts/TooltipContext";
 
 type HelpPopoverParams = {
@@ -20,10 +28,28 @@ export function tooltip(
         setPopoverVisible,
     } = useTooltip();
 
+    const owner = getOwner();
     let timeout: NodeJS.Timeout | undefined;
+    let disposeContent: (() => void) | undefined;
+
+    const dropContent = () => {
+        clearTimeout(timeout);
+        disposeContent?.();
+        disposeContent = undefined;
+    };
 
     const onHover = (e: MouseEvent) => {
-        const { content, placement, delay } = accessor();
+        dropContent();
+        // Reading the params builds the content, which keeps following the
+        // signals it reads. An event handler has no owner, so without a root of
+        // its own the content would never be disposed: it would still be
+        // running when the component around the element is gone, and throw on
+        // reading the accessor of a <Show> that is off by then. The element's
+        // owner makes Solid update the components around it before the content.
+        const { content, placement, delay } = createRoot((dispose) => {
+            disposeContent = dispose;
+            return accessor();
+        }, owner);
         const target = e.target as HTMLElement;
 
         timeout = setTimeout(() => {
@@ -36,7 +62,7 @@ export function tooltip(
 
     const onHoverLeave = () => {
         setPopoverVisible(false);
-        clearTimeout(timeout);
+        dropContent();
     };
 
     onMount(() => {
@@ -47,7 +73,7 @@ export function tooltip(
     onCleanup(() => {
         el.removeEventListener("mouseleave", onHoverLeave);
         el.removeEventListener("mouseenter", onHover);
-        clearTimeout(timeout);
+        dropContent();
         // An element that is taken away under the pointer never gets a
         // mouseleave, and its tooltip would stay on the screen.
         if (untrack(popoverTarget) === el) setPopoverVisible(false);
