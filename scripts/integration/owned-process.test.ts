@@ -174,10 +174,19 @@ test("interrupting startup reports cancellation and leaves no owned processes or
 }, 10_000);
 
 test("a busy development port remains owned by the existing listener", async () => {
+  // `dev` checks fixed ports. A running DraftGap already holds this one through
+  // its LoLMix service, and is then the existing listener.
   const unrelated = createServer();
-  await new Promise<void>((resolve) =>
-    unrelated.listen(8765, "127.0.0.1", resolve),
-  );
+  let ours = true;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      unrelated.once("error", reject);
+      unrelated.listen(8765, "127.0.0.1", resolve);
+    });
+  } catch (error) {
+    if (!(await listening(8765))) throw error;
+    ours = false;
+  }
   try {
     const child = Bun.spawn(
       [process.execPath, resolve(import.meta.dir, "../cross-repo.ts"), "dev"],
@@ -188,7 +197,8 @@ test("a busy development port remains owned by the existing listener", async () 
     expect(await new Response(child.stderr).text()).toContain("is in use");
     expect(await listening(8765)).toBe(true);
   } finally {
-    await new Promise<void>((resolve) => unrelated.close(() => resolve()));
+    if (ours)
+      await new Promise<void>((resolve) => unrelated.close(() => resolve()));
   }
 }, 10_000);
 
