@@ -79,6 +79,11 @@ rest of the response usable.
 `build_plan` and `win_tables` are request-only names, never sections. A request
 without a section list gets every block.
 
+An older app version gets new blocks and changed numbers from a newer LoLMix
+too (`matchup_outlook` is sent to everyone); its parsers ignore keys they do
+not know. The one promise to it is about cost: a request that lists sections
+without `"win_tables"` causes no filter-page requests.
+
 `win_tables` holds one table per decision sorted by win-rate difference and one
 build per loaded keystone; its fields are described in the LoLMix README. It is
 the only block that costs Lolalytics requests of its own: up to six more pages
