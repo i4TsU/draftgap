@@ -136,6 +136,7 @@ describe("win-rate notes", () => {
                                 rows: [row(8005, 164000), row(8008, 100000)],
                                 rows_cut: 0,
                                 close: [],
+                                pick_ties: [],
                             },
                         ],
                     },

@@ -57,6 +57,7 @@ function table(
         rows: rows.map((r) => ({ ...r, vs: [] })),
         rows_cut: 0,
         close: [],
+        pick_ties: [],
         ...extra,
     };
 }
@@ -133,6 +134,7 @@ const BLOCK: LolmixWinTables = {
                         top: "2",
                         close: ["4"],
                         pick: "4",
+                        pick_ties: ["2"],
                         pick_reason: "tied_most_games",
                         most_picked: "3",
                     },
@@ -337,6 +339,35 @@ describe("steps without a build", () => {
             close: [{ key: "2" }],
             most_picked: { key: "3" },
         });
+    });
+
+    test("a row the pick clearly beats is not tied with it", () => {
+        // Both others are close to the top row of 2,100 games. The pick beats
+        // the most picked one, so it is tied with the top row only.
+        const spells = table(
+            "summoners",
+            [
+                row("4_7", 2100, 0.035),
+                row("4_14", 40000, 0.03),
+                row("4_12", 200000, 0.014),
+            ],
+            {
+                top: "4_7",
+                close: ["4_14", "4_12"],
+                pick: "4_14",
+                pick_reason: "tied_most_games",
+                pick_ties: ["4_7"],
+                most_picked: "4_12",
+            },
+        );
+        const block = {
+            ...BLOCK,
+            views: [{ ...BLOCK.views[0]!, tables: [spells] }],
+        };
+        expect(lolmixWinSteps(block, undefined, CTX)[0]!.others).toMatchObject([
+            { key: "4_7", tied: true, mostPicked: false },
+            { key: "4_12", tied: false, mostPicked: true },
+        ]);
     });
 
     test("a pick of one step stays an option in the next", () => {

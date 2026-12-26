@@ -81,6 +81,7 @@ function table(
         rows,
         rows_cut: 0,
         close: [],
+        pick_ties: [],
         ...extra,
     };
 }

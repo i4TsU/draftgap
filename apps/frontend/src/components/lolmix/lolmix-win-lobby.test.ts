@@ -61,7 +61,15 @@ function block(rows: LolmixWinTableRow[]): LolmixWinTables {
             {
                 key: "all",
                 kind: "all",
-                tables: [{ decision: "boots", rows, rows_cut: 0, close: [] }],
+                tables: [
+                    {
+                        decision: "boots",
+                        rows,
+                        rows_cut: 0,
+                        close: [],
+                        pick_ties: [],
+                    },
+                ],
             },
         ],
         builds: [],

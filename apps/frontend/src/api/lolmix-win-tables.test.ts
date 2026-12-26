@@ -62,6 +62,7 @@ const secondaryTable = {
     pick: "9105",
     pick_reason: "tied_most_games",
     most_picked: "9105",
+    pick_ties: ["8017", "not-listed"],
     pair: ["9105", "8017"],
 };
 
@@ -202,6 +203,7 @@ describe("parseLolmixWinTables", () => {
         expect(table.rows[2].low_sample).toBe(true);
         expect(keystone.tables[0].pair).toEqual(["9105", "8017"]);
         expect(keystone.tables[0].tree_id).toBe(8000);
+        expect(keystone.tables[0].pick_ties).toEqual(["8017"]);
     });
 
     test("reads builds, failed pages and notes", () => {

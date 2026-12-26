@@ -114,6 +114,9 @@ export type LolmixWinTable = {
     pick?: string;
     pick_reason?: LolmixWinPickReason;
     most_picked?: string;
+    // The rows the page cannot tell from `pick`. `close` is measured against
+    // `top` and can hold a row the pick clearly beats.
+    pick_ties: string[];
     // The two runes a build takes. The "secondary" table only.
     pair?: [string, string];
 };
@@ -140,6 +143,7 @@ export type LolmixWinStep = {
     // from the page of the build's first item.
     view: string;
     pick: LolmixWinRow;
+    // The rows tied with the pick, three at most.
     close: LolmixWinRow[];
     // Set only when it is neither the pick nor in `close`.
     most_picked?: LolmixWinRow;
@@ -295,6 +299,7 @@ function table(value: unknown): LolmixWinTable | undefined {
         pick: rowKey(record.pick),
         pick_reason: pickReason(record.pick_reason),
         most_picked: rowKey(record.most_picked),
+        pick_ties: list(record.pick_ties, rowKey),
         pair: pair.length === 2 ? [pair[0], pair[1]] : undefined,
     };
 }

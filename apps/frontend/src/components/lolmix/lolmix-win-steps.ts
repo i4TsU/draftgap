@@ -128,11 +128,10 @@ export function lolmixWinStepList(
             table.rows.find((row) => row.key === key);
         const pick = rowOf(table.pick);
         if (!pick) return [];
-        const tied = [table.top, ...table.close]
-            .filter((key) => key !== pick.key)
+        const close = table.pick_ties
             .map(rowOf)
-            .filter((row): row is NonNullable<typeof row> => !!row);
-        const close = table.close.length > 0 ? tied.slice(0, 3) : [];
+            .filter((row): row is NonNullable<typeof row> => !!row)
+            .slice(0, 3);
         const mostPicked = rowOf(table.most_picked);
         return [
             {
