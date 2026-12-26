@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseLolmixResponse } from "../../api/lolmix-api";
 import { parseLolmixRuneRecommendation } from "../../api/lolmix-rune-recommendation";
+import { lolmixAdvantageTitle } from "./lolmix-rune-field";
 import { lolmixRuneView } from "./lolmix-rune-recs";
 
 // Small hand-made payloads in the shape of the server's newer
@@ -389,6 +390,27 @@ describe("the keystone choice", () => {
             ]),
         });
         expect(JSON.stringify(parsed)).not.toContain("p_better");
+    });
+});
+
+describe("the numbers behind a comparison", () => {
+    const title = (draft: number, total = 0.007) =>
+        lolmixAdvantageTitle({ level: 0.014, draft, total }, "Conqueror");
+
+    test("a shift that rounds to nothing is left out", () => {
+        // Zero is what the server sends while no enemy is known.
+        for (const draft of [0, -0.0004, 0.0004]) {
+            expect(title(draft)).toBe(
+                "Compared with Conqueror: win-rate gap over all games +1.4 points, of which half counts because part of it is who plays it; together +0.7 points.",
+            );
+        }
+        expect(title(-0.0006)).toContain(
+            "shift against these enemies -0.1 points",
+        );
+    });
+
+    test("a gap that rounds to nothing has no sign", () => {
+        expect(title(0.002, -0.0002)).toEndWith("together 0.0 points.");
     });
 });
 

@@ -322,7 +322,8 @@ export function lolmixAdvantageTitle(
         advantage.level === undefined
             ? undefined
             : `win-rate gap over all games ${points(advantage.level)}, of which half counts because part of it is who plays it`,
-        advantage.draft === undefined
+        // Exactly zero while no enemy is known, and often too small to print.
+        advantage.draft === undefined || points(advantage.draft) === NO_POINTS
             ? undefined
             : `shift against these enemies ${points(advantage.draft)}`,
         advantage.total === undefined
@@ -443,8 +444,13 @@ export function shortPercent(value: number) {
     return `${Math.round(value * 100)}%`;
 }
 
+const NO_POINTS = "0.0 points";
+
+// A value that rounds to nothing has no sign.
 function points(value: number) {
-    return `${value >= 0 ? "+" : "-"}${Math.abs(value * 100).toFixed(1)} points`;
+    const text = `${Math.abs(value * 100).toFixed(1)} points`;
+    if (text === NO_POINTS) return text;
+    return `${value > 0 ? "+" : "-"}${text}`;
 }
 
 function joinNames(names: string[]) {
