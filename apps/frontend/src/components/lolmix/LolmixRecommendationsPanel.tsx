@@ -459,31 +459,17 @@ const WinRecommendations: Component<{
     data: LolmixAnalyzeResponse;
     dataset: Dataset | undefined;
     block: NonNullable<LolmixAnalyzeResponse["win_tables"]>;
-}> = (props) => {
-    const { detailsOpen, setDetailsOpen } = useLolmix();
-    return (
-        <div class="flex flex-col gap-2">
-            <EnemyBar data={props.data} />
-            <WarningBand
-                warnings={lolmixWinBandWarnings(props.data.warnings)}
-            />
-            <LolmixWinPanel
-                data={props.data}
-                block={props.block}
-                dataset={props.dataset}
-            />
-            <LolmixDisclosure
-                title="Details"
-                summary="every list LoLMix returned, by pick rate"
-                open={detailsOpen()}
-                onToggle={setDetailsOpen}
-                class="border-t border-neutral-800 pt-1"
-            >
-                <DetailsTables data={props.data} dataset={props.dataset} />
-            </LolmixDisclosure>
-        </div>
-    );
-};
+}> = (props) => (
+    <div class="flex flex-col gap-2">
+        <EnemyBar data={props.data} />
+        <WarningBand warnings={lolmixWinBandWarnings(props.data.warnings)} />
+        <LolmixWinPanel
+            data={props.data}
+            block={props.block}
+            dataset={props.dataset}
+        />
+    </div>
+);
 
 const CardRecommendations: Component<RecommendationsProps> = (props) => {
     const { stage } = useLolClient();

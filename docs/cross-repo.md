@@ -104,6 +104,9 @@ fails it until the parser reads the key.
 `LolmixWinPanel`, any other the rune card and the build card from
 `rune_recommendation` and `build_plan`. The two are never shown together.
 
+The lists by pick rate ("Details") stand under the cards only; the win-rate
+panel does not show them.
+
 `LolmixWinPanel` shows, from `win_tables` only:
 
 - the keystone table over all games; a row whose keystone page is loaded
