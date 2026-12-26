@@ -13,8 +13,10 @@ import {
 
 // The rune page of a build, drawn like the client's rune editor (primary tree
 // left, secondary tree and shards right, options in the client's order) with
-// the numbers beside every option: its win-rate difference against the
-// keystone's games with its margin, its games and its share.
+// the numbers beside every option: its win-rate difference with its margin, its
+// games and its share. The difference is against the keystone's games, and for
+// the runes of the secondary tree against the games with that tree; each of the
+// two is said where it applies.
 //
 // A ring marks what the build takes. "=" marks an option the page cannot tell
 // from the highest one of its row. Options under the games floor are dimmed.
@@ -86,7 +88,7 @@ export const LolmixWinRunePage: Component<{
                 </h3>
                 <Show when={props.runes.baselineText}>
                     <span class="text-[11px] text-neutral-500">
-                        each option {props.runes.baselineText}
+                        {props.runes.baselineText}
                     </span>
                 </Show>
                 <span class="ml-auto text-[11px] text-neutral-500">
@@ -156,6 +158,11 @@ export const LolmixWinRunePage: Component<{
                                             />
                                         </div>
                                     )}
+                                </Show>
+                                <Show when={secondary().baselineText}>
+                                    <span class="px-1 text-[11px] leading-tight text-neutral-500">
+                                        {secondary().baselineText}
+                                    </span>
                                 </Show>
                                 <Index each={secondary().rows}>
                                     {(item) => (

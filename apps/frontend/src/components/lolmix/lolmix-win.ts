@@ -559,7 +559,8 @@ export function lolmixWinViewLabel(view: LolmixWinView, ctx: LolmixWinContext) {
 
 /** What a table's differences are measured against. */
 export function lolmixWinBaselineText(
-    table: Pick<LolmixWinTable, "baseline" | "baseline_wr">,
+    table: Pick<LolmixWinTable, "baseline" | "baseline_wr"> &
+        Partial<Pick<LolmixWinTable, "decision" | "tree_id">>,
     view: LolmixWinView,
     ctx: LolmixWinContext,
 ) {
@@ -568,6 +569,9 @@ export function lolmixWinBaselineText(
             ? ""
             : ` (${formatLolmixWinRate(table.baseline_wr)})`;
     if (table.baseline === "slot") {
+        if (table.decision === "secondary" && table.tree_id !== undefined) {
+            return `against games with ${lolmixRuneTreeName(table.tree_id, ctx.dataset)} secondary${rate}`;
+        }
         return `against the games in this table${rate}`;
     }
     if (view.kind === "keystone") {
@@ -1252,7 +1256,8 @@ export type LolmixWinRuneTree = {
 
 export type LolmixWinRunes = {
     viewKey: string;
-    // "against Arcane Comet games (53.4%)"
+    // "each option against Arcane Comet games (53.4%), the secondary runes
+    // apart": they have a baseline of their own, in `secondary`.
     baselineText: string | undefined;
     // "low sample: every option here has ...": said once for a page that is faded
     // from top to bottom.
@@ -1268,7 +1273,7 @@ export type LolmixWinRunes = {
               trees: LolmixWinRuneRow | undefined;
               // The tree's three rows; one table ("secondary") behind them.
               rows: LolmixWinRuneRow[];
-              // "against the games in this table (53.4%)"
+              // "these runes against games with Precision secondary (53.4%)"
               baselineText: string | undefined;
           })
         | undefined;
@@ -1485,7 +1490,7 @@ export function lolmixWinRunes(
                       }),
                   ),
                   baselineText: secondaryRunes
-                      ? lolmixWinBaselineText(secondaryRunes, view, ctx)
+                      ? `these runes ${lolmixWinBaselineText(secondaryRunes, view, ctx)}`
                       : undefined,
               };
 
@@ -1515,7 +1520,7 @@ export function lolmixWinRunes(
     return {
         viewKey: view.key,
         baselineText: primaryTable
-            ? lolmixWinBaselineText(primaryTable, view, ctx)
+            ? `each option ${lolmixWinBaselineText(primaryTable, view, ctx)}${secondary?.baselineText ? ", the secondary runes apart" : ""}`
             : undefined,
         thinText:
             tableRows.length > 0 && tableRows.every((row) => row.thin)

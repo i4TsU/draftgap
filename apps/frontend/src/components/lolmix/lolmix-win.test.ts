@@ -1045,7 +1045,8 @@ describe("win-rate rune page", () => {
         const runes = lolmixWinRunes(block(), build(), CTX)!;
         expect(runes).toMatchObject({
             viewKey: "keystone:8229",
-            baselineText: "against Rune 8229 games (53.4%)",
+            baselineText:
+                "each option against Rune 8229 games (53.4%), the secondary runes apart",
         });
         expect(runes.primary).toMatchObject({ id: 8200, name: "Sorcery" });
         expect(runes.primary.keystones.map((option) => option.id)).toEqual([
@@ -1129,8 +1130,13 @@ describe("win-rate rune page", () => {
         expect(secondary).toMatchObject({
             id: 8000,
             name: "Precision",
-            baselineText: "against the games in this table (53.5%)",
+            baselineText:
+                "these runes against games with Precision secondary (53.5%)",
         });
+        // The same words where the runes' numbers are given in full.
+        expect(secondary.rows[0]!.title).toContain(
+            "Secondary runes, against games with Precision secondary",
+        );
         // Every tree but the primary one, in the client's order.
         expect(secondary.trees?.options.map((option) => option.id)).toEqual([
             8000, 8100, 8400, 8300,
@@ -1171,6 +1177,19 @@ describe("win-rate rune page", () => {
         ).toEqual([5007, 5008, 5001]);
         expect(runes.shards[0]!.tableId).toBe("keystone:8229/shard_1");
         expect(runes.shards[1]!.tableId).toBeUndefined();
+    });
+
+    test("without secondary runes one baseline holds for the whole page", () => {
+        const input = block();
+        input.views = input.views.map((view) => ({
+            ...view,
+            tables: view.tables.filter((t) => t.decision !== "secondary"),
+        }));
+        const runes = lolmixWinRunes(input, build(), CTX)!;
+        expect(runes.baselineText).toBe(
+            "each option against Rune 8229 games (53.4%)",
+        );
+        expect(runes.secondary!.baselineText).toBeUndefined();
     });
 
     test("without a rune page the picks come from the tables", () => {
