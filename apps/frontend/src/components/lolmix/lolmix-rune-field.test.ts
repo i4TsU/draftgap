@@ -489,11 +489,24 @@ describe("rows", () => {
             [8299, 0.1],
         ]);
         expect(shares(split.options)).toEqual({ 8014: "53%", 8017: "37%" });
-        expect(split.label).toContain("divided between two options");
+        expect(split.label).toBe(
+            "Row 3. Players are mainly divided between the most common options.",
+        );
         // The rare one keeps its number in the tooltip.
         expect(split.options.find((o) => o.id === 8299)?.stats).toBe(
             "10% of this tree's players · 51.2% win rate with any keystone",
         );
+    });
+
+    // The server's `split` says nothing about a third option.
+    test("a divided row with three rivals does not speak of two", () => {
+        const split = row("split", [
+            [8014, 0.39],
+            [8017, 0.32],
+            [8299, 0.29],
+        ]);
+        expect(Object.keys(shares(split.options))).toHaveLength(3);
+        expect(split.label).not.toContain("two");
     });
 
     test("an open row without a rival shows no lone number", () => {

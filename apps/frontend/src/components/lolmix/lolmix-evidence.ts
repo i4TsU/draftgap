@@ -15,6 +15,8 @@ export function parseLolmixShape(value: unknown) {
     return SHAPES.find((shape) => shape === value) ?? null;
 }
 
+// `split` looks at the two largest shares only, so a third option can be as
+// common, and an `open` leader can be far ahead of the rest without a majority.
 export const LOLMIX_SHAPE_TEXT: Record<
     LolmixShape,
     { label: string; title: string }
@@ -29,11 +31,11 @@ export const LOLMIX_SHAPE_TEXT: Record<
     },
     split: {
         label: "split",
-        title: "Players are mainly divided between two options.",
+        title: "Players are mainly divided between the most common options.",
     },
     open: {
         label: "open",
-        title: "No option stands out. These are common choices, not a ranking.",
+        title: "No option is taken by most players. These are common choices, not a ranking.",
     },
 };
 
