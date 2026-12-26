@@ -47,8 +47,9 @@ by bounded termination of only the owned Windows process tree or Unix process
 group. Typing `stop`, Ctrl+C, or closing stdin initiates the same cleanup.
 Use a terminal session with stdin kept open
 (for example, `tty=true` in Codex's terminal tool).
-Use a separate worktree per concurrent task; pytest's `.pytest-tmp` is scoped
-to each LoLMix checkout. Avoid concurrent dependency installs in one checkout.
+Use a separate worktree per concurrent task; pytest's temp root, which it
+empties when a run starts, is one per LoLMix checkout (`.pytest-tmp` inside it,
+and on Windows a folder beside the one `pyproject.toml` names). Avoid concurrent dependency installs in one checkout.
 
 To run the contract check alone:
 
@@ -79,6 +80,11 @@ rest of the response usable.
 `build_plan` and `win_tables` are request-only names, never sections. A request
 without a section list gets every block.
 
+An older app version gets new blocks and changed numbers from a newer LoLMix
+too (`matchup_outlook` is sent to everyone); its parsers ignore keys they do
+not know. The one promise to it is about cost: a request that lists sections
+without `"win_tables"` causes no filter-page requests.
+
 `win_tables` holds one table per decision sorted by win-rate difference and one
 build per loaded keystone; its fields are described in the LoLMix README. It is
 the only block that costs Lolalytics requests of its own: up to six more pages
@@ -90,12 +96,21 @@ in that list. Without the block, or with one that holds no readable table, the
 panel shows the rune card and the build card as before (see "What the panel
 shows" below). A keystone or first-item page that fails to load arrives as a
 warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
-`enemy_name`, and in `win_tables.pages.failed`. LoLMix waits at most six
-seconds for each of the two rounds of those pages, which keeps a page that hangs
-inside the app's own limit (`LOLMIX_REQUEST_TIMEOUT_MS`, 20 seconds). Lower that
-limit only together with LoLMix's `DETAIL_ROUND_TIMEOUT_S`. The contract test compares the
+`enemy_name`, and in `win_tables.pages.failed`. The contract test compares the
 parsed block with the raw one value by value, so a key added on the Python side
 fails it until the parser reads the key.
+
+### How long a request may take
+
+The app gives up on a request after `LOLMIX_REQUEST_TIMEOUT_MS` (20 seconds,
+the response's body included), says that it timed out and offers to try again.
+It then has none of the answer, so LoLMix stops waiting for Lolalytics
+`REQUEST_BUDGET_S` (15 seconds) after the request arrived. That one budget
+covers the ordinary pages and both rounds of filter pages; the limit of six
+seconds per round is inside it and would not be enough alone, because the
+ordinary pages come first. A matchup or filter page that is late is a warning
+and the rest is answered. A late overall page is an HTTP 504 with the type
+`upstream_timeout`. Lower the app's limit only together with that budget.
 
 ### When the app asks LoLMix
 
@@ -103,7 +118,9 @@ The request is built from locked picks only (`LolmixContext`). A hover is left
 out, and so is a champion the League client already shows in a slot while its
 player is still choosing: `unlockedClientPicks` (`lolmix-stage.ts`) reads that
 from the session's pick actions, where a pick is locked once its action is
-`completed`. The roles LoLMix is sent are guessed from the locked picks alone,
+`completed`. When champ select ends before that (a dodge, a failed poll), the
+draft keeps the champion and it stays left out until its slot is cleared or
+gets another one, or a new champ select starts. The roles LoLMix is sent are guessed from the locked picks alone,
 so a hover cannot move a locked enemy to another lane either. The draft views
 keep their own rule and show such a champion as picked. A draft made by hand
 has no pick actions, and every pick in it counts as locked.

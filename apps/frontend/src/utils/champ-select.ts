@@ -26,6 +26,22 @@ export function shouldOpenAnalysisOnDraftFinished(view: DraftViewLike) {
     return view.type === "draft";
 }
 
+// The draft cannot show a champion the dataset does not have (a new one), so
+// the slot would keep the champion the player clicked before, and count as
+// that pick. True when the slot has to be emptied. A champion put there by hand
+// in place of the missing one is not the client's and stays.
+export function isReplacedByUnknownChampion(input: {
+    draftKey: string | undefined;
+    previousClientKey: string | undefined;
+    clientKeyKnown: boolean;
+}) {
+    return (
+        !input.clientKeyKnown &&
+        input.draftKey !== undefined &&
+        input.draftKey === input.previousClientKey
+    );
+}
+
 // The suggestions role filter during champ-select sync. Until the local
 // player locks in, the table is for their own pick, so it shows their assigned
 // position whichever slot is selected. Afterwards it follows the selected ally

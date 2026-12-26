@@ -111,6 +111,29 @@ export function unlockedClientPicks(session: {
     };
 }
 
+type DraftSlot = { championKey: string | undefined };
+
+// The draft keeps the last champ select's champions after it ends (a dodge, a
+// failed poll), so a champion nobody locked stays unlocked for as long as it
+// stands in its slot. Once the slot is cleared or holds another champion the
+// entry is gone for good: whoever puts the champion there after that chose it.
+export function unlockedPicksStillInDraft(
+    unlocked: UnlockedClientPicks,
+    draft: { ally: readonly DraftSlot[]; opponent: readonly DraftSlot[] },
+): UnlockedClientPicks {
+    const kept = (
+        keys: readonly (string | undefined)[],
+        slots: readonly DraftSlot[],
+    ) =>
+        keys.map((key, index) =>
+            slots[index]?.championKey === key ? key : undefined,
+        );
+    return {
+        ally: kept(unlocked.ally, draft.ally),
+        opponent: kept(unlocked.opponent, draft.opponent),
+    };
+}
+
 export function sameUnlockedClientPicks(
     a: UnlockedClientPicks,
     b: UnlockedClientPicks,

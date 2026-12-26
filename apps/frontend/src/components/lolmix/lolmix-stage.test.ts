@@ -12,6 +12,7 @@ import {
     planLocalLockIn,
     sameUnlockedClientPicks,
     unlockedClientPicks,
+    unlockedPicksStillInDraft,
     type ChampSelectSnapshot,
 } from "./lolmix-stage";
 
@@ -110,6 +111,37 @@ describe("local player helpers", () => {
                 actions: [[{ actorCellId: 0, completed: false, type: "ban" }]],
             }),
         ).toEqual({ ally: [undefined], opponent: [undefined] });
+    });
+
+    test("a pick that was never locked stays unlocked until its slot changes", () => {
+        const slots = (...keys: (string | undefined)[]) =>
+            keys.map((championKey) => ({ championKey }));
+        const atTheEnd = {
+            ally: [undefined, "64"],
+            opponent: ["238", "122"],
+        };
+        const kept = unlockedPicksStillInDraft(atTheEnd, {
+            ally: slots("157", "64"),
+            opponent: slots("238", "122"),
+        });
+        expect(kept).toEqual(atTheEnd);
+
+        // One slot cleared by hand, one given another champion.
+        const changed = unlockedPicksStillInDraft(kept, {
+            ally: slots("157", undefined),
+            opponent: slots("11", "122"),
+        });
+        expect(changed).toEqual({
+            ally: [undefined, undefined],
+            opponent: [undefined, "122"],
+        });
+        // The same champion put back by hand is a choice, not the old click.
+        expect(
+            unlockedPicksStillInDraft(changed, {
+                ally: slots("157", "64"),
+                opponent: slots("238", "122"),
+            }),
+        ).toEqual(changed);
     });
 
     test("compares unlocked picks by value", () => {

@@ -242,7 +242,8 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - LoLMix is asked about locked picks only. The League client puts a champion
   into a slot as soon as its player clicks it on their turn, and the draft
   shows it as picked; `LolmixContext` leaves it out until its pick action is
-  completed (`unlockedClientPicks`, `lolmixLockedTeam`) and guesses roles from
+  completed (`unlockedClientPicks`, `lolmixLockedTeam`), also after a champ
+  select that ended first (`unlockedPicksStillInDraft`), and guesses roles from
   the locked picks alone. So the panel can name fewer enemies than the sidebar
   shows, and a lane there can differ from the draft's until the lock-in. Do not
   feed the draft analysis' team comps into the request again: they include

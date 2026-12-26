@@ -56,6 +56,7 @@ import {
     lolmixSectionTitle,
     lolmixSetupSteps,
     lolmixSkillEarlyKey,
+    lolmixTimedOutHint,
     lolmixUnavailableSetupHint,
     lolmixWarningLines,
     normalizeLolmixMinPickRate,
@@ -128,6 +129,10 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
             : undefined;
     const validationError = () =>
         props.state.status === "validation-error" ? props.state : undefined;
+    const timedOut = () =>
+        props.state.status === "unavailable" && props.state.timedOut
+            ? props.state
+            : undefined;
     const unexpectedError = () =>
         props.state.status === "unexpected-error" ? props.state : undefined;
     // A memo, because the state is a new object whenever a fetch starts or
@@ -252,6 +257,22 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                 </Match>
                 <Match when={props.state.status === "loading"}>
                     <LoadingState />
+                </Match>
+                <Match when={timedOut()}>
+                    {(state) => (
+                        <StateMessage
+                            tone="warning"
+                            title="Lolmix did not answer in time"
+                        >
+                            <p>{lolmixTimedOutHint(state().message)}</p>
+                            <Show when={props.onRefresh}>
+                                <RetryButton
+                                    label="Try again"
+                                    onClick={() => props.onRefresh?.()}
+                                />
+                            </Show>
+                        </StateMessage>
+                    )}
                 </Match>
                 <Match when={props.state.status === "unavailable"}>
                     <UnavailableState
@@ -389,16 +410,25 @@ const UnavailableState: Component<{
             </For>
         </ol>
         <Show when={props.onRetry}>
-            <button
-                type="button"
-                class="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-400/40 px-2 py-1 text-xs font-semibold uppercase text-amber-200 transition hover:border-amber-300 hover:text-amber-100"
+            <RetryButton
+                label="Retry connection"
                 onClick={() => props.onRetry?.()}
-            >
-                <Icon path={arrowPath} class="w-3.5" />
-                Retry connection
-            </button>
+            />
         </Show>
     </StateMessage>
+);
+
+const RetryButton: Component<{ label: string; onClick: () => void }> = (
+    props,
+) => (
+    <button
+        type="button"
+        class="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-400/40 px-2 py-1 text-xs font-semibold uppercase text-amber-200 transition hover:border-amber-300 hover:text-amber-100"
+        onClick={() => props.onClick()}
+    >
+        <Icon path={arrowPath} class="w-3.5" />
+        {props.label}
+    </button>
 );
 
 const StateMessage: Component<{

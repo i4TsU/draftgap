@@ -7,6 +7,7 @@ import {
     LOLMIX_DEFAULT_TOP_N,
     LOLMIX_RECOMMENDATION_SECTIONS,
     LOLMIX_REQUEST_SECTIONS,
+    type LolmixAnalyzeRequest,
     buildLolmixAnalyzeRequest,
     checkLolmixConnection,
     createLolmixConnectionController,
@@ -344,7 +345,62 @@ describe("fetchLolmixRecommendations", () => {
             },
         );
 
-        expect(result.status).toBe("unavailable");
+        expect(result).toEqual({
+            status: "unavailable",
+            message: "Failed to fetch",
+        });
+    });
+
+    describe("time limit", () => {
+        const payload: LolmixAnalyzeRequest = {
+            my_champion_id: 157,
+            my_lane: "middle",
+            enemies: [],
+            tier: "all",
+            patch: "30",
+            top_n: LOLMIX_DEFAULT_TOP_N,
+            sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
+            use_cache: true,
+        };
+        const never = new Promise<never>(() => {});
+        const hangingBody = () => {
+            const response = new Response("{}", { status: 200 });
+            response.json = () => never;
+            return response;
+        };
+
+        test.each([
+            ["no answer", () => never],
+            ["a body that does not end", async () => hangingBody()],
+        ])("reports %s as a timeout", async (_name, fetcher) => {
+            const result = await fetchLolmixRecommendations(
+                "http://127.0.0.1:8765/analyze",
+                payload,
+                fetcher,
+                undefined,
+                20,
+            );
+            expect(result).toEqual({
+                status: "unavailable",
+                timedOut: true,
+                message: "lolmix-server request timed out after 0.02s.",
+            });
+        });
+
+        test("a request the app cancels while the body loads is no timeout", async () => {
+            const controller = new AbortController();
+            const reason = new Error("another request took over");
+            const result = fetchLolmixRecommendations(
+                "http://127.0.0.1:8765/analyze",
+                payload,
+                async () => {
+                    setTimeout(() => controller.abort(reason), 5);
+                    return hangingBody();
+                },
+                controller.signal,
+            );
+            await expect(result).rejects.toBe(reason);
+        });
     });
 
     test("parses a successful response and preserves combined rates", async () => {
