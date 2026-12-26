@@ -37,8 +37,10 @@ import {
     planLocalLockIn,
     sameUnlockedClientPicks,
     unlockedClientPicks,
+    unlockedPicksStillInDraft,
     type GameStage,
     type GameStageOverride,
+    type UnlockedClientPicks,
 } from "../components/lolmix/lolmix-stage";
 import { useDraftView } from "./DraftViewContext";
 import { useBuild } from "./BuildContext";
@@ -426,14 +428,18 @@ export const createLolClientContext = () => {
         localSummonerSpells(champSelectSession),
     );
     // Champions shown in the client while their player is still choosing. The
-    // draft holds them as picks; LoLMix waits for the lock-in. Every poll
-    // stores new arrays, so compare by value.
-    const unlockedPicks = createMemo(
-        () =>
+    // draft holds them as picks; LoLMix waits for the lock-in, which never
+    // comes when champ select ends first. Every poll stores new arrays, so
+    // compare by value.
+    const unlockedPicks = createMemo<UnlockedClientPicks>(
+        (previous) =>
             inChampSelect()
                 ? unlockedClientPicks(champSelectSession)
-                : NO_UNLOCKED_CLIENT_PICKS,
-        undefined,
+                : unlockedPicksStillInDraft(previous, {
+                      ally: allyTeam,
+                      opponent: opponentTeam,
+                  }),
+        NO_UNLOCKED_CLIENT_PICKS,
         { equals: sameUnlockedClientPicks },
     );
     // The client's timer is a snapshot that changes only when champ select

@@ -117,7 +117,9 @@ The request is built from locked picks only (`LolmixContext`). A hover is left
 out, and so is a champion the League client already shows in a slot while its
 player is still choosing: `unlockedClientPicks` (`lolmix-stage.ts`) reads that
 from the session's pick actions, where a pick is locked once its action is
-`completed`. The roles LoLMix is sent are guessed from the locked picks alone,
+`completed`. When champ select ends before that (a dodge, a failed poll), the
+draft keeps the champion and it stays left out until its slot is cleared or
+gets another one, or a new champ select starts. The roles LoLMix is sent are guessed from the locked picks alone,
 so a hover cannot move a locked enemy to another lane either. The draft views
 keep their own rule and show such a champion as picked. A draft made by hand
 has no pick actions, and every pick in it counts as locked.
