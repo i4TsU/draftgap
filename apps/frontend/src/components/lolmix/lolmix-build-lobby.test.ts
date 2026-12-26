@@ -621,6 +621,8 @@ describe("items of another build", () => {
             adaptations: [itemNote({ kind: "less" })],
         });
         expect(adaptations).toHaveLength(1);
+        // The row counts the item at any time, the note one slot.
+        expect(adaptations[0].text).toBe("less common as item 2 vs Zed");
     });
 });
 
@@ -634,9 +636,11 @@ describe("notes the lobby undoes", () => {
                     lobby_against: "top",
                 }),
                 note({
-                    section: "item_2",
-                    item_ids: [23],
+                    section: "summoners",
+                    item_ids: undefined,
+                    spell_ids: [3, 4],
                     lobby_effect: "cancelled",
+                    lobby_against: "jungle",
                 }),
                 note({ slot: "jungle", lobby_effect: "holds" }),
             ],
@@ -649,6 +653,51 @@ describe("notes the lobby undoes", () => {
         expect(group.text).toBe("more common vs Zed alone, not in this lobby");
         expect(group.options).toHaveLength(2);
         expect(group.title).toContain("Darius pushes the other way");
+    });
+
+    test("an item note names its slot beside the same item of the lobby", () => {
+        const { lobby } = view({
+            situational: { items: [shift(23)], other_build: [] },
+            adaptations: [
+                note({
+                    section: "item_1",
+                    item_ids: [23],
+                    lobby_effect: "cancelled",
+                    lobby_against: "top",
+                }),
+                note({
+                    section: "item_2",
+                    item_ids: [22],
+                    lobby_effect: "cancelled",
+                    lobby_against: "top",
+                }),
+            ],
+        });
+        expect(lobby?.more.map((entry) => entry.item.name)).toEqual([
+            "Hourglass",
+        ]);
+        expect(lobby?.undone.map((group) => group.text)).toEqual([
+            "more common as item 1 vs Zed alone, not in this lobby",
+            "more common as item 2 vs Zed alone, not in this lobby",
+        ]);
+    });
+
+    // Zed can be the whole lobby here.
+    test("a shift that is only too small is not said to be absent", () => {
+        const { lobby } = view({
+            adaptations: [
+                note({
+                    section: "item_1",
+                    item_ids: [23],
+                    lobby_effect: "cancelled",
+                    lobby_share: 0.33,
+                    lobby_against: null,
+                }),
+            ],
+        });
+        expect(lobby?.undone[0].text).toBe(
+            "more common as item 1 vs Zed, little change in the lobby estimate",
+        );
     });
 
     test("a note that holds says so in its tooltip", () => {

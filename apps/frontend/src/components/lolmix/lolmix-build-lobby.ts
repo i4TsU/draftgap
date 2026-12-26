@@ -29,6 +29,9 @@ import type {
 //   line that says so and is never shown as an item tip.
 // - A note the whole lobby cancels or reverses is no advice any more. It ends
 //   up on a muted line per enemy that says so.
+// - An item note is about one slot, while the items bought more or less often
+//   are counted at any time. Where both can name the same item, the note says
+//   its slot, or the two would contradict each other.
 //
 // Every lobby share is an estimate: it assumes that the effects of the enemies
 // add up. It moves picks, and says nothing about results.
@@ -236,6 +239,12 @@ export function lolmixLobbyView(
         changes,
         adaptations: kept.map((note) => ({
             ...planAdaptation(note, resolver),
+            // Only an item the lobby moves the other way is still in both.
+            text: noteText(
+                note,
+                resolver,
+                shifted.some((item) => item.item_ids[0] === note.item_ids?.[0]),
+            ),
             // The card then shows boots shares among the games with the core;
             // a matchup page only has them over all games.
             otherPopulation:
@@ -388,19 +397,34 @@ function undoneNotes(
 ): LolmixBuildUndoneNotes[] {
     const groups = new Map<string, LolmixPlanAdaptation[]>();
     for (const note of notes) {
-        const key = `${note.slot}:${note.kind === "less"}`;
+        const key = [
+            note.slot,
+            note.kind === "less",
+            itemSlotText(note),
+            isOnlySmaller(note),
+        ].join(":");
         groups.set(key, [...(groups.get(key) ?? []), note]);
     }
     return [...groups.values()].map((group) => {
         const enemy = resolver.enemy(group[0].slot, group[0].enemy_champion_id);
         const verb = group[0].kind === "less" ? "less" : "more";
+        const shift = `${verb} common${itemSlotText(group[0])} vs ${enemy.name}`;
         return {
             enemy,
-            text: `${verb} common vs ${enemy.name} alone, not in this lobby`,
+            text: isOnlySmaller(group[0])
+                ? `${shift}, little change in the lobby estimate`
+                : `${shift} alone, not in this lobby`,
             options: group.map((note) => optionVisual(note, resolver)),
             title: group.map((note) => undoneTitle(note, resolver)).join("\n"),
         };
     });
+}
+
+// The server also cancels a note when no enemy pushes the other way and its
+// careful estimate just leaves too little of the shift. That enemy can be the
+// whole lobby, so the line must not set the two against each other.
+function isOnlySmaller(note: LolmixPlanAdaptation) {
+    return note.lobby_effect === "cancelled" && !note.lobby_against;
 }
 
 function undoneTitle(
@@ -425,22 +449,14 @@ function planAdaptation(
     adaptation: LolmixPlanAdaptation,
     resolver: LolmixBuildResolver,
 ): LolmixBuildAdaptation {
-    const enemy = resolver.enemy(adaptation.slot, adaptation.enemy_champion_id);
-    const verb =
-        adaptation.kind === "swap" || adaptation.top_in_matchup
-            ? "top pick"
-            : adaptation.kind === "more"
-              ? "more common"
-              : "less common";
-
     return {
         ...optionVisual(adaptation, resolver),
         section: adaptation.section,
         sectionLabel: sectionLabel(adaptation.section),
-        enemy,
+        enemy: resolver.enemy(adaptation.slot, adaptation.enemy_champion_id),
         kind: adaptation.kind,
         applied: adaptation.applied,
-        text: `${verb} vs ${enemy.name}`,
+        text: noteText(adaptation, resolver),
         shareFrom: adaptation.share_from,
         shareTo: adaptation.share_to,
         n: adaptation.n,
@@ -449,6 +465,27 @@ function planAdaptation(
         wrDid: adaptation.wr_did,
         lobbyShare: adaptation.lobby_share,
     };
+}
+
+function noteText(
+    note: LolmixPlanAdaptation,
+    resolver: LolmixBuildResolver,
+    withSlot = false,
+) {
+    const verb =
+        note.kind === "swap" || note.top_in_matchup
+            ? "top pick"
+            : note.kind === "more"
+              ? "more common"
+              : "less common";
+    const enemy = resolver.enemy(note.slot, note.enemy_champion_id);
+    return `${verb}${withSlot ? itemSlotText(note) : ""} vs ${enemy.name}`;
+}
+
+// " as item 2" for a note about an item slot, else nothing.
+function itemSlotText(note: LolmixPlanAdaptation) {
+    const slot = itemSlot(note.section);
+    return slot ? ` as item ${slot}` : "";
 }
 
 export function lolmixAdaptationTitle(adaptation: LolmixBuildAdaptation) {
@@ -493,8 +530,12 @@ function optionVisual(
 function sectionLabel(section: string) {
     const known = SECTION_LABELS[section];
     if (known) return known;
-    const slot = /^item_(\d+)$/.exec(section)?.[1];
+    const slot = itemSlot(section);
     return slot ? `Item ${slot}` : section;
+}
+
+function itemSlot(section: string) {
+    return /^item_(\d+)$/.exec(section)?.[1];
 }
 
 // --- boots and the core ----------------------------------------------------
