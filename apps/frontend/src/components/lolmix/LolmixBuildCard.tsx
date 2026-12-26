@@ -365,7 +365,9 @@ export const BuildCoreRow: Component<RowProps> = (props) => {
                 <Show when={props.view.firstItem}>
                     {(option) => (
                         <Line size={size()}>
-                            <span class="text-neutral-500">First item</span>
+                            <span class="text-neutral-500">
+                                {option().label}
+                            </span>
                             <ItemOption
                                 option={option()}
                                 view={props.view}

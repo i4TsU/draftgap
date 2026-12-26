@@ -279,18 +279,26 @@ describe("points worth a second look", () => {
     });
 
     test("name a first item, which has no row of its own", () => {
-        const { firstItem } = view({
-            highlights: [
-                point({
-                    section: "first_item",
-                    type: "popular_weaker",
-                    item_ids: [22],
-                    wr_flag: "lower",
-                }),
-            ],
-        });
-        expect(firstItem?.items[0].name).toBe("Other Second");
-        expect(firstItem?.wrFlag).toBe("lower");
+        const firstItem = (support_quest: boolean) =>
+            view({
+                first_item: {
+                    pick: { item_ids: [20], share: 0.8 },
+                    support_quest,
+                },
+                highlights: [
+                    point({
+                        section: "first_item",
+                        type: "popular_weaker",
+                        item_ids: [22],
+                        wr_flag: "lower",
+                    }),
+                ],
+            }).firstItem;
+        expect(firstItem(false)?.items[0].name).toBe("Other Second");
+        expect(firstItem(false)?.wrFlag).toBe("lower");
+        expect(firstItem(false)?.label).toBe("First item");
+        // A support does not buy it.
+        expect(firstItem(true)?.label).toBe("Quest upgrade");
     });
 });
 

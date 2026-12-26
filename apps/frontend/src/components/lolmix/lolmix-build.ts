@@ -198,7 +198,8 @@ export type LolmixBuildView = {
     // Set only when it shows a choice the listed cores do not.
     secondItem?: LolmixBuildSecondItem;
     // A first item worth a second look; the card has no row for first items.
-    firstItem?: LolmixBuildItemOption;
+    // On a support it is the upgrade of the quest item, which costs nothing.
+    firstItem?: LolmixBuildItemOption & { label: string };
     later: LolmixBuildLaterSlot[];
     // Notes about one enemy that still hold for the whole lobby and are not
     // already told by a lobby change or by `lobby`.
@@ -385,11 +386,16 @@ function planView(
         firstItem:
             firstItem?.item_ids &&
             withContrast(
-                itemOption({
-                    ...firstItem,
-                    item_ids: firstItem.item_ids,
-                    minute: undefined,
-                }),
+                {
+                    ...itemOption({
+                        ...firstItem,
+                        item_ids: firstItem.item_ids,
+                        minute: undefined,
+                    }),
+                    label: plan.first_item?.support_quest
+                        ? "Quest upgrade"
+                        : "First item",
+                },
                 firstItem,
             ),
         later: plan.later.map((slot) => ({
