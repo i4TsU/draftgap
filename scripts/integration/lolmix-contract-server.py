@@ -78,8 +78,13 @@ def rune_key(kind: str, page: tuple) -> str:
     )
 
 
-def raw_payload(n: int, *, summaries: bool) -> dict:
-    """A small Lolalytics-shaped page: rune stats, summary pages, spells."""
+QUEST_ITEM = 3876
+
+
+def raw_payload(n: int, *, summaries: bool, lane: str = "middle") -> dict:
+    """A small Lolalytics-shaped page: rune stats, summary pages, spells, boots,
+    the first two item slots and skills. A support's first slot is its quest item.
+    """
     stats: dict[str, list] = {}
     for path in rune_data.RUNE_PATHS:
         for slot in path.slots:
@@ -110,7 +115,25 @@ def raw_payload(n: int, *, summaries: bool) -> dict:
             ["1055_2003", 51.5, 70.0, n * 7 // 10],
             ["1054_2003", 50.5, 20.0, n * 2 // 10],
         ],
+        "boots": [
+            ["3020", 53.0, 60.0, n * 6 // 10, 14],
+            ["3158", 51.0, 30.0, n * 3 // 10, 13],
+        ],
+        "item1": [
+            ["3100", 54.0, 60.0, n * 6 // 10, 13],
+            ["3152", 50.0, 40.0, n * 4 // 10, 12],
+        ],
+        "item2": [
+            ["4645", 56.0, 20.0, n // 10, 22],
+            ["3157", 52.0, 80.0, n * 4 // 10, 23],
+        ],
+        "skillOrder": [["QWE", 52.0, 90.0, n * 9 // 10], ["QEW", 50.0, 5.0, n // 20]],
+        "skill6": [["121134", 52.0, 90.0, n * 9 // 10]],
     }
+    if lane == "support":
+        quest = [[QUEST_ITEM, 52.0, 60.0, n * 6 // 10], [3869, 50.0, 40.0, n * 4 // 10]]
+        raw["supportItem"] = quest
+        raw["item1"] = [[*row, 0] for row in quest]
     if summaries:
         raw["summary"] = {
             kind: {
@@ -128,7 +151,7 @@ def raw_payload(n: int, *, summaries: bool) -> dict:
     return raw
 
 
-def synthetic_analysis(*_args, **_kwargs):
+def synthetic_analysis(_catalog, _champion_id, lane, *_args, **_kwargs):
     report = CombinedReport(
         sections={
             "summoners": [
@@ -153,38 +176,44 @@ def synthetic_analysis(*_args, **_kwargs):
             "jungle", "Kha'Zix", ValueError("synthetic matchup unavailable")
         )
     ]
-    overall_raw = raw_payload(200_000, summaries=True)
+    overall_raw = raw_payload(200_000, summaries=True, lane=lane)
     vs_raw = {
-        "lane": raw_payload(20_000, summaries=False),
-        "top": raw_payload(20_000, summaries=False),
+        "lane": raw_payload(20_000, summaries=False, lane=lane),
+        "top": raw_payload(20_000, summaries=False, lane=lane),
     }
     return report, failures, overall_raw, vs_raw
 
 
-def filter_page(*, keystone=None, first_item=None, **_kwargs) -> dict:
-    """Stands in for Lolalytics: the overall page of one keystone or first item."""
+def filter_page(*, lane, keystone=None, first_item=None, **_kwargs) -> dict:
+    """Stands in for Lolalytics: the overall page of one keystone or first item.
+
+    The later slots of a first-item page are chosen again by a build. In the
+    third, 4645 wins most and is bought second already; 3089 is next, with fewer
+    games than twelve other items. In the fourth, 3078 wins most and the game
+    does not allow it beside 3100.
+    """
     if keystone == 8112:
         raise ValueError("synthetic keystone page unavailable")
     n = 50_000 if keystone is not None else 30_000
-    raw = raw_payload(n, summaries=False)
+    raw = raw_payload(n, summaries=False, lane=lane)
     raw["header"]["wr"] = 52.0
     for keystone_id in (8112, 8128):
         raw["runes"]["stats"][str(keystone_id)] = [[0, 0, 0]]
     raw["runes"]["stats"]["8128"] = [[100.0, 52.0, n]]
-    raw["boots"] = [
-        ["3020", 53.0, 60.0, 30_000, 14],
-        ["3158", 51.0, 30.0, 15_000, 13],
-    ]
     if first_item is not None:
         raw["item1"] = [[str(first_item), 52.0, 100.0, n, 13]]
         raw["item2"] = [
             ["4645", 56.0, 20.0, 5_000, 22],
             ["3157", 52.0, 80.0, 20_000, 23],
         ]
-    else:
-        raw["item1"] = [
-            ["3100", 54.0, 60.0, 30_000, 13],
-            ["3152", 50.0, 40.0, 20_000, 12],
+        raw["item3"] = [
+            ["4645", 65.0, 10.0, 6_000, 26],
+            ["3089", 60.0, 4.0, 2_500, 27],
+            *([str(7000 + i), 55.0, 7.0, 5_000, 26] for i in range(12)),
+        ]
+        raw["item4"] = [
+            ["3078", 62.0, 40.0, 8_000, 31],
+            ["3157", 57.0, 60.0, 12_000, 32],
         ]
     return raw
 

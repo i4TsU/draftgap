@@ -19,6 +19,8 @@ import {
   visibleLolmixSections,
 } from "../../apps/frontend/src/components/lolmix/lolmix-display";
 import { lolmixBuildView } from "../../apps/frontend/src/components/lolmix/lolmix-build";
+import { lolmixWinTableOfStep } from "../../apps/frontend/src/components/lolmix/lolmix-win-steps";
+import type { LolmixWinDecision } from "../../apps/frontend/src/api/lolmix-win-tables";
 import { lolmixRuneView } from "../../apps/frontend/src/components/lolmix/lolmix-rune-recs";
 import { lolmixRepo, requireRepositories } from "../lib/cross-repo";
 import { ownedSpawnOptions, stopOwned } from "../lib/owned-process";
@@ -187,22 +189,32 @@ function expectRuneRecommendation(value: unknown) {
   expect(parseLolmixRunePageKey(variant!.key)?.kind).toBe("win");
 }
 
-/** Every value the server sent is in the parsed block; null reads as absent. */
+/**
+ * Every value the server sent is in the parsed block. The parser leaves a null
+ * out, but it has to know the key: its result then has it as undefined.
+ */
 function expectNothingLost(sent: unknown, parsed: unknown, path: string) {
   if (sent === null) {
     expect(parsed, path).toBeUndefined();
   } else if (Array.isArray(sent)) {
     expect(parsed, path).toHaveLength(sent.length);
     sent.forEach((item, index) =>
-      expectNothingLost(item, (parsed as unknown[])[index], `${path}[${index}]`),
+      expectNothingLost(
+        item,
+        (parsed as unknown[])[index],
+        `${path}[${index}]`,
+      ),
     );
   } else if (typeof sent === "object") {
-    for (const [key, value] of Object.entries(sent as object))
+    for (const [key, value] of Object.entries(sent as object)) {
+      if (!Object.hasOwn(parsed as object, key))
+        throw new Error(`The parser does not read ${path}.${key}.`);
       expectNothingLost(
         value,
         (parsed as Record<string, unknown>)[key],
         `${path}.${key}`,
       );
+    }
   } else {
     expect(parsed, path).toBe(sent);
   }
@@ -408,6 +420,7 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     const second = build!.steps.find((step) => step.decision === "item_2")!;
     expect(second.view).toBe("first_item:3100");
     expect(second.pick.ids).toEqual([4645]);
+    expect(second.skipped).toBeUndefined();
 
     // A filter page that fails costs itself: named in the block, one warning.
     expect(tables.pages.failed).toEqual([
@@ -425,6 +438,97 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     expect(sections_requested).toEqual(sections);
     expect(warnings).toHaveLength(2);
     expect(rest).toEqual(before);
+  });
+
+  test("a later item slot lists the row a build takes and says why it is not the table's", async () => {
+    const raw = await postRaw(newClientPayload);
+    const tables = parseLolmixResponse(raw)!.win_tables!;
+    const [build] = tables.builds;
+    const ctx = {
+      dataset: undefined,
+      enemies: [],
+      championName: "",
+      floor: 2000,
+    };
+    const behind = (decision: LolmixWinDecision) => {
+      const step = build!.steps.find((item) => item.decision === decision)!;
+      return {
+        step,
+        table: lolmixWinTableOfStep(tables, step.view, decision, build, ctx)!,
+      };
+    };
+
+    // The table's own pick is in the build already, and the item taken instead
+    // has fewer games than the twelve rows a table lists.
+    const third = behind("item_3");
+    expect(third.step.pick.ids).toEqual([3089]);
+    expect(third.step.skipped).toEqual({ key: "4645", reason: "held", by: [] });
+    expect(third.table.rows.filter((row) => row.picked)).toMatchObject([
+      { key: "3089" },
+    ]);
+    expect(third.table.note).toContain("already in the build");
+
+    // The table's own pick is excluded by an item the build holds.
+    const fourth = behind("item_4");
+    expect(fourth.step.pick.ids).toEqual([3157]);
+    expect(fourth.step.skipped).toEqual({
+      key: "3078",
+      reason: "excluded",
+      by: [3100],
+    });
+    expect(fourth.table.note).toContain("does not allow it beside Item 3100");
+
+    for (const step of tables.builds.flatMap((item) => item.steps)) {
+      const listed = tables.views
+        .find((view) => view.key === step.view)!
+        .tables.find((table) => table.decision === step.decision)!
+        .rows.map((row) => row.key);
+      for (const row of [step.pick, ...step.close, step.most_picked])
+        if (row) expect(listed, step.decision).toContain(row.key);
+    }
+  });
+
+  test("a support's block has its quest item, and the parser reads all of it", async () => {
+    const support = buildLolmixAnalyzeRequest({
+      buildPick: { team: "ally", index: 0 },
+      allyTeam: [pick("157", Role.Support)],
+      opponentTeam: [pick("122", Role.Top), pick("238", Role.Middle)],
+      allyTeamComp: new Map([[Role.Support, "157"]]),
+      opponentTeamComp: new Map([
+        [Role.Top, "122"],
+        [Role.Middle, "238"],
+      ]),
+      dataset,
+    });
+    if (!support.ok) throw new Error(support.message);
+    const raw = await postRaw(support.payload);
+    const tables = parseLolmixResponse(raw)!.win_tables!;
+    expectNothingLost(raw.win_tables, tables, "win_tables");
+
+    expect(tables.notes).toContain("support_first_slot_is_quest_item");
+    expect(tables.views.map((view) => view.key)).toContain("first_item:3876");
+    const steps = tables.builds[0]!.steps;
+    expect(steps.map((step) => step.decision)).toEqual([
+      "summoners",
+      "starter",
+      "support_item",
+      "item_1",
+      "boots",
+      "item_2",
+      "item_3",
+      "skill_order",
+      "skill_start",
+    ]);
+    expect(
+      steps.find((step) => step.decision === "support_item")!.pick.ids,
+    ).toEqual([3876]);
+  });
+
+  test("the contract check notices a key the parser does not read", () => {
+    expectNothingLost({ a: null, b: 1 }, { a: undefined, b: 1 }, "block");
+    expect(() =>
+      expectNothingLost({ a: null, b: 1 }, { b: 1 }, "block"),
+    ).toThrow("block.a");
   });
 
   test("a response without the optional blocks still drives both cards from legacy sections", async () => {
