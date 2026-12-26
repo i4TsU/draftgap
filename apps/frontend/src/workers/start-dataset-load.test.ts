@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import type { DatasetWorkerMessage } from "./dataset.worker";
 import type { DatasetLoadRequest } from "./load-dataset";
-import { startDatasetLoad } from "./start-dataset-load";
+import { createLoadRunner, startDatasetLoad } from "./start-dataset-load";
 
 const request: DatasetLoadRequest = { name: "30-days", showSaved: true };
 const dataset = (version: string) => ({ version }) as Dataset;
@@ -183,5 +183,78 @@ describe("startDatasetLoad", () => {
         expect(worker.terminated).toBe(true);
         expect(shown).toEqual([]);
         expect(done).toEqual([]);
+    });
+});
+
+describe("createLoadRunner", () => {
+    function run() {
+        const loads: {
+            done: (succeeded: boolean) => void;
+            stopped: boolean;
+        }[] = [];
+        const results: boolean[] = [];
+        const runner = createLoadRunner(
+            (done) => {
+                const load = { done, stopped: false };
+                loads.push(load);
+                return () => {
+                    load.stopped = true;
+                };
+            },
+            (succeeded) => results.push(succeeded),
+        );
+        return { loads, results, ...runner };
+    }
+
+    test("runs one load at a time", () => {
+        const { loads, results, request } = run();
+        request();
+        request();
+        expect(loads).toHaveLength(1);
+
+        loads[0]!.done(true);
+        expect(results).toEqual([true]);
+
+        // The network returns after the load: check the server again.
+        request();
+        expect(loads).toHaveLength(2);
+    });
+
+    test("a network that returned during a failed load gets one more load", () => {
+        const { loads, results, request } = run();
+        request();
+        request();
+        request();
+
+        loads[0]!.done(false);
+        expect(loads).toHaveLength(2);
+        // Still loading, so the app shows no error in between.
+        expect(results).toEqual([]);
+
+        loads[1]!.done(false);
+        expect(loads).toHaveLength(2);
+        expect(results).toEqual([false]);
+    });
+
+    test("a load that worked is not repeated", () => {
+        const { loads, results, request } = run();
+        request();
+        request();
+        loads[0]!.done(true);
+
+        expect(loads).toHaveLength(1);
+        expect(results).toEqual([true]);
+        request();
+        loads[1]!.done(false);
+        expect(loads).toHaveLength(2);
+    });
+
+    test("stops the load that is running", () => {
+        const { loads, request, stop } = run();
+        request();
+        loads[0]!.done(false);
+        request();
+        stop();
+        expect(loads.map(({ stopped }) => stopped)).toEqual([false, true]);
     });
 });

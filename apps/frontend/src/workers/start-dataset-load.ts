@@ -106,3 +106,33 @@ export function startDatasetLoad(
         closeWorker();
     };
 }
+
+/**
+ * Keeps one load running at a time. Call `request` for a load now, and again
+ * when the network connection returns. A request that comes during a load is
+ * remembered: that load may have used up its tries while there was no network
+ * yet, so if it fails, one more follows. `start` gets a function to call when
+ * its load is done, and returns one that stops it.
+ */
+export function createLoadRunner(
+    start: (onDone: (succeeded: boolean) => void) => () => void,
+    onDone: (succeeded: boolean) => void,
+) {
+    let stopLoad: (() => void) | undefined;
+    let requestedAgain = false;
+
+    const request = () => {
+        if (stopLoad) {
+            requestedAgain = true;
+            return;
+        }
+        requestedAgain = false;
+        stopLoad = start((succeeded) => {
+            stopLoad = undefined;
+            if (!succeeded && requestedAgain) request();
+            else onDone(succeeded);
+        });
+    };
+
+    return { request, stop: () => stopLoad?.() };
+}

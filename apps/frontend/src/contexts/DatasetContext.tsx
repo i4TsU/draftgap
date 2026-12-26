@@ -13,49 +13,50 @@ import {
     loadDataset,
     type DatasetName,
 } from "../workers/load-dataset";
-import { startDatasetLoad } from "../workers/start-dataset-load";
+import {
+    createLoadRunner,
+    startDatasetLoad,
+} from "../workers/start-dataset-load";
 
 function createDatasetLoader(name: DatasetName) {
     const [dataset, setDataset] = createSignal<Dataset>();
     const [hasFailed, setHasFailed] = createSignal(false);
-    let stopLoad: (() => void) | undefined;
 
     // The saved copy is shown immediately and checked against the server in the
     // background, on every app load and when the network connection returns.
-    const load = () => {
-        if (stopLoad) return;
-        setHasFailed(false);
-        stopLoad = startDatasetLoad(
-            { name, showSaved: dataset() === undefined },
-            {
-                createWorker: () =>
-                    new Worker(
-                        new URL(
-                            "../workers/dataset.worker.ts",
-                            import.meta.url,
+    const { request: load, stop } = createLoadRunner(
+        (onDone) => {
+            setHasFailed(false);
+            return startDatasetLoad(
+                { name, showSaved: dataset() === undefined },
+                {
+                    createWorker: () =>
+                        new Worker(
+                            new URL(
+                                "../workers/dataset.worker.ts",
+                                import.meta.url,
+                            ),
+                            { type: "module" },
                         ),
-                        { type: "module" },
-                    ),
-                loadHere: (request, onDataset) =>
-                    loadDataset(
-                        request,
-                        browserDatasetEnvironment(),
-                        onDataset,
-                    ),
-                onDataset: (dataset) => setDataset(() => dataset),
-                onDone: (succeeded) => {
-                    stopLoad = undefined;
-                    setHasFailed(!succeeded);
+                    loadHere: (request, onDataset) =>
+                        loadDataset(
+                            request,
+                            browserDatasetEnvironment(),
+                            onDataset,
+                        ),
+                    onDataset: (dataset) => setDataset(() => dataset),
+                    onDone,
                 },
-            },
-        );
-    };
+            );
+        },
+        (succeeded) => setHasFailed(!succeeded),
+    );
 
     untrack(load);
     window.addEventListener("online", load);
     onCleanup(() => {
         window.removeEventListener("online", load);
-        stopLoad?.();
+        stop();
     });
 
     return {
