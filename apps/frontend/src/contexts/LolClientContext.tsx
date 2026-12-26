@@ -21,6 +21,7 @@ import { getRoleFromString } from "@draftgap/core/src/models/Role";
 import { Team } from "@draftgap/core/src/models/Team";
 import {
     autoSelectUpdatesView,
+    clientHoverKey,
     isReplacedByUnknownChampion,
     lcuPositionToRole,
     lcuRoleFilterDefault,
@@ -202,6 +203,13 @@ export const createLolClientContext = () => {
             const teamPicks = team === "ally" ? allyTeam : opponentTeam;
 
             const role = lcuPositionToRole(selection.assignedPosition);
+            const isKnown = (championKey: string) => {
+                const championData = dataset()?.championData;
+                return (
+                    championData === undefined ||
+                    championData[championKey] !== undefined
+                );
+            };
 
             if (selection.championId) {
                 const championKey = selection.championId.toString();
@@ -213,15 +221,13 @@ export const createLolClientContext = () => {
                     team === "ally"
                         ? champSelectSession.myTeam
                         : champSelectSession.theirTeam;
-                const championData = dataset()?.championData;
                 if (
                     isReplacedByUnknownChampion({
-                        draftKey: getPickedChampionKey(teamPicks[index]),
+                        draftKey: teamPicks[index].championKey,
+                        draftKeyIsHover: teamPicks[index].hover,
                         previousClientKey:
                             previousTeam[index]?.championId.toString(),
-                        clientKeyKnown:
-                            championData === undefined ||
-                            championData[championKey] !== undefined,
+                        clientKeyKnown: isKnown(championKey),
                     })
                 ) {
                     resetChampion(team, index);
@@ -237,13 +243,12 @@ export const createLolClientContext = () => {
 
                 return true;
             } else {
-                let championKey = undefined;
-                if (
-                    selection.championPickIntent &&
-                    selection.summonerId !== currentSummoner.summonerId
-                ) {
-                    championKey = selection.championPickIntent.toString();
-                }
+                const championKey = clientHoverKey({
+                    pickIntent: selection.championPickIntent,
+                    isLocalPlayer:
+                        selection.summonerId === currentSummoner.summonerId,
+                    isKnown,
+                });
                 const pick = teamPicks[index];
                 const hoverKey = pick.hover ? pick.championKey : undefined;
                 if (hoverKey !== championKey) {
