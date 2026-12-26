@@ -79,6 +79,41 @@ describe("win-rate notes", () => {
         ]);
     });
 
+    test("pages that failed for different reasons do not share one", () => {
+        const value = block({}, [
+            { kind: "keystone", id: 8369, reason: "not_loaded" },
+            { kind: "keystone", id: 8229, reason: "not_loaded" },
+        ]);
+        const about = (enemy_name: string, message: string) => ({
+            ...warning("keystone", message),
+            enemy_name,
+        });
+        const note = (...warnings: LolmixWarning[]) =>
+            lolmixWinNotes({ warnings, enemies: [] }, value, CTX)[0]!;
+
+        const mixed = note(
+            about("First Strike", "timed out"),
+            about("Arcane Comet", "HTTP 404"),
+        );
+        expect(mixed.text).toBe(
+            "The pages of Rune 8369, Rune 8229 games could not be used (not all for the same reason). No build for them; the keystone table is not affected.",
+        );
+        expect(mixed.title).toBe(
+            "First Strike: timed out\nArcane Comet: HTTP 404",
+        );
+        // The second page came and was not usable: there is no warning for it.
+        const one = note(about("First Strike", "timed out"));
+        expect(one.text).toContain("(not all for the same reason)");
+        expect(one.title).toBe("First Strike: timed out");
+
+        const both = note(
+            about("First Strike", "timed out"),
+            about("Arcane Comet", "timed out"),
+        );
+        expect(both.text).toContain("(timed out)");
+        expect(both.title).toBe("timed out");
+    });
+
     test("a long reason is cut in the line and whole in the title", () => {
         const long = "x".repeat(200);
         const [note] = lolmixWinNotes(

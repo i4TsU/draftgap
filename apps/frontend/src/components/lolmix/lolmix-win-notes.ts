@@ -65,12 +65,23 @@ function failedNote(
     if (names.length === 0) return;
     const messages = [...new Set(warnings.map((warning) => warning.message))];
     const first = messages[0];
+    // One reason stands for all pages only when each of them gave it; a page
+    // can also fail without a warning.
+    const shared = messages.length === 1 && warnings.length >= names.length;
     const reason =
         first === undefined
             ? ""
-            : first.length > REASON_MAX_LENGTH
-              ? ` (${first.slice(0, REASON_MAX_LENGTH).trimEnd()}…)`
-              : ` (${first})`;
+            : !shared
+              ? " (not all for the same reason)"
+              : first.length > REASON_MAX_LENGTH
+                ? ` (${first.slice(0, REASON_MAX_LENGTH).trimEnd()}…)`
+                : ` (${first})`;
+    // Which page each message is about.
+    const details = warnings.map((warning) =>
+        shared || !warning.enemy_name
+            ? warning.message
+            : `${warning.enemy_name}: ${warning.message}`,
+    );
     const one = names.length === 1;
     const subject = `The ${one ? "page" : "pages"} of ${names.join(", ")} games could not be used${reason}.`;
     const effect =
@@ -82,7 +93,8 @@ function failedNote(
     return {
         key: `failed/${kind}`,
         text: `${subject} ${effect}`,
-        title: messages.length > 0 ? messages.join("\n") : undefined,
+        title:
+            details.length > 0 ? [...new Set(details)].join("\n") : undefined,
     };
 }
 
