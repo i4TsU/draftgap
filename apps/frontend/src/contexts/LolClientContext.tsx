@@ -592,6 +592,7 @@ export const createLolClientContext = () => {
         const update = async () => {
             if (!integrationActive || generation !== integrationGeneration)
                 return;
+            let sessionApplied = false;
             try {
                 if (!hasCurrentSummoner()) {
                     const summoner = await getCurrentSummoner();
@@ -629,16 +630,24 @@ export const createLolClientContext = () => {
                             clientState() !== ClientState.InChampSelect,
                         );
                         setClientState(ClientState.InChampSelect);
+                        sessionApplied = true;
                     });
                 }
                 setClientError(undefined);
             } catch (e) {
                 if (!integrationActive || generation !== integrationGeneration)
                     return;
-                endChampSelectSync();
-                setClientState(ClientState.NotFound);
+                if (sessionApplied) {
+                    // The client answered and the draft holds its session.
+                    // What threw is a part of the app that shows it, and going
+                    // to "Not Connected" would reset the draft for nothing.
+                    console.error("Showing the champ select session", e);
+                } else {
+                    endChampSelectSync();
+                    setClientState(ClientState.NotFound);
 
-                setClientError((e as any).toString());
+                    setClientError((e as any).toString());
+                }
             }
 
             if (!integrationActive || generation !== integrationGeneration)
