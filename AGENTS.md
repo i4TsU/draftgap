@@ -192,29 +192,41 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   shows.
 - The win-rate panel leads with the win-rate difference and keeps the server's
   order and picks. A rare item with a big difference stays; its games, share
-  and margin stand beside it at every width. Do not add filters or ranking in
-  the app.
+  and margin stand beside it at every width. Only the small alternatives beside
+  a step's pick are drawn without their margin; it is in their tooltip and in
+  the table behind the step. Do not add filters or ranking in the app.
 - Logic is in plain modules in `apps/frontend/src/components/lolmix/` with Bun
   tests beside them: `lolmix-win.ts` (numbers, words, names, tables, keystones,
   rune page), `lolmix-win-steps.ts` (build steps and their tables),
   `lolmix-win-lobby.ts` (shifts against this lobby), `lolmix-win-notes.ts`
   (failed pages and notes), `lolmix-layout.ts` (which block stands where per
   stage). The `LolmixWin*.tsx` files only draw.
-- All wording is in those modules. It says what the pages show ("wins most",
-  "tied", "most picked", "low sample"), never "best" or "because"; tests hold
-  that.
-- A step's pick can differ from the pick of the table behind it: an item the
-  build already holds is no option in a later slot. The table then tags the
-  build's row and says why (`lolmixWinTableOfStep`).
+- Every word about a number, a pick, a baseline or a failure is in those
+  modules. The components own only fixed labels: headings, column heads, the
+  legend of the rune page and the tooltips that explain a drawing. The wording
+  says what the pages show ("wins most", "tied", "most picked", "low sample"),
+  never "best" or "because"; tests hold that for the steps and the tables.
+- A step's pick can differ from the pick of the table behind it: items the
+  build already holds are no options in a later slot. The table then tags the
+  build's row and says why (`lolmixWinTableOfStep`). The reason is the server's
+  (`skipped`); do not guess it here. A table's pick that is not in the build can
+  be a legal item, so only `excluded` may say that the game forbids it.
+- "Tied" beside a step's pick means tied with that pick (`close` of a step,
+  `pick_ties` of a table). In a table it means tied with the highest row (the
+  table's `close`), which can include a row that the pick clearly beats.
 - A tied pick says whether it has the highest difference ("wins most · tied")
   or was taken over a higher row for its games ("tied · more games", "tied ·
   most picked"). "most played" is not used beside "most picked": it named
   another row and read as a contradiction.
 - The ticks under a step's pick (`lolmixWinStrip`) are its table in one
   element: one tick per option at its difference, taller with more games.
-  Low sample rows, marked rows and items the build already has are left out.
-- The lobby section shows `LOLMIX_WIN_LOBBY_ROWS` options over all decisions,
-  the shown build's first, and the rest behind one control.
+  Marked rows and items the build already has are left out, and so are low
+  sample rows, unless no option has enough games: then all of them are drawn.
+- The lobby section shows `LOLMIX_WIN_LOBBY_ROWS` options over all decisions and
+  the rest behind one control. Those of the shown build with a shift of half a
+  point or more (`LOLMIX_WIN_LOBBY_BUILD_SHIFT`) get a place first, then the
+  clearest shifts, whoever takes them. Within a decision the build's option
+  stands first.
 - Skill order and first levels can point at different skills. They are two
   separate tables, and the panel says so.
 - The LoLMix query holds a `LolmixQueryValue` (`lolmix-refresh.ts`), a class
