@@ -20,8 +20,9 @@ The scripts find DraftGap relative to themselves, so they work from any shell
 directory. Do not copy `.venv`, `node_modules`, credentials, browser cookies,
 raw fixtures or local `.codex` settings between machines.
 
-Use Bun **1.3.6** (the workspace package-manager version), Python **3.12**
-(LoLMix's `.python-version`) and `uv`. From DraftGap:
+Use Bun **1.3.6** (the workspace package-manager version), `uv`, and Python
+**3.10 or later** (`requires-python` in LoLMix's `pyproject.toml`). LoLMix pins
+no exact Python version, so `uv` chooses the interpreter. From DraftGap:
 
 ```sh
 bun run --bun setup:all
