@@ -260,6 +260,27 @@ describe("the keystone choice", () => {
         expect(pages[1]!.tabNote).toBe("50% · players win more");
     });
 
+    test("several keystones whose players win more each get their numbers", () => {
+        const { keystones } = view(
+            twoPages(),
+            decision("contested", "lean", [
+                key(8008, 0.6, "default"),
+                key(8437, 0.15, "stronger", { level: 0.035, total: 0.019 }),
+                key(8021, 0.12, "stronger", { level: 0.03, total: 0.017 }),
+            ]),
+        );
+        const { text, title } = keystones!.headline!;
+        expect(text).toBe(
+            "Key 8437 and Key 8021 are less common, but their players win more",
+        );
+        expect(title).toContain(
+            "Key 8437 compared with Key 8008: win-rate gap over all games +3.5 points",
+        );
+        expect(title).toContain(
+            "Key 8021 compared with Key 8008: win-rate gap over all games +3.0 points",
+        );
+    });
+
     test("win rates that point the other way are not put behind it", () => {
         const { keystones } = view(
             twoPages(),

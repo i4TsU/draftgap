@@ -234,7 +234,16 @@ function keystoneHeadline(
             tone: "up",
             shape: divided,
             text: `${joinNames(lead.map(nameOf))} ${several ? "are" : "is"} less common, but ${several ? "their" : "its"} players win more${numbers}`,
-            title: `${standardComparison(lead[0]!, nameOf(standard))} ${VERDICTS.contested}`,
+            title: [
+                ...lead.map((option) =>
+                    standardComparison(
+                        option,
+                        nameOf(standard),
+                        several ? nameOf(option) : undefined,
+                    ),
+                ),
+                VERDICTS.contested,
+            ].join(" "),
         };
     }
 
@@ -297,13 +306,18 @@ export function lolmixStandingConclusion(
 }
 
 // The numbers behind a comparison. `level` is the full gap; the server counts
-// half of it, and adds how the gap moves against these enemies.
+// half of it, and adds how the gap moves against these enemies. `subject` is
+// whose gap it is, for a sentence about more than one keystone.
 export function lolmixAdvantageTitle(
     advantage: LolmixRuneGap | undefined,
     versus: string,
+    subject?: string,
 ) {
+    const start = subject
+        ? `${subject} compared with ${versus}`
+        : `Compared with ${versus}`;
     if (advantage?.level === undefined && advantage?.total === undefined)
-        return `Compared with ${versus}`;
+        return start;
     const parts = [
         advantage.level === undefined
             ? undefined
@@ -315,13 +329,18 @@ export function lolmixAdvantageTitle(
             ? undefined
             : `together ${points(advantage.total)}`,
     ].filter(Boolean);
-    return `Compared with ${versus}: ${parts.join("; ")}.`;
+    return `${start}: ${parts.join("; ")}.`;
 }
 
-function standardComparison(option: LolmixRuneKeystoneOption, versus: string) {
+function standardComparison(
+    option: LolmixRuneKeystoneOption,
+    versus: string,
+    subject?: string,
+) {
     return lolmixAdvantageTitle(
         { level: option.level, draft: option.draft, total: option.total },
         versus,
+        subject,
     );
 }
 
