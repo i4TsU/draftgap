@@ -1,4 +1,12 @@
-import { Component, Index, JSX, Match, Show, Switch } from "solid-js";
+import {
+    Component,
+    Index,
+    JSX,
+    Match,
+    Show,
+    Switch,
+    createSignal,
+} from "solid-js";
 import { cn } from "../../utils/style";
 import {
     ItemIcon,
@@ -209,45 +217,43 @@ export const WinGamesShare: Component<{
 );
 
 // A rune, tree or shard as one element. The panel draws some sixty of them.
-// One without a known icon is a lettered tile, like an unknown item. The
-// element is kept when a new response puts another rune in its place, so a
-// loaded image undoes what a failed one before it did.
+// One without a known icon, or whose image does not load, is a lettered tile,
+// like an unknown item; the tile keeps the ring of a rune the build takes. A new
+// response can put another rune in the same place, whose image is tried again.
 export const WinRuneIcon: Component<{
     src: string | undefined;
     name: string;
     class?: string;
     style?: JSX.CSSProperties;
-}> = (props) => (
-    <Show
-        when={props.src}
-        fallback={
-            <span
-                class={cn(
-                    "inline-grid shrink-0 place-items-center rounded-full bg-neutral-800 text-[9px] font-bold uppercase leading-none text-neutral-300",
-                    props.class,
-                )}
+}> = (props) => {
+    const [failedSrc, setFailedSrc] = createSignal<string>();
+    return (
+        <Show
+            when={props.src !== failedSrc() && props.src}
+            fallback={
+                <span
+                    class={cn(
+                        "inline-grid shrink-0 place-items-center rounded-full bg-neutral-800 text-[9px] font-bold uppercase leading-none text-neutral-300",
+                        props.class,
+                    )}
+                    style={props.style}
+                    title={props.name}
+                >
+                    {initials(props.name)}
+                </span>
+            }
+        >
+            <img
+                src={props.src}
+                alt={props.name}
+                loading="lazy"
+                class={cn("shrink-0 rounded-full object-contain", props.class)}
                 style={props.style}
-                title={props.name}
-            >
-                {initials(props.name)}
-            </span>
-        }
-    >
-        <img
-            src={props.src}
-            alt={props.name}
-            loading="lazy"
-            class={cn("shrink-0 rounded-full object-contain", props.class)}
-            style={props.style}
-            onError={(event) => {
-                event.currentTarget.style.visibility = "hidden";
-            }}
-            onLoad={(event) => {
-                event.currentTarget.style.visibility = "";
-            }}
-        />
-    </Show>
-);
+                onError={() => setFailedSrc(props.src)}
+            />
+        </Show>
+    );
+};
 
 const RUNE_SIZE: Record<IconSize, string> = {
     xs: "h-4 w-4",
