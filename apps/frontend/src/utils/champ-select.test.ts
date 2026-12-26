@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Role } from "@draftgap/core/src/models/Role";
 import {
     autoSelectUpdatesView,
+    isReplacedByUnknownChampion,
     lcuPositionToRole,
     isRoleFilterUserChoiceActive,
     lcuRoleFilterDefault,
@@ -40,6 +41,35 @@ describe("view changes driven by the draft", () => {
         expect(shouldOpenAnalysisOnDraftFinished({ type: "builds" })).toBe(
             false,
         );
+    });
+});
+
+describe("isReplacedByUnknownChampion", () => {
+    const clicked = {
+        draftKey: "157",
+        previousClientKey: "157",
+        clientKeyKnown: false,
+    };
+
+    test("empties a slot whose player moved on to a champion the dataset lacks", () => {
+        expect(isReplacedByUnknownChampion(clicked)).toBe(true);
+        // A champion the draft can show replaces the old one by itself.
+        expect(
+            isReplacedByUnknownChampion({ ...clicked, clientKeyKnown: true }),
+        ).toBe(false);
+    });
+
+    test("leaves an empty slot and a stand-in chosen by hand alone", () => {
+        expect(
+            isReplacedByUnknownChampion({ ...clicked, draftKey: undefined }),
+        ).toBe(false);
+        expect(
+            isReplacedByUnknownChampion({
+                ...clicked,
+                draftKey: "238",
+                previousClientKey: "950",
+            }),
+        ).toBe(false);
     });
 });
 

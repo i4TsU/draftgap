@@ -21,6 +21,7 @@ import { getRoleFromString } from "@draftgap/core/src/models/Role";
 import { Team } from "@draftgap/core/src/models/Team";
 import {
     autoSelectUpdatesView,
+    isReplacedByUnknownChampion,
     lcuPositionToRole,
     lcuRoleFilterDefault,
 } from "../utils/champ-select";
@@ -42,6 +43,7 @@ import {
     type GameStageOverride,
     type UnlockedClientPicks,
 } from "../components/lolmix/lolmix-stage";
+import { useDataset } from "./DatasetContext";
 import { useDraftView } from "./DraftViewContext";
 import { useBuild } from "./BuildContext";
 import { useDraftFilters } from "./DraftFiltersContext";
@@ -116,9 +118,11 @@ export type ClientState = (typeof ClientState)[keyof typeof ClientState];
 
 export const createLolClientContext = () => {
     const { isDesktop } = useMedia();
+    const { dataset } = useDataset();
     const {
         pickChampion,
         hoverChampion,
+        resetChampion,
         select,
         resetAll,
         allyTeam,
@@ -202,6 +206,25 @@ export const createLolClientContext = () => {
             if (selection.championId) {
                 const championKey = selection.championId.toString();
                 if (getPickedChampionKey(teamPicks[index]) === championKey) {
+                    return false;
+                }
+                // The store still holds the poll before this one.
+                const previousTeam =
+                    team === "ally"
+                        ? champSelectSession.myTeam
+                        : champSelectSession.theirTeam;
+                const championData = dataset()?.championData;
+                if (
+                    isReplacedByUnknownChampion({
+                        draftKey: getPickedChampionKey(teamPicks[index]),
+                        previousClientKey:
+                            previousTeam[index]?.championId.toString(),
+                        clientKeyKnown:
+                            championData === undefined ||
+                            championData[championKey] !== undefined,
+                    })
+                ) {
+                    resetChampion(team, index);
                     return false;
                 }
                 const resetFilters =
