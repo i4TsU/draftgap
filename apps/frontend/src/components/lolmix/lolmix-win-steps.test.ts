@@ -412,6 +412,28 @@ describe("the table behind a step", () => {
         expect(model.rows[0]!.tags[0]!.label).toBe("wins most");
     });
 
+    test("only the table behind a step says that the build takes a row", () => {
+        const title = (
+            viewKey: string,
+            decision: LolmixWinDecision,
+            build?: LolmixWinBuild,
+        ) =>
+            lolmixWinTableOfStep(BLOCK, viewKey, decision, build, CTX)!
+                .rows.find((r) => r.picked)!
+                .tags.map((tag) => tag.title)
+                .join("\n");
+        expect(title("first_item:1", "item_2", BUILD)).toStartWith(
+            "The build takes this row. A clear gap",
+        );
+        expect(title("first_item:1", "item_3", BUILD)).toStartWith(
+            "The build takes this row. A clear gap",
+        );
+        // Opened beside the build's step, and with no build at all.
+        for (const build of [BUILD, undefined]) {
+            expect(title("all", "item_2", build)).not.toContain("build takes");
+        }
+    });
+
     test("an item the build holds is not its pick in a later slot", () => {
         const model = tableOf("first_item:1", "item_3");
         expect(model.rows.map((r) => r.picked)).toEqual([false, true, false]);

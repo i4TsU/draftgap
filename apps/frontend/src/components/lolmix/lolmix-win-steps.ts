@@ -310,6 +310,23 @@ export function lolmixWinSteps(
     });
 }
 
+// Says on the tag of the row a build takes that the build takes it. That tag is
+// the first one of the picked row.
+function withPickTitle(
+    model: LolmixWinTableModel,
+    reason: (title: string) => string,
+): LolmixWinTableModel {
+    return {
+        ...model,
+        rows: model.rows.map((row) => {
+            const [tag, ...others] = row.tags;
+            if (!row.picked || !tag) return row;
+            const title = `The build takes this row. ${reason(tag.title)}`;
+            return { ...row, tags: [{ ...tag, title }, ...others] };
+        }),
+    };
+}
+
 // The pick is the same, but the table ranks it against an item the build
 // already has. The step does not, so the pick's tag says what the step says
 // and the held row what it is.
@@ -323,7 +340,9 @@ function withoutHeldRows(
         tag.kind === "tied" || tag.kind === "most-picked";
     const isHeld = (row: LolmixWinTableModel["rows"][number]) =>
         !row.picked && earlier.has(row.key) && row.tags.some(compared);
-    if (!model.rows.some(isHeld)) return model;
+    if (!model.rows.some(isHeld)) {
+        return withPickTitle(model, (title) => title);
+    }
     const { text, title } = reasonOf(
         step,
         mostPickedKey(step) === step.pick.key,
@@ -441,45 +460,36 @@ export function lolmixWinTableOfStep(
     const listed = table.rows.some((row) => row.key === step.pick.key);
     // With the build's row as its pick, so that tags and folding follow it.
     // A row that is not listed leaves the table without a pick.
-    const model = lolmixWinTableModel(
-        { ...table, pick: step.pick.key, pick_reason: undefined },
-        view,
-        ctx,
-        new Set([own.key]),
+    const mostPicked = mostPickedKey(step) === step.pick.key;
+    const model = withPickTitle(
+        lolmixWinTableModel(
+            { ...table, pick: step.pick.key, pick_reason: undefined },
+            view,
+            ctx,
+            new Set([own.key]),
+        ),
+        () => reasonOf(step, mostPicked, true, ctx).title,
     );
     return {
         ...model,
         note: listed
             ? words.note
             : `${words.note} That row is not in this list.`,
-        rows: model.rows.map((row) => {
-            if (row.key === own.key) {
-                return {
-                    ...row,
-                    tags: [
-                        {
-                            kind: "tied" as const,
-                            label: words.label,
-                            title: `The table's own pick. ${words.note}`,
-                        },
-                        ...row.tags,
-                    ],
-                };
-            }
-            if (!row.picked) return row;
-            // The first tag of a picked row is that of the pick.
-            const [tag, ...others] = row.tags;
-            return {
-                ...row,
-                tags: [
-                    {
-                        ...tag!,
-                        title: `The build takes this row. ${reasonOf(step, mostPickedKey(step) === step.pick.key, true, ctx).title}`,
-                    },
-                    ...others,
-                ],
-            };
-        }),
+        rows: model.rows.map((row) =>
+            row.key === own.key
+                ? {
+                      ...row,
+                      tags: [
+                          {
+                              kind: "tied" as const,
+                              label: words.label,
+                              title: `The table's own pick. ${words.note}`,
+                          },
+                          ...row.tags,
+                      ],
+                  }
+                : row,
+        ),
     };
 }
 

@@ -210,8 +210,10 @@ export function lolmixWinPickReason(
 }
 
 /**
- * The tag of the row a build takes. The most picked row of a table without
- * one row above the floor is no finding, so it gets the low-sample tag.
+ * The tag of a table's own pick. It does not say that a build takes the row: a
+ * table is also opened to compare with, or without any build. The table behind
+ * a step adds that (lolmixWinTableOfStep). The most picked row of a table
+ * without one row above the floor is no finding, so it gets the low-sample tag.
  */
 function pickTag(
     reason: LolmixWinPickReason | undefined,
@@ -222,7 +224,7 @@ function pickTag(
     return {
         kind: reason === "no_row_above_floor" ? "low-sample" : "pick",
         label: words.label,
-        title: `A build takes this row. ${words.text}`,
+        title: words.text,
     };
 }
 
