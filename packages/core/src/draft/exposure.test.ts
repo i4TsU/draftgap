@@ -266,9 +266,110 @@ describe("getCounterExposure", () => {
                 pickShare: expect.closeTo(200_000 / 1_102_000, 9),
             },
         ]);
-        expect(exposure.counters.length).toBeLessThanOrEqual(
-            MAX_COUNTERS_SHOWN,
+    });
+
+    test("names the lowest answers up to the limit, the worst first", () => {
+        // Five answers the candidate loses to and one it beats, with so many
+        // games that the estimates are the effects.
+        const effects: Record<string, number> = {
+            a1: -10,
+            a2: -50,
+            a3: -30,
+            a4: -20,
+            a5: -40,
+            up: 15,
+        };
+        const dataset = syntheticDataset({
+            champions: [
+                { key: "candidate", games: { [Role.Top]: 100_000 } },
+                ...Object.keys(effects).map((key) => ({
+                    key,
+                    games: { [Role.Top]: 100_000 },
+                })),
+            ],
+            pairGames: (_, __, kind) => (kind === "matchup" ? 1_000_000 : 0),
+            effect: (a, b) => (a.key === "candidate" ? effects[b.key]! : 0),
+        });
+        const exposure = getCounterExposure(
+            dataset,
+            "candidate",
+            Role.Top,
+            Role.Top,
         );
+        expect(exposure.answers).toBe(6);
+        expect(MAX_COUNTERS_SHOWN).toBeLessThan(5);
+        expect(exposure.counters.map((c) => c.championKey)).toEqual(
+            ["a2", "a5", "a3", "a4", "a1"].slice(0, MAX_COUNTERS_SHOWN),
+        );
+        expect(exposure.counters.map((c) => Math.round(c.rating))).toEqual(
+            [-50, -40, -30, -20, -10].slice(0, MAX_COUNTERS_SHOWN),
+        );
+    });
+
+    test("the error of an answer: the larger page view, at the win rate the base rates predict", () => {
+        // A 62% candidate against one answer at 45%. The base rates predict
+        // odds of (0.62 / 0.38) / (0.45 / 0.55) for the candidate. The pages
+        // hold 6000 and 2000 games of the pair, 4000 averaged; in both the
+        // candidate wins 65% on its own page and 68% on the answer's.
+        const rating = (winrate: number) =>
+            RATING_PER_LOGIT * Math.log(winrate / (1 - winrate));
+        const expectedRating = rating(0.62) - rating(0.45);
+        const odds = (0.62 / 0.38) * (0.55 / 0.45);
+        const p = odds / (1 + odds);
+        const kept = 4000 / (4000 + LANE_PRIOR);
+        const sd =
+            2 *
+            RATING_PER_LOGIT *
+            Math.sqrt(
+                kept ** 2 / (4 * p * (1 - p) * 6000) +
+                    (1 - kept) ** 2 / LANE_PRIOR,
+            );
+        // The lowest quarter of one normal: mean - sd * pdf(z) / 0.25 at the
+        // quartile z = -0.6744898.
+        const tailOf = (mean: number) =>
+            mean - (sd * normalPdf(-0.6744898)) / EXPOSURE_TAIL;
+
+        for (const [ownPageGames, answerPageGames] of [
+            [6000, 2000],
+            [2000, 6000],
+        ] as const) {
+            const dataset = syntheticDataset({
+                champions: [
+                    { key: "candidate", games: { [Role.Top]: 100_000 } },
+                    { key: "answer", games: { [Role.Top]: 100_000 } },
+                ],
+            });
+            const own = dataset.championData.candidate!.statsByRole[Role.Top];
+            const answer = dataset.championData.answer!.statsByRole[Role.Top];
+            own.wins = 62_000;
+            answer.wins = 45_000;
+            own.matchup[Role.Top]["answer"] = {
+                championKey: "answer",
+                games: ownPageGames,
+                wins: ownPageGames * 0.65,
+            };
+            answer.matchup[Role.Top]["candidate"] = {
+                championKey: "candidate",
+                games: answerPageGames,
+                wins: answerPageGames * 0.32,
+            };
+            // The candidate's wins on both pages, halved.
+            const wins = (ownPageGames * 0.65 + answerPageGames * 0.68) / 2;
+            const mean =
+                rating((wins + LANE_PRIOR * p) / (4000 + LANE_PRIOR)) -
+                expectedRating;
+
+            const exposure = getCounterExposure(
+                dataset,
+                "candidate",
+                Role.Top,
+                Role.Top,
+            );
+            expect(exposure.answers).toBe(1);
+            expect(exposure.dataShare).toBeCloseTo(kept, 12);
+            expect(exposure.mean).toBeCloseTo(mean, 9);
+            expect(exposure.tailMean!).toBeCloseTo(tailOf(mean), 3);
+        }
     });
 
     test("with rank offsets the data share is taken against the centred prior", () => {

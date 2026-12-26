@@ -361,6 +361,100 @@ describe("suggestion evidence", () => {
         expect(find("other", Role.Middle).roleShare).toBe(0);
         expect(find("other", Role.Middle).pickShare).toBe(0);
     });
+
+    test("both shares are of the 30-day games, and role share counts the roles the team has filled", () => {
+        const full = syntheticDataset({
+            champions: [
+                {
+                    key: "main",
+                    games: { [Role.Top]: 9000, [Role.Jungle]: 1000 },
+                },
+                { key: "other", games: { [Role.Jungle]: 3000 } },
+                { key: "ally", games: { [Role.Top]: 5000 } },
+            ],
+        });
+        // The current patch splits its games differently.
+        const current = syntheticDataset({
+            champions: [
+                {
+                    key: "main",
+                    games: { [Role.Top]: 2000, [Role.Jungle]: 800 },
+                },
+                { key: "other", games: { [Role.Jungle]: 200 } },
+                { key: "ally", games: { [Role.Top]: 1000 } },
+            ],
+        });
+        // Top, the role "main" is mostly played in, is taken by an ally.
+        const suggestions = getSuggestions(
+            current,
+            full,
+            new Map([[Role.Top, "ally"]]),
+            new Map(),
+            config(),
+        );
+        const find = (championKey: string, role: Role) =>
+            suggestions.find(
+                (s) => s.championKey === championKey && s.role === role,
+            )!.evidence!;
+
+        expect(suggestions.some((s) => s.role === Role.Top)).toBe(false);
+        expect(find("main", Role.Jungle).games).toBe(1000);
+        expect(find("main", Role.Jungle).roleShare).toBeCloseTo(0.1, 12);
+        expect(find("main", Role.Jungle).pickShare).toBeCloseTo(0.25, 12);
+        expect(find("other", Role.Jungle).roleShare).toBe(1);
+        expect(find("other", Role.Jungle).pickShare).toBeCloseTo(0.75, 12);
+    });
+});
+
+describe("the minimum-games filter", () => {
+    // The setting is games per week; the dataset holds 30 days, so 1000 a
+    // week is 4285.7 games there.
+    const full = syntheticDataset({
+        champions: [
+            { key: "under", games: { [Role.Top]: 4285 } },
+            { key: "over", games: { [Role.Top]: 4286, [Role.Jungle]: 1500 } },
+            {
+                key: "plenty",
+                games: { [Role.Top]: 60_000, [Role.Jungle]: 30_000 },
+            },
+        ],
+    });
+    // The current patch has a third of the games; the filter does not read
+    // it.
+    const current = syntheticDataset({
+        champions: [
+            { key: "under", games: { [Role.Top]: 1400 } },
+            { key: "over", games: { [Role.Top]: 1400, [Role.Jungle]: 500 } },
+            {
+                key: "plenty",
+                games: { [Role.Top]: 20_000, [Role.Jungle]: 10_000 },
+            },
+        ],
+    });
+    const listed = (minGames: number) =>
+        getSuggestions(current, full, new Map(), new Map(), {
+            ...config(),
+            minGames,
+        })
+            .map((s) => `${s.championKey}:${s.role}`)
+            .sort();
+
+    test("keeps a champion-role with that many 30-day games a week, role by role", () => {
+        expect(listed(1000)).toEqual(
+            [
+                `over:${Role.Top}`,
+                `plenty:${Role.Jungle}`,
+                `plenty:${Role.Top}`,
+            ].sort(),
+        );
+        // 1500 games in 30 days are 350 a week.
+        expect(listed(350)).toContain(`over:${Role.Jungle}`);
+        expect(listed(351)).not.toContain(`over:${Role.Jungle}`);
+    });
+
+    test("at zero every champion is listed in every open role", () => {
+        expect(listed(0)).toHaveLength(15);
+    });
 });
 
 describe("what the error of a pair is built from", () => {
@@ -443,6 +537,91 @@ describe("what the error of a pair is built from", () => {
                 (2 * RATING_PER_LOGIT) ** 2 / (2000 + prior),
                 8,
             );
+        }
+    });
+
+    // A 60% top laner with a support whose own rate is `partnerRate`: its
+    // ally (duo) or its enemy (matchup). The two pages of the pair hold
+    // different games, and the base rates predict a win rate away from 50%.
+    // The error does not depend on the wins in the two cells.
+    function unevenPair(
+        kind: "duo" | "matchup",
+        partnerRate: number,
+        ownPageGames: number,
+        partnerPageGames: number,
+    ) {
+        const dataset = syntheticDataset({
+            champions: [
+                { key: "candidate", games: { [Role.Top]: 50_000 } },
+                { key: "filler", games: { [Role.Top]: 50_000 } },
+                { key: "partner", games: { [Role.Support]: 50_000 } },
+            ],
+        });
+        const own = dataset.championData.candidate!.statsByRole[Role.Top];
+        const partner = dataset.championData.partner!.statsByRole[Role.Support];
+        own.wins = 50_000 * 0.6;
+        partner.wins = 50_000 * partnerRate;
+        const table = kind === "duo" ? "synergy" : "matchup";
+        own[table][Role.Support]["partner"] = {
+            championKey: "partner",
+            games: ownPageGames,
+            wins: ownPageGames * 0.6,
+        };
+        partner[table][Role.Top]["candidate"] = {
+            championKey: "candidate",
+            games: partnerPageGames,
+            wins: partnerPageGames * 0.5,
+        };
+        const others = new Map([[Role.Support, "partner"]]);
+        return getSuggestions(
+            dataset,
+            dataset,
+            kind === "duo" ? others : new Map(),
+            kind === "duo" ? new Map() : others,
+            config("medium", true),
+        ).find((s) => s.championKey === "candidate" && s.role === Role.Top)!
+            .evidence!;
+    }
+
+    test("a matchup's sampling part is taken at the win rate the base rates predict", () => {
+        const prior = getMatchupPriorGames(Role.Top, Role.Support, 1000);
+        // 60% against 45%: odds (0.6 / 0.4) / (0.45 / 0.55) = 11 / 6.
+        const p = 11 / 17;
+        // Averaged games 2000, larger view 3000.
+        const kept = 2000 / (2000 + prior);
+        const variance =
+            (2 * RATING_PER_LOGIT) ** 2 *
+            (kept ** 2 / (4 * p * (1 - p) * 3000) + (1 - kept) ** 2 / prior);
+        for (const [own, other] of [
+            [3000, 1000],
+            [1000, 3000],
+        ] as const) {
+            const evidence = unevenPair("matchup", 0.45, own, other);
+            expect(evidence.errorSd ** 2).toBeCloseTo(variance, 8);
+        }
+    });
+
+    test("a duo's error is built the same way: the larger page view, the predicted win rate", () => {
+        const prior = getDuoPriorGames(Role.Top, Role.Support, 1000);
+        // 60% with 52%: odds (0.6 / 0.4) * (0.52 / 0.48) = 13 / 8.
+        const p = 13 / 21;
+        // Averaged games 3000, larger view 5000.
+        const kept = 3000 / (3000 + prior);
+        const variance =
+            (2 * RATING_PER_LOGIT) ** 2 *
+            (kept ** 2 / (4 * p * (1 - p) * 5000) + (1 - kept) ** 2 / prior);
+        for (const [own, other] of [
+            [5000, 1000],
+            [1000, 5000],
+        ] as const) {
+            const evidence = unevenPair("duo", 0.52, own, other);
+            expect(evidence.errorSd ** 2).toBeCloseTo(variance, 8);
+            expect(evidence.thinTerm).toMatchObject({
+                kind: "duo",
+                championKey: "partner",
+                games: 3000,
+                priorGames: prior,
+            });
         }
     });
 });
