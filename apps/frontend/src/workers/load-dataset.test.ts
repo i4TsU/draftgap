@@ -100,11 +100,14 @@ function setup({
         fetch: async (url: string) => {
             state.requests.push(url);
             const response = responses[state.requests.length - 1]!();
-            const json = response.json.bind(response);
-            response.json = () => {
-                state.parses++;
-                return json();
-            };
+            const body = response.body;
+            if (body) {
+                const pipeThrough = body.pipeThrough.bind(body);
+                body.pipeThrough = (...args) => {
+                    state.parses++;
+                    return pipeThrough(...args);
+                };
+            }
             return response;
         },
         wait: async (ms: number) => {
@@ -288,6 +291,103 @@ describe("loadDataset", () => {
 
         expect(await load()).toBe(true);
         expect(state.shown.map((d) => d.version)).toEqual(["new"]);
+    });
+
+    describe("a download that receives nothing", () => {
+        // Like fetch: the signal ends the request, and the body that is being
+        // read. `silences` are the waits before each part of the file.
+        const respondSlowly =
+            (silences: (number | "never")[]) => (signal: AbortSignal) => {
+                const text = JSON.stringify(publishedDataset("slow"));
+                const size = Math.ceil(text.length / silences.length);
+                const parts = silences.map((silence, i) => ({
+                    silence,
+                    bytes: new TextEncoder().encode(
+                        text.slice(i * size, (i + 1) * size),
+                    ),
+                }));
+                return new Response(
+                    new ReadableStream({
+                        start: (stream) =>
+                            signal.addEventListener("abort", () =>
+                                stream.error(signal.reason),
+                            ),
+                        pull: async (stream) => {
+                            const part = parts.shift();
+                            if (!part) return stream.close();
+                            if (part.silence === "never")
+                                return new Promise(() => {});
+                            await Bun.sleep(part.silence);
+                            if (!signal.aborted) stream.enqueue(part.bytes);
+                        },
+                    }),
+                );
+            };
+        const neverAnswers = (signal: AbortSignal) =>
+            new Promise<Response>((_, reject) =>
+                signal.addEventListener("abort", () => reject(signal.reason)),
+            );
+
+        function setupStalling(
+            answers: ((signal: AbortSignal) => Response | Promise<Response>)[],
+            stallMs: number,
+            saved?: SavedDataset,
+        ) {
+            const { state, environment, load } = setup({
+                saved,
+                responses: [],
+            });
+            const reasons: string[] = [];
+            Object.assign(environment, {
+                stallMs,
+                fetch: async (url: string, signal: AbortSignal) => {
+                    state.requests.push(url);
+                    signal.addEventListener("abort", () =>
+                        reasons.push(signal.reason.message),
+                    );
+                    return answers[state.requests.length - 1]!(signal);
+                },
+            });
+            return { state, load, reasons };
+        }
+        const givenUp = (ms: number) =>
+            `Received nothing from ${datasetUrl(NAME)} for ${ms} ms`;
+
+        test("is given up and tried again", async () => {
+            const { state, load, reasons } = setupStalling(
+                [neverAnswers, respondSlowly([0, "never"]), file("new")],
+                10,
+            );
+
+            expect(await load()).toBe(true);
+            expect(reasons).toEqual([givenUp(10), givenUp(10)]);
+            expect(state.waits).toEqual([1000, 2000]);
+            expect(state.shown.map((d) => d.version)).toEqual(["new"]);
+        });
+
+        test("is reported as failed after the last try", async () => {
+            const { state, load, reasons } = setupStalling(
+                Array(4).fill(neverAnswers),
+                5,
+                savedDataset("old"),
+            );
+
+            expect(await load()).toBe(false);
+            expect(reasons).toEqual(Array(4).fill(givenUp(5)));
+            expect(state.shown.map((d) => d.version)).toEqual(["old"]);
+        });
+
+        test("is told from one that is only slow", async () => {
+            const { state, load, reasons } = setupStalling(
+                [respondSlowly(Array(8).fill(20))],
+                100,
+            );
+
+            expect(await load()).toBe(true);
+            expect(reasons).toEqual([]);
+            expect(state.requests).toHaveLength(1);
+            expect(state.shown.map((d) => d.version)).toEqual(["slow"]);
+        });
     });
 
     test("copies prepared in another way or from another URL are not used", async () => {
