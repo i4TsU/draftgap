@@ -4,6 +4,7 @@ import type {
     LolmixWinBuild,
     LolmixWinDecision,
     LolmixWinRow,
+    LolmixWinStep,
     LolmixWinTable,
     LolmixWinTables,
 } from "../../api/lolmix-win-tables";
@@ -93,6 +94,7 @@ const BUILD: LolmixWinBuild = {
             pick: row("3", 9000, 0.01),
             close: [],
             pick_reason: "wins_most",
+            skipped: { key: "2", reason: "held", by: [] },
         },
         {
             decision: "skill_order",
@@ -394,14 +396,101 @@ describe("the table behind a step", () => {
         );
     });
 
-    test("an item the build cannot hold beside another is explained too", () => {
-        const other = {
-            ...BUILD,
-            steps: BUILD.steps.filter((s) => s.decision !== "item_2"),
-        };
-        expect(tableOf("first_item:1", "item_3", other).note).toContain(
-            "does not allow it beside an item",
+    const third = (extra: Partial<LolmixWinStep>): LolmixWinBuild => ({
+        ...BUILD,
+        steps: BUILD.steps.map((s) =>
+            s.decision === "item_3" ? { ...s, ...extra } : s,
+        ),
+    });
+
+    test("an item the build cannot hold beside another names that item", () => {
+        const model = tableOf(
+            "first_item:1",
+            "item_3",
+            third({ skipped: { key: "2", reason: "excluded", by: [1] } }),
         );
+        expect(model.note).toBe(
+            "The build does not take Item 2 here: the game does not allow it beside Item 1. It takes Item 3, the next by the same rule.",
+        );
+        expect(model.rows[0]!.tags[0]!.label).toBe("not allowed here");
+    });
+
+    test("an item that is only chosen no more is not called forbidden", () => {
+        for (const skipped of [
+            { key: "2", reason: "chosen_again" as const, by: [] },
+            undefined,
+        ]) {
+            const model = tableOf("first_item:1", "item_3", third({ skipped }));
+            expect(model.note).toBe(
+                "The build takes Item 3 here, not Item 2: the choice is made again without the items it already has or cannot add.",
+            );
+            expect(JSON.stringify(model)).not.toContain("does not allow it");
+            expect(model.rows.map((r) => r.picked)).toEqual([
+                false,
+                true,
+                false,
+            ]);
+        }
+    });
+
+    test("without the build's row in the table no row is its pick", () => {
+        const model = tableOf(
+            "first_item:1",
+            "item_3",
+            third({ pick: row("8", 2500, 0.04) }),
+        );
+        expect(model.rows.map((r) => r.picked)).toEqual([false, false, false]);
+        expect(model.rows.flatMap((r) => r.tags.map((t) => t.kind))).toEqual([
+            "tied",
+        ]);
+        expect(model.note).toBe(
+            "The build does not take Item 2 here: it is already in the build. It takes Item 8, the next by the same rule. That row is not in this list.",
+        );
+    });
+
+    test("tags and folding follow the build when every row has few games", () => {
+        const block = {
+            ...BLOCK,
+            views: BLOCK.views.map((view) => ({
+                ...view,
+                tables: [
+                    table(
+                        "item_3",
+                        [
+                            row("2", 1200, 0.03),
+                            row("3", 900, 0.02),
+                            row("7", 500, 0.01),
+                            row("9", 300, 0),
+                        ],
+                        {
+                            pick: "2",
+                            pick_reason: "no_row_above_floor",
+                            most_picked: "2",
+                        },
+                    ),
+                ],
+            })),
+        };
+        const model = lolmixWinTableOfStep(
+            block,
+            "first_item:1",
+            "item_3",
+            third({
+                pick: row("3", 900, 0.02),
+                pick_reason: "no_row_above_floor",
+            }),
+            CTX,
+        )!;
+        expect(model.rows.map((r) => r.tags.map((t) => t.label))).toEqual([
+            ["already in the build", "most picked", "low sample"],
+            ["in the build", "low sample"],
+            ["low sample"],
+            ["low sample"],
+        ]);
+        expect(model.rows[0]!.tags[0]!.title).not.toContain("takes this row");
+        // Two rows are left to fold, and a tail starts at three.
+        expect(model.tailCount).toBe(0);
+        expect(model.rows.some((r) => r.tail)).toBe(false);
     });
 
     test("a tied row the build holds does not change the pick's words", () => {

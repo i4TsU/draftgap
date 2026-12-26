@@ -11,13 +11,14 @@ import {
     formatLolmixWinGames,
     formatLolmixWinShare,
     lolmixWinBaselineText,
+    lolmixWinIcon,
     lolmixWinNumber,
     lolmixWinPickReason,
     lolmixWinRowIdentity,
     lolmixWinRowTitle,
     lolmixWinStrip,
-    lolmixWinTableFor,
     lolmixWinTableId,
+    lolmixWinTableModel,
     lolmixWinView,
     lolmixWinViewLabel,
     lolmixWinViewTable,
@@ -364,11 +365,43 @@ function withoutHeldRows(
     };
 }
 
+// Why the build does not take the table's own pick, as the server says it, and
+// what that row's tag says. Without a reason the row may well be allowed, so
+// nothing is said about the game's rules.
+function skippedWords(
+    step: LolmixWinStep,
+    names: { own: string; taken: string },
+    ctx: LolmixWinContext,
+) {
+    const next = `It takes ${names.taken}, the next by the same rule.`;
+    switch (step.skipped?.reason) {
+        case "held":
+            return {
+                label: "already in the build",
+                note: `The build does not take ${names.own} here: it is already in the build. ${next}`,
+            };
+        case "excluded": {
+            const by = step.skipped.by
+                .map((id) => lolmixWinIcon("item", id, ctx).name)
+                .join(" and ");
+            return {
+                label: "not allowed here",
+                note: `The build does not take ${names.own} here: the game does not allow it beside ${by || "an item the build already has"}. ${next}`,
+            };
+        }
+        default:
+            return {
+                label: "pick of this table",
+                note: `The build takes ${names.taken} here, not ${names.own}: the choice is made again without the items it already has or cannot add.`,
+            };
+    }
+}
+
 /**
  * The full table behind a step. In a later slot a build can take another row
- * than the table does: an item it already holds, or one the game does not
- * allow beside it, is not an option there. The tags then follow the build, and
- * a line says why.
+ * than the table does, because the items it already holds, and those the game
+ * does not allow beside them, are no options there. The table is then drawn
+ * around the build's row, and a line says why.
  */
 export function lolmixWinTableOfStep(
     block: LolmixWinTables,
@@ -377,58 +410,74 @@ export function lolmixWinTableOfStep(
     build: LolmixWinBuild | undefined,
     ctx: LolmixWinContext,
 ): LolmixWinTableModel | undefined {
-    const model = lolmixWinTableFor(block, viewKey, decision, ctx);
+    const view = lolmixWinView(block, viewKey);
+    const table = lolmixWinViewTable(view, decision);
+    if (!view || !table) return;
     const index =
         build?.steps.findIndex(
             (step) => step.view === viewKey && step.decision === decision,
         ) ?? -1;
     const step = build?.steps[index];
-    if (!model || !build || !step) return model;
-    const own = model.rows.find((row) => row.picked);
-    const taken = model.rows.find((row) => row.key === step.pick.key);
-    if (!own || !taken) return model;
-    const earlier = new Set(
-        build.steps.slice(0, index).map((other) => other.pick.key),
-    );
-    if (own === taken) return withoutHeldRows(model, step, earlier, ctx);
+    const own = table.rows.find((row) => row.key === table.pick);
+    if (!build || !step || !own) return lolmixWinTableModel(table, view, ctx);
+    if (own.key === step.pick.key) {
+        const earlier = new Set(
+            build.steps.slice(0, index).map((other) => other.pick.key),
+        );
+        return withoutHeldRows(
+            lolmixWinTableModel(table, view, ctx),
+            step,
+            earlier,
+            ctx,
+        );
+    }
 
-    const held = earlier.has(own.key);
-    const why = held
-        ? "it is already in the build"
-        : "the game does not allow it beside an item the build already has";
+    const nameOf = (row: LolmixWinRow) =>
+        lolmixWinRowIdentity(decision, row, ctx).name;
+    const words = skippedWords(
+        step,
+        { own: nameOf(own), taken: nameOf(step.pick) },
+        ctx,
+    );
+    const listed = table.rows.some((row) => row.key === step.pick.key);
+    // With the build's row as its pick, so that tags and folding follow it.
+    // A row that is not listed leaves the table without a pick.
+    const model = lolmixWinTableModel(
+        { ...table, pick: step.pick.key, pick_reason: undefined },
+        view,
+        ctx,
+        new Set([own.key]),
+    );
     return {
         ...model,
-        note: `The build does not take ${own.name} here: ${why}. It takes ${taken.name}, the next by the same rule.`,
+        note: listed
+            ? words.note
+            : `${words.note} That row is not in this list.`,
         rows: model.rows.map((row) => {
-            if (row === own) {
+            if (row.key === own.key) {
                 return {
                     ...row,
-                    picked: false,
-                    tags: row.tags.map((tag) =>
-                        tag.kind === "pick"
-                            ? {
-                                  kind: "tied" as const,
-                                  label: held
-                                      ? "already in the build"
-                                      : tag.label,
-                                  title: `The table's own pick. The build does not take it here: ${why}.`,
-                              }
-                            : tag,
-                    ),
+                    tags: [
+                        {
+                            kind: "tied" as const,
+                            label: words.label,
+                            title: `The table's own pick. ${words.note}`,
+                        },
+                        ...row.tags,
+                    ],
                 };
             }
-            if (row !== taken) return row;
+            if (!row.picked) return row;
+            // The first tag of a picked row is that of the pick.
+            const [tag, ...others] = row.tags;
             return {
                 ...row,
-                picked: true,
-                tail: false,
                 tags: [
                     {
-                        kind: "pick" as const,
-                        label: "in the build",
+                        ...tag!,
                         title: `The build takes this row. ${reasonOf(step, mostPickedKey(step) === step.pick.key, true, ctx).title}`,
                     },
-                    ...row.tags,
+                    ...others,
                 ],
             };
         }),

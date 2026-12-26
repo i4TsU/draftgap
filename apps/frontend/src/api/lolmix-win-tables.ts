@@ -45,6 +45,13 @@ const PICK_REASONS = [
 
 export type LolmixWinPickReason = (typeof PICK_REASONS)[number];
 
+const SKIP_REASONS = ["held", "excluded", "chosen_again"] as const;
+
+// Why a step does not take the pick of its own table: the build has the item
+// already, the game does not allow it beside an item the build has, or it is an
+// option and the choice without those items falls on another row.
+export type LolmixWinSkipReason = (typeof SKIP_REASONS)[number];
+
 export type LolmixWinRow = {
     // Stable within its table: "8229", "1102_2003", "11_14", "WEQ".
     key: string;
@@ -137,6 +144,13 @@ export type LolmixWinStep = {
     // Set only when it is neither the pick nor in `close`.
     most_picked?: LolmixWinRow;
     pick_reason?: LolmixWinPickReason;
+    // The pick of the step's table, when the step takes another row.
+    skipped?: {
+        key: string;
+        reason?: LolmixWinSkipReason;
+        // "excluded" only: the items of the build that exclude it.
+        by: number[];
+    };
 };
 
 export type LolmixWinRunePage = {
@@ -411,6 +425,18 @@ function step(value: unknown): LolmixWinStep | undefined {
         close: list(record.close, row),
         most_picked: row(record.most_picked),
         pick_reason: pickReason(record.pick_reason),
+        skipped: skipped(record.skipped),
+    };
+}
+
+function skipped(value: unknown): LolmixWinStep["skipped"] {
+    const record = asRecord(value);
+    const key = str(record?.key);
+    if (!record || !key) return;
+    return {
+        key,
+        reason: SKIP_REASONS.find((reason) => reason === record.reason),
+        by: list(record.by, int),
     };
 }
 

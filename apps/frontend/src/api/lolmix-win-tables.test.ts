@@ -122,6 +122,7 @@ const block = {
                     close: [row("3157", 0.018)],
                     most_picked: row("4645", -0.01),
                     pick_reason: "tied_most_games",
+                    skipped: { key: "3100", reason: "excluded", by: [3078] },
                 },
                 {
                     decision: "skill_order",
@@ -130,6 +131,7 @@ const block = {
                     close: [],
                     most_picked: null,
                     pick_reason: "only_option",
+                    skipped: null,
                 },
             ],
         },
@@ -212,7 +214,13 @@ describe("parseLolmixWinTables", () => {
         expect(second.pick.ids).toEqual([6653]);
         expect(second.close.map((item) => item.key)).toEqual(["3157"]);
         expect(second.most_picked?.key).toBe("4645");
+        expect(second.skipped).toEqual({
+            key: "3100",
+            reason: "excluded",
+            by: [3078],
+        });
         expect(skills.pick).toMatchObject({ key: "WEQ", ids: [] });
+        expect(skills.skipped).toBeUndefined();
         expect(skills.most_picked).toBeUndefined();
         expect(parsed.pages.keystones_loaded).toEqual([8229]);
         expect(parsed.pages.failed).toEqual([
