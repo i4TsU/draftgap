@@ -90,12 +90,21 @@ in that list. Without the block, or with one that holds no readable table, the
 panel shows the rune card and the build card as before (see "What the panel
 shows" below). A keystone or first-item page that fails to load arrives as a
 warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
-`enemy_name`, and in `win_tables.pages.failed`. LoLMix waits at most six
-seconds for each of the two rounds of those pages, which keeps a page that hangs
-inside the app's own limit (`LOLMIX_REQUEST_TIMEOUT_MS`, 20 seconds). Lower that
-limit only together with LoLMix's `DETAIL_ROUND_TIMEOUT_S`. The contract test compares the
+`enemy_name`, and in `win_tables.pages.failed`. The contract test compares the
 parsed block with the raw one value by value, so a key added on the Python side
 fails it until the parser reads the key.
+
+### How long a request may take
+
+The app gives up on a request after `LOLMIX_REQUEST_TIMEOUT_MS` (20 seconds,
+the response's body included), says that it timed out and offers to try again.
+It then has none of the answer, so LoLMix stops waiting for Lolalytics
+`REQUEST_BUDGET_S` (15 seconds) after the request arrived. That one budget
+covers the ordinary pages and both rounds of filter pages; the limit of six
+seconds per round is inside it and would not be enough alone, because the
+ordinary pages come first. A matchup or filter page that is late is a warning
+and the rest is answered. A late overall page is an HTTP 504 with the type
+`upstream_timeout`. Lower the app's limit only together with that budget.
 
 ### When the app asks LoLMix
 

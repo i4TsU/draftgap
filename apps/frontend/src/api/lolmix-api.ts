@@ -23,6 +23,8 @@ export const LOLMIX_DEFAULT_HOST = "127.0.0.1";
 export const LOLMIX_DEFAULT_TIER = "all";
 export const LOLMIX_DEFAULT_PATCH = "30";
 export const LOLMIX_DEFAULT_TOP_N = 8;
+// For the whole request, the response's body included. LoLMix stops fetching
+// some seconds before this (its REQUEST_BUDGET_S), so change them together.
 export const LOLMIX_REQUEST_TIMEOUT_MS = 20_000;
 
 export const LOLMIX_RECOMMENDATION_SECTIONS = [
@@ -161,7 +163,8 @@ export type LolmixServerError = {
 
 export type LolmixClientResult =
     | { status: "success"; data: LolmixAnalyzeResponse }
-    | { status: "unavailable"; message: string }
+    // `timedOut`: the server took the request but did not answer in time.
+    | { status: "unavailable"; message: string; timedOut?: true }
     | {
           status: "validation-error";
           error: LolmixServerError;
@@ -537,16 +540,15 @@ export async function fetchLolmixRecommendations(
     payload: LolmixAnalyzeRequest,
     fetcher: LolmixFetch = fetch,
     signal?: AbortSignal,
+    timeoutMs = LOLMIX_REQUEST_TIMEOUT_MS,
 ): Promise<LolmixClientResult> {
     let response: Response;
+    let body: unknown;
     const controller = new AbortController();
     const onAbort = () => controller.abort(signal?.reason);
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) controller.abort(signal.reason);
-    const timer = setTimeout(
-        () => controller.abort(),
-        LOLMIX_REQUEST_TIMEOUT_MS,
-    );
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
         response = await withAbort(
             fetcher(endpoint, {
@@ -557,8 +559,9 @@ export async function fetchLolmixRecommendations(
                 body: JSON.stringify(payload),
                 signal: controller.signal,
             }),
-            signal,
+            controller.signal,
         );
+        body = await withAbort(readJson(response), controller.signal);
     } catch (error) {
         if (signal?.aborted) {
             throw signal.reason ?? error;
@@ -566,7 +569,8 @@ export async function fetchLolmixRecommendations(
         if (controller.signal.aborted) {
             return {
                 status: "unavailable",
-                message: `lolmix-server request timed out after ${LOLMIX_REQUEST_TIMEOUT_MS / 1000}s.`,
+                timedOut: true,
+                message: `lolmix-server request timed out after ${timeoutMs / 1000}s.`,
             };
         }
         return {
@@ -581,7 +585,6 @@ export async function fetchLolmixRecommendations(
         signal?.removeEventListener("abort", onAbort);
     }
 
-    const body = await readJson(response);
     if (!response.ok) {
         if (response.status >= 400 && response.status < 500) {
             return {
@@ -612,8 +615,7 @@ export async function fetchLolmixRecommendations(
     };
 }
 
-function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!signal) return promise;
+function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
     if (signal.aborted) {
         return Promise.reject(
             signal.reason ?? new DOMException("Aborted", "AbortError"),
