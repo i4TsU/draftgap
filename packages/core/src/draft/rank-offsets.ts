@@ -11,6 +11,16 @@ two views disagree by a constant (the "offset", sd about 0.8 percentage points
 of win rate, largest about 3). Left in, half of a candidate's offset lands in
 every one of its matchup terms, whoever the enemies are.
 
+That account of the cause, who plays the champion, is not settled. It would
+put the same constant, with the opposite sign, into the duo tables, and they
+have none: on the same dataset the two views of a duo cell agree as well as
+the centred matchup views do (0.372 against 0.375 for lane pairs and 0.367 for
+cross-role pairs, where the stored matchup views give 0.746 and 0.747; part 3
+of apps/dataset/src/draft-model-check.ts prints these). A rank label that
+follows recent results would give this pattern: it favours the page's own
+champion in a matchup and both champions of a duo alike. The fit and the
+removal are the same whichever it is.
+
 fitRankOffsets measures that constant from the dataset itself, and the
 analysis removes it from each view when the dataset carries the result
 (Dataset.rankOffsets). The fit reads the whole matchup table once, so it
@@ -36,7 +46,9 @@ export type { RankOffsets };
 // centred). true: the rank-neutral rate halfway between the champion's own
 // page and its opponents' pages (own rating - offset / 2), with every pair
 // expectation rebuilt on it. This changes champion ratings at every stage of
-// the draft and is the owner's decision; it stays off until then.
+// the draft. It stays off: which base is right depends on the cause of the
+// offset, which is not settled (see above), and nothing measured so far shows
+// that the neutral base predicts better.
 export const RANK_NEUTRAL_BASE = false;
 
 // A fitted offset is shrunk by games / (games + OFFSET_PRIOR_GAMES), the

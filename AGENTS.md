@@ -139,7 +139,8 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   fit takes a few tenths of a second) and before the dataset reaches the UI,
   so that a list is not shown uncorrected and then reordered. Saved copies
   carry it; a change of `RANK_OFFSETS_FIT_VERSION` makes them be prepared
-  again. `RANK_NEUTRAL_BASE` stays false until the owner decides otherwise.
+  again. `RANK_NEUTRAL_BASE` stays false: which base is right depends on the
+  cause of the offset, and that is not settled (header of `rank-offsets.ts`).
 - `apps/dataset/src/draft-model-check.ts` prints the model's assumptions
   against a dataset. It has no pass or fail on purpose.
 - `Suggestion.evidence` is display data. `own` follows the risk setting,
