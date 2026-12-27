@@ -61,7 +61,6 @@ function roleLandscape(overrides: Partial<RoleLandscape> = {}): RoleLandscape {
             role: Role.Middle,
             pBest: 0.3,
         })),
-        contendersNotShown: 0,
         effectiveContenders: 3,
         spread: 14,
         leaderEdge: 20,
@@ -168,6 +167,16 @@ describe("the standing of a row", () => {
             "Highest estimate of the mid favourites (lean).",
         );
         expect(title("rest", {})).toBe("");
+    });
+
+    test("a leader held back by its role share is not said to have others close", () => {
+        const text = title("leader", {
+            verdict: "lean",
+            verdictCappedBy: "role-share",
+        });
+        expect(text).toContain("(lean)");
+        expect(text).toContain("well ahead");
+        expect(text).toContain("mostly in other roles");
     });
 });
 

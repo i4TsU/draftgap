@@ -82,8 +82,8 @@ export function createDraftSuggestionsContext() {
     });
 
     // Display data for the list the suggestion table shows (the opponent's
-    // when an opponent slot is selected, the ally's otherwise). Both are
-    // computed when a component first reads them, not on every draft change.
+    // when an opponent slot is selected, the ally's otherwise). The landscape
+    // is computed when a component first reads it, not on every draft change.
     const shownSuggestions = () =>
         selection.team === "opponent"
             ? opponentSuggestions()
@@ -119,6 +119,7 @@ export function createDraftSuggestionsContext() {
         opponentSuggestions,
         banSuggestions,
         suggestionLandscape,
+        isEligible,
     };
 }
 

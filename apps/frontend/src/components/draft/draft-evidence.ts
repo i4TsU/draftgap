@@ -119,7 +119,7 @@ export function thinTermWarning(evidence: SuggestionEvidence | undefined) {
 export function thinTermTitle(thin: ThinTerm, otherName: string) {
     return `Thin data: ${formatGames(thin.games)} games ${
         thin.kind === "duo" ? "with" : "against"
-    } ${otherName} (${ROLE_WORD[thin.role]}). With that few, the estimate for this ${
+    } ${otherName} (${ROLE_WORD[thin.role]}). With that few, the Medium risk estimate for this ${
         thin.kind === "duo" ? "duo" : "matchup"
     } leans more on the two champions' own win rates than on these games, and most of this row's margin of error comes from it.`;
 }
@@ -140,6 +140,10 @@ export function standingTitle(
     leaderName: string,
     pool: string,
 ) {
+    if (standing.tier === "leader" && landscape.verdictCappedBy) {
+        // Called lean, but nobody needs to be close to it.
+        return `Highest estimate of the ${pool} (${VERDICT_WORD[landscape.verdict]}): well ahead on these numbers, but played mostly in other roles, so not called clear.`;
+    }
     if (standing.tier === "leader") {
         return `Highest estimate of the ${pool} (${VERDICT_WORD[landscape.verdict]}).`;
     }
@@ -194,7 +198,8 @@ export function contentionRuns(
 // plain: star 48, role 61, champion 228, win rate 101 with the rail's room,
 // info 44: 482. With the edge bars (136): 618.
 // advanced: the three win rate columns of that setting take 308 more: 790.
-// They give the numbers of the edge bars, which are left out.
+// They take the room of the edge bars, which are left out. The arrow of a
+// sorted column takes no width (Table.tsx).
 export const TABLE_STEPS = {
     plain: { rail: 520, edge: 620 },
     advanced: { rail: 830, edge: Infinity },

@@ -92,7 +92,8 @@ export function Table<T>(props: Props<T> & JSX.HTMLAttributes<HTMLDivElement>) {
                                                         false
                                                     }
                                                 >
-                                                    <span class="text-base mr-">
+                                                    {/* No width, so that sorting never widens the table. */}
+                                                    <span class="-mr-1 w-0 text-[10px]">
                                                         {
                                                             {
                                                                 asc: " ▲",

@@ -102,8 +102,12 @@ export default function DraftTable() {
     const { allyTeamComp, opponentTeamComp } = useDraftAnalysis();
     const { search, roleFilter, favouriteFilter, setFavouriteFilter } =
         useDraftFilters();
-    const { allySuggestions, opponentSuggestions, suggestionLandscape } =
-        useDraftSuggestions();
+    const {
+        allySuggestions,
+        opponentSuggestions,
+        suggestionLandscape,
+        isEligible,
+    } = useDraftSuggestions();
     const { isFavourite, setFavourite, config } = useUser();
 
     const suggestions = () =>
@@ -428,7 +432,9 @@ export default function DraftTable() {
                 <div class="flex items-center justify-end">
                     <WinrateText
                         suggestion={info.row.original}
-                        marked={standingOf(info.row.original) !== undefined}
+                        // Not the standing: a single favourite has none, and
+                        // its data are as thin as before.
+                        marked={isEligible()(info.row.original)}
                     />
                     <ContentionRail
                         standing={standingOf(info.row.original)}
@@ -489,12 +495,15 @@ export default function DraftTable() {
     // table shows them, whatever that order is.
     const runs = createMemo(() => {
         const rows = table.getRowModel().rows;
+        // A role with one candidate has no landscape, but its row is listed.
+        const role = rows[0]?.original.role;
         const positions = contentionRuns(
             rows.map((row) => {
                 const standing = standingOf(row.original);
                 return standing !== undefined && standing.tier !== "rest";
             }),
-            landscape().byRole.size === 1,
+            landscape().byRole.size === 1 &&
+                rows.every((row) => row.original.role === role),
         );
         return new Map(rows.map((row, i) => [row.id, positions[i]]));
     });

@@ -4,7 +4,6 @@ import {
     CLEAR_PROBABILITY,
     CONTENDER_PROBABILITY,
     LEAN_PROBABILITY,
-    MAX_CONTENDERS_SHOWN,
     MIN_LEADER_ROLE_SHARE,
     describeSuggestions,
     suggestionKey,
@@ -353,24 +352,17 @@ describe("contenders", () => {
         expect(tiers.at(-1)).toBe("rest");
     });
 
-    test("more contenders than a renderer names are counted", () => {
+    test("every contender is listed, however many there are", () => {
         const many = top(
             Array.from({ length: 12 }, (_, i) =>
                 candidate(`c${String(i).padStart(2, "0")}`, Role.Top, 0, 5),
             ),
         );
         expect(many.contenders).toHaveLength(10);
-        expect(many.contendersNotShown).toBe(10 - MAX_CONTENDERS_SHOWN);
-
-        const few = top([
-            candidate("a", Role.Top, 0, 5),
-            candidate("b", Role.Top, 0, 5),
-        ]);
-        expect(few.contendersNotShown).toBe(0);
     });
 });
 
-describe("edge over the field and the list-level line", () => {
+describe("edge over the field and the list as a whole", () => {
     test("each term is taken over the mean of that term among the candidates", () => {
         const landscape = describeSuggestions([
             candidate("a", Role.Top, 12, 2, { terms: [6, 2, 4] }),

@@ -16,8 +16,8 @@ import {
 import { tooltip } from "./tooltip";
 
 /**
- * A table row that shows a cell while it has a standing, and a line above the
- * table that reads the same signal, like DraftTable. The cell's tooltip reads
+ * A table row that shows a cell while it has a standing, as in DraftTable, and
+ * something outside the row that reads the same signal. The cell's tooltip reads
  * the accessor of the `<Show>` around the cell, in the two ways JSX compiles
  * to: a memo (what `<For>` makes) and a render effect (what text makes).
  */

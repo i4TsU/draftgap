@@ -63,12 +63,6 @@ export const LEAN_PROBABILITY = 0.4;
 // in 0.81 to 0.85 of lists at every stage of the draft.
 export const CONTENDER_PROBABILITY = 0.8;
 
-// A renderer names at most this many contenders and must then say how many
-// more there are (contendersNotShown): with two or more enemies visible the
-// first five contained the truly best candidate in only 0.61 to 0.73 of
-// simulated lists.
-export const MAX_CONTENDERS_SHOWN = 5;
-
 // A leader with less than this share of its champion's games in the role is
 // played mostly elsewhere, and its list is not called "clear". Not fitted:
 // half is where "mostly" starts. It binds often: on draft states sampled
@@ -111,9 +105,8 @@ export type RoleLandscape = {
     // The eligible candidate with the highest shown win rate.
     shownFirst: SuggestionRef;
     leaderShownFirst: boolean;
-    // Leader first, then by estimate. All of them, not only the ones shown.
+    // Leader first, then by estimate.
     contenders: (SuggestionRef & { pBest: number })[];
-    contendersNotShown: number;
     // 1 when one candidate holds all of the probability of being best, n
     // when n candidates share it equally.
     effectiveContenders: number;
@@ -273,10 +266,6 @@ export function describeSuggestions(
                 role,
                 pBest: pBest[i]!,
             })),
-            contendersNotShown: Math.max(
-                0,
-                contenderCount - MAX_CONTENDERS_SHOWN,
-            ),
             effectiveContenders: effectiveCount(pBest),
             spread: Math.sqrt(variance),
             leaderEdge: estimates[0]! - median,
