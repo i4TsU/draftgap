@@ -17,8 +17,7 @@ const shown = () => Bun.sleep(5);
 
 // The table row of a champion that is banned stays with "In Place" bans, but
 // loses its standing. Content left over from an earlier hover then read a
-// <Show> that was off, which threw in the middle of the update and left the
-// line above the table as it was.
+// <Show> that was off, which threw in the middle of the update.
 test("content of a tooltip that was left does not read a <Show> that turns off", async () => {
     row.enter();
     await shown();

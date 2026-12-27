@@ -9,10 +9,7 @@ quiet and renders nothing when it has nothing to say:
 - EdgeCell: three small bars for the row's edge over its role's field (own
   win rate, matchups, duos, the order and icons of the Draft Analysis tab).
   A bar to the right is above the field, to the left below it.
-- The thin mark (WinrateText) and OffRoleMark: what qualifies a row.
-- AnswersCell: the open picks of the other team against which the row's
-  players fall furthest short of what the two win rates predict, for the
-  contenders a list names.
+- The thin mark (WinrateText): what qualifies a row.
 
 What is shown follows the width of the table, not of the window (the team
 sidebars take a fixed share of it): tableLayout in draft-evidence.ts decides
@@ -21,8 +18,8 @@ always there. A narrow table shows nothing else and is as wide as it was.
 
 The table makes every row it shows anew on each pick and as rows scroll into
 view, so a row is kept to few elements: what is not shown is not made, the
-bars are one element and the off-role mark is text. DraftTable also holds
-the bars and the answers back for rows made while the table is scrolling.
+bars are one element. DraftTable also holds the bars back for rows made
+while the table is scrolling.
 
 Words and sizes come from draft-evidence.ts.
 */
@@ -34,34 +31,24 @@ import {
     users,
 } from "solid-heroicons/solid-mini";
 import { For, JSX, Show } from "solid-js";
-import type { CounterExposure } from "@draftgap/core/src/draft/exposure";
-import {
-    MIN_LEADER_ROLE_SHARE,
-    type RoleLandscape,
-    type SuggestionStanding,
+import type {
+    RoleLandscape,
+    SuggestionStanding,
 } from "@draftgap/core/src/draft/landscape";
 import type { Suggestion } from "@draftgap/core/src/draft/suggestions";
-import { getStats } from "@draftgap/core/src/draft/utils";
-import { ROLES } from "@draftgap/core/src/models/Role";
 import { useDataset } from "../../contexts/DatasetContext";
 import { useUser } from "../../contexts/UserContext";
 import { tooltip } from "../../directives/tooltip";
 import { championName } from "../../utils/i18n";
-import { cn } from "../../utils/style";
 import { RatingText } from "../common/RatingText";
-import { ChampionIcon } from "../icons/ChampionIcon";
 import {
     edgeTerms,
     edgeTitle,
-    offRole,
-    offRoleText,
     standingTitle,
-    summarizeExposure,
     thinTermTitle,
     thinTermWarning,
     type EdgeTerm,
     type RunPosition,
-    type TableLayout,
 } from "./draft-evidence";
 // eslint-disable-next-line
 tooltip;
@@ -165,91 +152,6 @@ export function WinrateText(props: {
                     <RatingText rating={rating()} />
                 </span>
             )}
-        </Show>
-    );
-}
-
-// The champion and its name, as ChampionCell draws them, with the off-role
-// mark after the name.
-export function CandidateCell(props: {
-    suggestion: Suggestion;
-    // Whether the row takes part in the comparison of its role.
-    eligible: boolean;
-    layout: TableLayout;
-}) {
-    const name = useChampionName();
-    return (
-        <div class="flex gap-2">
-            <ChampionIcon
-                championKey={props.suggestion.championKey}
-                size={36}
-            />
-            <span
-                class={cn("uppercase truncate", {
-                    "max-w-[8.5rem]": props.layout.capName,
-                })}
-            >
-                {name(props.suggestion.championKey)}
-            </span>
-            <Show when={props.eligible && props.layout.offRole !== "none"}>
-                <OffRoleMark
-                    suggestion={props.suggestion}
-                    layout={props.layout}
-                />
-            </Show>
-        </div>
-    );
-}
-
-function OffRoleMark(props: { suggestion: Suggestion; layout: TableLayout }) {
-    const { dataset30Days } = useDataset();
-    const name = useChampionName();
-    const off = () => {
-        const share = props.suggestion.evidence?.roleShare;
-        // Most rows are not off role; only those read the games per role.
-        if (
-            share === undefined ||
-            share >= MIN_LEADER_ROLE_SHARE ||
-            !dataset30Days()
-        ) {
-            return null;
-        }
-        return offRole(
-            props.suggestion.role,
-            share,
-            ROLES.map(
-                (role) =>
-                    getStats(
-                        dataset30Days()!,
-                        props.suggestion.championKey,
-                        role,
-                    ).games,
-            ),
-        );
-    };
-
-    return (
-        <Show when={off()}>
-            {(found) => {
-                const text = () =>
-                    offRoleText(
-                        found(),
-                        props.suggestion.role,
-                        name(props.suggestion.championKey),
-                    );
-                return (
-                    <span
-                        class="shrink-0 self-center ml-1 text-[10px] font-medium uppercase leading-4 tracking-wide text-neutral-500"
-                        data-off-role
-                        // @ts-ignore
-                        use:tooltip={{ content: text().title }}
-                    >
-                        {props.layout.offRole === "word"
-                            ? text().label
-                            : text().short}
-                    </span>
-                );
-            }}
         </Show>
     );
 }
@@ -379,73 +281,6 @@ export function EdgeCell(props: {
                     />
                 );
             }}
-        </Show>
-    );
-}
-
-export function AnswersCell(props: {
-    // Undefined for a row that does not show its exposure.
-    exposures: readonly CounterExposure[] | undefined;
-    otherTeam: string;
-    championKey: string;
-}) {
-    const name = useChampionName();
-    const summary = () =>
-        props.exposures
-            ? summarizeExposure(props.exposures, props.otherTeam, name)
-            : null;
-
-    return (
-        <Show when={summary()}>
-            {(exposure) => (
-                <div
-                    class="flex items-center gap-1"
-                    data-answers={exposure().status}
-                    // @ts-ignore
-                    use:tooltip={{
-                        content: (
-                            <>
-                                <span class="block">
-                                    {name(props.championKey)} against the picks{" "}
-                                    {props.otherTeam} still has open in lane
-                                </span>
-                                <For each={exposure().lines}>
-                                    {(line) => (
-                                        <span class="block mt-1 text-neutral-300">
-                                            {line.text}
-                                        </span>
-                                    )}
-                                </For>
-                                <span class="block mt-1 text-neutral-400">
-                                    {exposure().note}
-                                </span>
-                            </>
-                        ),
-                        placement: "left",
-                    }}
-                >
-                    <Show
-                        when={exposure().answers.length > 0}
-                        fallback={
-                            <span class="text-[10px] font-medium uppercase leading-4 tracking-wide text-neutral-500">
-                                {exposure().status === "ok"
-                                    ? "none stand out"
-                                    : "not enough data"}
-                            </span>
-                        }
-                    >
-                        <For each={exposure().answers}>
-                            {(answer) => (
-                                <ChampionIcon
-                                    championKey={answer.championKey}
-                                    size={24}
-                                    class="opacity-80"
-                                />
-                            )}
-                        </For>
-                    </Show>
-                </div>
-            )}
         </Show>
     );
 }

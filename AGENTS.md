@@ -156,31 +156,30 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   was checked in simulation only. `clear` is withheld from a leader played
   mostly in another role for that reason. Word results as what the numbers
   show; do not show simulated percentages to users.
-- Counter-exposure (`exposure.ts`) is display data, computed on request for
-  the few rows that show it, and never enters a rating. "not-enough-data"
-  carries no number by design.
-- The constants in `landscape.ts`, `uncertainty.ts` and `exposure.ts` were
-  set on the hosted Emerald+ dataset; each comment says how. Do not inline
-  them.
-- The draft table shows all of this through
-  `apps/frontend/src/components/draft/draft-evidence.ts`: every sentence,
-  threshold and width step is there, with Bun tests, and the components only
-  draw. Its rules are at the top of that file and of `DraftTableCells.tsx`.
-  What looks like an omission is intended: only the contenders a verdict
-  names show their open counters (each role's leader when several roles are
-  listed); rows join into a bracket only when one role is listed; the edge
-  bars are left out with the advanced win rate columns; and a table narrower
-  than the first step in `TABLE_STEPS` shows the rail and the thin mark only.
-  The steps follow the table's measured width, not the window's, because the
-  team sidebars are fixed.
+- The constants in `landscape.ts` and `uncertainty.ts` were set on the hosted
+  Emerald+ dataset; each comment says how. Do not inline them.
+- The draft table shows the contenders, the edge over the field and the thin
+  mark through `apps/frontend/src/components/draft/draft-evidence.ts`: every
+  sentence, threshold and width step is there, with Bun tests, and the
+  components only draw. Its rules are at the top of that file and of
+  `DraftTableCells.tsx`. What looks like an omission is intended: rows join
+  into a bracket only when one role is listed; the edge bars are left out
+  with the advanced win rate columns; and a table narrower than the first
+  step in `TABLE_STEPS` shows the rail and the thin mark only. The steps
+  follow the table's measured width, not the window's, because the team
+  sidebars are fixed.
+- The owner had the line above the table (the verdict and the sentence about
+  the list), the "Open counters" column and the "mostly top" mark beside a
+  name removed as clutter. Do not bring them back. `landscape.ts` still
+  computes the verdict and the contenders, because the bracket and its
+  tooltip read them.
 - `columns` and `filteredSuggestions` in `DraftTable.tsx` are memos on
   purpose. The table makes all columns and rows anew for a list it has not
   seen, and it reads both lists many times per pick. Rows are also made as
   they scroll into view, so what a row adds is kept to few elements (the edge
-  bars are one element's background, the off-role mark is text), and a row
-  made while the table moves gets its edge bars and answers only once the
-  table has stood still for `SCROLL_SETTLE_MS`. Empty cells during a scroll
-  are that rule, not a bug.
+  bars are one element's background), and a row made while the table moves
+  gets its edge bars only once the table has stood still for
+  `SCROLL_SETTLE_MS`. Empty cells during a scroll are that rule, not a bug.
 - Tests use `packages/core/src/draft/testing/synthetic-dataset.ts`. Real
   dataset files never enter the repository.
 

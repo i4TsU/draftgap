@@ -98,25 +98,26 @@ export function FAQDialog() {
 
             <div>
                 <h2 class="text-2xl uppercase" id="faq-verdict">
-                    What do clear, lean and toss-up mean?
+                    What does the bracket beside the win rates mean?
                 </h2>
                 <p class="font-body">
-                    Above the list, each role gets a verdict about the champion
-                    with the highest estimate. Clear: it stands apart from the
-                    other candidates on these numbers. Lean: it is ahead, and
-                    others are close. Toss-up: the champions at the top are too
-                    close to tell apart, and their order means little. The
-                    champions that are in contention carry a bracket beside
-                    their win rates, wherever they are in the table.
+                    The champions that are in contention for a role carry a
+                    bracket beside their win rates, wherever they are in the
+                    table, with a dot on the one with the highest estimate. Its
+                    tooltip says how far ahead that champion is. Clear: it
+                    stands apart from the other candidates on these numbers.
+                    Lean: it is ahead, and others are close. Toss-up: the
+                    champions marked are too close to tell apart, and their
+                    order means little.
                 </p>
                 <p class="font-body mt-2">
-                    The verdict compares the estimates with their margin of
+                    The comparison weighs the estimates against their margin of
                     error, which covers small samples and nothing else. A
                     champion that is played mostly in another role is called
                     lean at most, however far ahead it is, because its numbers
                     describe the players who take it there, not everyone who
-                    might. A verdict says what the numbers show. It does not say
-                    how your game will go.
+                    might. It says what the numbers show. It does not say how
+                    your game will go.
                 </p>
             </div>
 
@@ -141,13 +142,12 @@ export function FAQDialog() {
                     shows up is noise.
                 </p>
                 <p class="font-body mt-2">
-                    The verdict above the list and the bracket on the champions
-                    in contention do not move with the risk level. They are
-                    always measured at Medium, so a higher level cannot make a
-                    pick look more settled than the data say. The win rate
-                    column does follow the risk level, which is why the champion
-                    a verdict names is not always the one with the highest win
-                    rate shown.
+                    The bracket on the champions in contention does not move
+                    with the risk level. It is always measured at Medium, so a
+                    higher level cannot make a pick look more settled than the
+                    data say. The win rate column does follow the risk level,
+                    which is why the champion with the dot is not always the one
+                    with the highest win rate shown.
                 </p>
             </div>
 
