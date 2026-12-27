@@ -3,6 +3,7 @@ import { chevronRight } from "solid-heroicons/solid";
 import { Component, Index, Show, createMemo } from "solid-js";
 import type {
     LolmixWinBuild,
+    LolmixWinDecision,
     LolmixWinTables,
 } from "../../api/lolmix-win-tables";
 import { cn } from "../../utils/style";
@@ -92,10 +93,14 @@ export const LolmixWinSteps: Component<{
     // The room of an opened table.
     width: LolmixWinTableWidth;
     disclosure: LolmixWinDisclosure;
+    // The only steps to show, when given: champ select shows the summoners.
+    only?: readonly LolmixWinDecision[];
 }> = (props) => {
-    const steps = createMemo(() =>
-        lolmixWinSteps(props.block, props.build, props.ctx),
-    );
+    const steps = createMemo(() => {
+        const all = lolmixWinSteps(props.block, props.build, props.ctx);
+        const only = props.only;
+        return only ? all.filter((s) => only.includes(s.decision)) : all;
+    });
     const source = createMemo(() =>
         lolmixWinStepsSource(
             lolmixWinView(props.block, props.build?.view ?? "all"),
@@ -108,19 +113,35 @@ export const LolmixWinSteps: Component<{
             <section class="min-w-0" aria-label="Build steps">
                 <div class={GRID_CLASS}>
                     <div class="col-span-full grid grid-cols-subgrid items-baseline pb-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-neutral-500">
-                        <span class="text-[11px] text-neutral-300">
-                            {props.build ? "Build" : "Steps"}
-                        </span>
-                        <span class="text-right @md:order-1">Diff</span>
-                        <span class="text-right @md:order-1">Games</span>
-                        <span class="text-right @md:order-1">Share</span>
-                        <span class="col-span-full text-[11px] font-normal normal-case leading-tight tracking-normal @md:col-span-1">
-                            {source()}
-                        </span>
-                        <span class="col-span-full font-normal normal-case leading-tight tracking-normal @md:order-1 @md:col-start-2 @2xl:col-span-1 @2xl:col-start-auto">
-                            =: tied · ticks: the options by diff, tall = many
-                            games
-                        </span>
+                        <Show
+                            when={!props.only}
+                            // A few named steps: each row's own label is the
+                            // heading, and this line only says whose games.
+                            fallback={
+                                <>
+                                    <span class="col-span-1 text-[11px] font-normal normal-case leading-tight tracking-normal @md:col-span-2">
+                                        {source()}
+                                    </span>
+                                    <span class="text-right">Diff</span>
+                                    <span class="text-right">Games</span>
+                                    <span class="text-right">Share</span>
+                                </>
+                            }
+                        >
+                            <span class="text-[11px] text-neutral-300">
+                                {props.build ? "Build" : "Steps"}
+                            </span>
+                            <span class="text-right @md:order-1">Diff</span>
+                            <span class="text-right @md:order-1">Games</span>
+                            <span class="text-right @md:order-1">Share</span>
+                            <span class="col-span-full text-[11px] font-normal normal-case leading-tight tracking-normal @md:col-span-1">
+                                {source()}
+                            </span>
+                            <span class="col-span-full font-normal normal-case leading-tight tracking-normal @md:order-1 @md:col-start-2 @2xl:col-span-1 @2xl:col-start-auto">
+                                =: tied · ticks: the options by diff, tall =
+                                many games
+                            </span>
+                        </Show>
                     </div>
                     <Index each={steps()}>
                         {(step) => <Step {...props} step={step()} />}

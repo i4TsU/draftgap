@@ -195,6 +195,11 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   and margin stand beside it at every width. Only the small alternatives beside
   a step's pick are drawn without their margin; it is in their tooltip and in
   the table behind the step. Do not add filters or ranking in the app.
+- In champ select the win-rate panel shows runes and summoners only: the
+  keystone table, the rune page drawn large, the summoners row and the lobby
+  shifts of those decisions (`LOLMIX_PREGAME_DECISIONS`). Starter, items,
+  boots and skills are in the in-game layout only. The owner asked for this;
+  do not put build steps back into champ select.
 - Logic is in plain modules in `apps/frontend/src/components/lolmix/` with Bun
   tests beside them: `lolmix-win.ts` (numbers, words, names, tables, keystones,
   rune page), `lolmix-win-steps.ts` (build steps and their tables),

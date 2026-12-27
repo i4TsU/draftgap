@@ -20,6 +20,7 @@ import {
     type LolmixWinDisclosure,
 } from "./LolmixWinTable";
 import {
+    LOLMIX_PREGAME_DECISIONS,
     lolmixLayoutStage,
     lolmixSelectedWinKeystoneId,
     lolmixWinIsOpen,
@@ -48,8 +49,10 @@ import {
 //                 selects that build
 //   winHeading    the shown build's keystone with its numbers
 //   winRunes      the build's rune page with the numbers of every option
-//   winSteps      the build steps (LolmixWinSteps)
-//   winLobby      options this lobby moves (LolmixWinLobbySection)
+//   winSteps      the build steps (LolmixWinSteps), in game
+//   winSummoners  the summoner spells alone, in champ select
+//   winLobby      options this lobby moves (LolmixWinLobbySection); in champ
+//                 select the keystones and summoners only
 //   winNotes      failed pages and notes (LolmixWinNotes)
 //   winSummary    in game: one line for keystone and runes that can be opened
 //
@@ -176,15 +179,18 @@ export const LolmixWinPanel: Component<{
                 <div
                     class={cn(
                         "grid grid-cols-1 items-start gap-x-4 gap-y-2",
-                        // The side column spans both rows, and the second
-                        // one takes what it needs beyond the first.
+                        // Side by side, the rune page (the side blocks)
+                        // stands left over both rows with at least the width
+                        // at which it is drawn large, and the summoners and
+                        // the lobby stand right. Stacked, the summoners come
+                        // first: they are one row.
                         twoColumns() &&
-                            "@min-[46rem]/lolmix:grid-cols-[minmax(24rem,30rem)_minmax(0,1fr)] @min-[46rem]/lolmix:grid-rows-[auto_1fr]",
+                            "@min-[63rem]/lolmix:grid-cols-[minmax(40rem,1fr)_minmax(22rem,30rem)] @min-[63rem]/lolmix:grid-rows-[auto_1fr]",
                     )}
                 >
                     {column(() => layout().main)}
                     <Show when={layout().side.length > 0}>
-                        <div class="min-w-0 @min-[46rem]/lolmix:row-span-2">
+                        <div class="min-w-0 @min-[63rem]/lolmix:col-start-1 @min-[63rem]/lolmix:row-span-2 @min-[63rem]/lolmix:row-start-1">
                             {column(() => layout().side)}
                         </div>
                     </Show>
@@ -199,6 +205,8 @@ export const LolmixWinPanel: Component<{
         </div>
     );
 };
+
+const SUMMONERS_ONLY = ["summoners"] as const;
 
 const WinBlock: Component<
     BlockProps & { name: LolmixLayoutBlock; size: LolmixRowSize }
@@ -228,12 +236,29 @@ const WinBlock: Component<
                 disclosure={props.disclosure}
             />
         </Match>
+        <Match when={props.name === "winSummoners"}>
+            <LolmixWinSteps
+                block={props.block}
+                build={props.build}
+                ctx={props.ctx}
+                // One row, read before anything else: always large.
+                size="large"
+                width={props.layout.side.length > 0 ? "column" : "panel"}
+                disclosure={props.disclosure}
+                only={SUMMONERS_ONLY}
+            />
+        </Match>
         <Match when={props.name === "winLobby"}>
             <LolmixWinLobbySection
                 block={props.block}
                 build={props.build}
                 ctx={props.ctx}
                 disclosure={props.disclosure}
+                decisions={
+                    props.layout.stage === "champ-select"
+                        ? LOLMIX_PREGAME_DECISIONS
+                        : undefined
+                }
             />
         </Match>
         <Match when={props.name === "winNotes"}>

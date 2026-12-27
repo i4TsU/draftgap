@@ -25,7 +25,16 @@ import {
 // only while open.
 
 // Icon sizes. A cell holds the icon and "172k 88%" beside it, three to a row
-// in half the page's width, so the icons stay small at every size.
+// in half the page's width, so the icons stay small at every size while the
+// page is narrow. From WIDE (40rem of its own width, which it has in champ
+// select) every cell has room, and icons and numbers grow with it.
+const WIDE = {
+    keystone: "@min-[40rem]/runes:h-12 @min-[40rem]/runes:w-12",
+    rune: "@min-[40rem]/runes:h-8 @min-[40rem]/runes:w-8",
+    shard: "@min-[40rem]/runes:h-6 @min-[40rem]/runes:w-6",
+    tree: "@min-[40rem]/runes:h-7 @min-[40rem]/runes:w-7",
+};
+
 const SIZES: Record<
     LolmixRowSize,
     { keystone: string; rune: string; shard: string; tree: string }
@@ -57,7 +66,15 @@ export const LolmixWinRunePage: Component<{
     // The full table of one decision of this page's view.
     renderTable: (viewKey: string, decision: LolmixWinDecision) => JSX.Element;
 }> = (props) => {
-    const sizes = () => SIZES[props.size];
+    const sizes = () => {
+        const size = SIZES[props.size];
+        return {
+            keystone: cn(size.keystone, WIDE.keystone),
+            rune: cn(size.rune, WIDE.rune),
+            shard: cn(size.shard, WIDE.shard),
+            tree: cn(size.tree, WIDE.tree),
+        };
+    };
     // A string, so an open table is kept when a new response brings a new
     // page of the same view.
     const viewKey = createMemo(() => props.runes.viewKey);
@@ -81,7 +98,10 @@ export const LolmixWinRunePage: Component<{
     });
 
     return (
-        <section class="flex min-w-0 flex-col gap-1.5" aria-label="Rune page">
+        <section
+            class="@container/runes flex min-w-0 flex-col gap-1.5"
+            aria-label="Rune page"
+        >
             <div class="flex flex-wrap items-baseline gap-x-2">
                 <h3 class="text-[11px] font-semibold uppercase tracking-wide text-neutral-300">
                     Runes
@@ -100,15 +120,15 @@ export const LolmixWinRunePage: Component<{
                     </span>
                 </Show>
             </div>
-            <div class="grid grid-cols-2 items-start gap-x-3">
-                <div class="flex min-w-0 flex-col gap-0.5">
+            <div class="grid grid-cols-2 items-start gap-x-3 @min-[40rem]/runes:gap-x-8">
+                <div class="flex min-w-0 flex-col gap-0.5 @min-[40rem]/runes:gap-1.5">
                     <TreeHeading
                         name={props.runes.primary.name}
                         icon={props.runes.primary.icon}
                         color={props.runes.primary.color}
                     />
                     <div
-                        class="grid justify-items-center gap-x-1 px-1 py-1"
+                        class="grid justify-items-center gap-x-1 px-1 py-1 @min-[40rem]/runes:py-2"
                         style={{
                             "grid-template-columns": `repeat(${Math.max(props.runes.primary.keystones.length, 3)}, minmax(0, 1fr))`,
                         }}
@@ -136,7 +156,7 @@ export const LolmixWinRunePage: Component<{
                         )}
                     </Index>
                 </div>
-                <div class="flex min-w-0 flex-col gap-0.5">
+                <div class="flex min-w-0 flex-col gap-0.5 @min-[40rem]/runes:gap-1.5">
                     <Show when={props.runes.secondary}>
                         {(secondary) => (
                             <>
@@ -178,7 +198,7 @@ export const LolmixWinRunePage: Component<{
                         )}
                     </Show>
                     <div
-                        class="mt-1 flex flex-col gap-0.5 border-t border-neutral-800 pt-1"
+                        class="mt-1 flex flex-col gap-0.5 border-t border-neutral-800 pt-1 @min-[40rem]/runes:gap-1.5 @min-[40rem]/runes:pt-2"
                         aria-label="Shards"
                     >
                         <Index each={props.runes.shards}>
@@ -220,9 +240,13 @@ const TreeHeading: Component<{
     color: string;
 }> = (props) => (
     <div class="flex items-center gap-1.5 px-1">
-        <WinRuneIcon src={props.icon} name={props.name} class="h-4 w-4" />
+        <WinRuneIcon
+            src={props.icon}
+            name={props.name}
+            class="h-4 w-4 @min-[40rem]/runes:h-5 @min-[40rem]/runes:w-5"
+        />
         <span
-            class="truncate text-xs font-medium"
+            class="truncate text-xs font-medium @min-[40rem]/runes:text-sm"
             style={{ color: props.color }}
         >
             {props.name}
@@ -250,7 +274,7 @@ const RuneRow: Component<{
             aria-label={`${props.row.label}: open the table`}
             title={props.row.title}
             class={cn(
-                "grid items-center gap-x-0.5 gap-y-1 rounded-sm px-1 py-0.5 text-left transition",
+                "grid items-center gap-x-0.5 gap-y-1 rounded-sm px-1 py-0.5 text-left transition @min-[40rem]/runes:gap-x-2 @min-[40rem]/runes:py-1",
                 props.row.tableId && "hover:bg-neutral-800/60",
                 open() && "bg-neutral-800/40",
             )}
@@ -284,7 +308,7 @@ const Option: Component<{
 }> = (props) => (
     <span
         class={cn(
-            "relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 leading-none",
+            "relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 leading-none @min-[40rem]/runes:gap-x-2 @min-[40rem]/runes:gap-y-1",
             props.option.lowSample && "opacity-70",
         )}
         title={props.option.title}
@@ -301,12 +325,12 @@ const Option: Component<{
             {(diff) => (
                 <span
                     class={cn(
-                        "whitespace-nowrap text-xs font-semibold leading-none tabular-nums",
+                        "whitespace-nowrap text-xs font-semibold leading-none tabular-nums @min-[40rem]/runes:text-base @min-[40rem]/runes:leading-none",
                         lolmixWinNumberClass(diff()),
                     )}
                 >
                     {diff().text}
-                    <span class="ml-0.5 text-[10px] font-normal text-neutral-400">
+                    <span class="ml-0.5 text-[10px] font-normal text-neutral-400 @min-[40rem]/runes:ml-1 @min-[40rem]/runes:text-xs">
                         {diff().marginText}
                     </span>
                 </span>
@@ -315,7 +339,7 @@ const Option: Component<{
         <WinGamesShare
             gamesText={props.option.gamesText}
             shareText={props.option.shareText}
-            class="text-[10px] leading-none"
+            class="text-[10px] leading-none @min-[40rem]/runes:text-xs @min-[40rem]/runes:leading-none"
             shareClass="ml-1"
         />
         <Show when={props.option.tied}>

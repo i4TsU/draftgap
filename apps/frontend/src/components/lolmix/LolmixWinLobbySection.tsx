@@ -3,6 +3,7 @@ import { chevronRight } from "solid-heroicons/solid";
 import { Component, Index, Show, createMemo } from "solid-js";
 import type {
     LolmixWinBuild,
+    LolmixWinDecision,
     LolmixWinTables,
 } from "../../api/lolmix-win-tables";
 import { cn } from "../../utils/style";
@@ -28,9 +29,16 @@ export const LolmixWinLobbySection: Component<{
     build: LolmixWinBuild | undefined;
     ctx: LolmixWinContext;
     disclosure: LolmixWinDisclosure;
+    // The only decisions to report, when given.
+    decisions?: readonly LolmixWinDecision[];
 }> = (props) => {
     const section = createMemo(() =>
-        lolmixWinLobbySection(props.block, props.build, props.ctx),
+        lolmixWinLobbySection(
+            props.block,
+            props.build,
+            props.ctx,
+            props.decisions,
+        ),
     );
     const all = () => props.disclosure.isOpen(MORE_KEY);
     // A group with nothing among the first rows waits behind "more", unless

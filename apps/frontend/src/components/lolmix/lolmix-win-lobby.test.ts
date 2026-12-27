@@ -184,6 +184,28 @@ describe("against this lobby", () => {
         expect(model.moreCount).toBe(0);
     });
 
+    test("with a list of decisions only those are reported", () => {
+        const tables = block([row("3158", { vs: [vs("top", 0.02)] })]);
+        tables.views[0]!.tables.push({
+            decision: "summoners",
+            rows: [row("4_14", { ids: [4, 14], vs: [vs("support", -0.02)] })],
+            rows_cut: 0,
+            close: [],
+            pick_ties: [],
+        });
+        const groups = (decisions?: readonly ("summoners" | "keystone")[]) =>
+            lolmixWinLobbySection(
+                tables,
+                undefined,
+                CTX,
+                decisions,
+            )?.groups.map((group) => group.decision);
+        expect(groups()).toEqual(["boots", "summoners"]);
+        expect(groups(["keystone", "summoners"])).toEqual(["summoners"]);
+        // Nothing left to report: no section.
+        expect(groups(["keystone"])).toBeUndefined();
+    });
+
     test("only the clearest rows come first, the build's among them", () => {
         const rows = Array.from({ length: LOLMIX_WIN_LOBBY_ROWS + 3 }, (_, i) =>
             row(String(i + 1), { vs: [vs("top", 0.05 - i * 0.003)] }),

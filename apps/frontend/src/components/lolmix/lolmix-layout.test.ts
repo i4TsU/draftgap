@@ -18,6 +18,7 @@ import {
     lolmixStageChoice,
     lolmixStageLayout,
     lolmixStageOverrideFor,
+    LOLMIX_PREGAME_DECISIONS,
     lolmixWinIsOpen,
     lolmixWinOpenAfter,
     lolmixWinStageLayout,
@@ -524,7 +525,7 @@ describe("native build stats disclosure", () => {
 });
 
 describe("win-rate panel layout", () => {
-    test("champ select: keystones and the shown build first, runes beside the steps", () => {
+    test("champ select: runes and summoners only, the rune page in the wide column", () => {
         expect(
             lolmixWinStageLayout({
                 stage: "champ-select",
@@ -536,8 +537,8 @@ describe("win-rate panel layout", () => {
             stage: "champ-select",
             hero: "runes",
             strip: ["winKeystones", "winHeading"],
-            main: ["winRunes"],
-            side: ["winSteps"],
+            main: ["winSummoners"],
+            side: ["winRunes"],
             under: ["winLobby"],
             more: [],
             foot: ["winNotes"],
@@ -545,20 +546,63 @@ describe("win-rate panel layout", () => {
         });
     });
 
-    test("a build without a rune page gives its width to the steps", () => {
+    test("champ select never shows the build steps", () => {
+        for (const hasKeystones of [true, false]) {
+            for (const hasBuild of [true, false]) {
+                for (const hasRunes of [true, false]) {
+                    const layout = lolmixWinStageLayout({
+                        stage: "champ-select",
+                        hasKeystones,
+                        hasBuild,
+                        hasRunes,
+                    });
+                    const blocks = [
+                        ...layout.strip,
+                        ...layout.main,
+                        ...layout.side,
+                        ...layout.under,
+                        ...layout.more,
+                        ...layout.foot,
+                    ];
+                    expect(blocks).not.toContain("winSteps");
+                    expect(blocks).toContain("winSummoners");
+                }
+            }
+        }
+    });
+
+    test("what is set before the game is the runes and the summoners", () => {
+        expect(LOLMIX_PREGAME_DECISIONS).toContain("keystone");
+        expect(LOLMIX_PREGAME_DECISIONS).toContain("summoners");
+        for (const later of [
+            "starter",
+            "support_item",
+            "boots",
+            "item_1",
+            "item_2",
+            "item_3",
+            "item_4",
+            "skill_order",
+            "skill_start",
+        ] as const) {
+            expect(LOLMIX_PREGAME_DECISIONS).not.toContain(later);
+        }
+    });
+
+    test("a build without a rune page gives its width to the summoners", () => {
         const layout = lolmixWinStageLayout({
             stage: "champ-select",
             hasKeystones: true,
             hasBuild: true,
             hasRunes: false,
         });
-        expect(layout.main).toEqual(["winSteps"]);
+        expect(layout.main).toEqual(["winSummoners"]);
         expect(layout.side).toEqual([]);
         expect(layout.under).toEqual([]);
         expect(layout.foot).toEqual(["winLobby", "winNotes"]);
     });
 
-    test("without a loaded keystone page the steps show the tables over all games", () => {
+    test("without a loaded keystone page the summoners come from the table over all games", () => {
         const layout = lolmixWinStageLayout({
             stage: "champ-select",
             hasKeystones: true,
@@ -566,7 +610,7 @@ describe("win-rate panel layout", () => {
             hasRunes: false,
         });
         expect(layout.strip).toEqual(["winKeystones"]);
-        expect(layout.main).toEqual(["winSteps"]);
+        expect(layout.main).toEqual(["winSummoners"]);
         expect(layout.side).toEqual([]);
         expect(layout.foot).toEqual(["winLobby", "winNotes"]);
     });
@@ -609,7 +653,9 @@ describe("win-rate panel layout", () => {
                 hasRunes: false,
             });
             expect(layout.strip).toEqual([]);
-            expect(layout.main).toEqual(["winSteps"]);
+            expect(layout.main).toEqual([
+                stage === "game" ? "winSteps" : "winSummoners",
+            ]);
         }
         expect(
             lolmixWinStageLayout({

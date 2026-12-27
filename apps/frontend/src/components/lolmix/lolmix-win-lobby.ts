@@ -137,10 +137,13 @@ function rowShifts(
     return shifts;
 }
 
+// decisions: the only decisions to report, when given (champ select reports
+// what is set before the game).
 export function lolmixWinLobbySection(
     block: LolmixWinTables,
     build: LolmixWinBuild | undefined,
     ctx: LolmixWinContext,
+    decisions?: readonly LolmixWinDecision[],
 ): LolmixWinLobbyModel | undefined {
     const inBuild = new Set(
         (build?.steps ?? []).map((step) => `${step.decision}/${step.pick.key}`),
@@ -149,6 +152,7 @@ export function lolmixWinLobbySection(
 
     const groups = (lolmixWinView(block, "all")?.tables ?? []).flatMap(
         (table): LolmixWinLobbyGroup[] => {
+            if (decisions && !decisions.includes(table.decision)) return [];
             const rows = table.rows
                 .filter(
                     (row) =>

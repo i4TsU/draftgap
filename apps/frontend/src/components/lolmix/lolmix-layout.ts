@@ -1,3 +1,4 @@
+import type { LolmixWinDecision } from "../../api/lolmix-win-tables";
 import type { LolmixBuildView } from "./lolmix-build";
 import type { LolmixBuildSize } from "./LolmixBuildCard";
 import type { LolmixRuneView, LolmixRuneViewPage } from "./lolmix-rune-recs";
@@ -26,9 +27,25 @@ export const LOLMIX_STAGE_CHOICES: {
     {
         id: "champ-select",
         label: "Champ select",
-        title: "Runes and summoners first",
+        title: "Runes and summoners only",
     },
     { id: "game", label: "In game", title: "Build path first" },
+];
+
+// What is settled before the game starts. The champ select layout of the
+// win-rate panel shows these decisions and no others: items, boots and skills
+// wait for the in-game layout, at the owner's request.
+export const LOLMIX_PREGAME_DECISIONS: readonly LolmixWinDecision[] = [
+    "keystone",
+    "primary_1",
+    "primary_2",
+    "primary_3",
+    "secondary_tree",
+    "secondary",
+    "shard_1",
+    "shard_2",
+    "shard_3",
+    "summoners",
 ];
 
 export type LolmixBuildBlock =
@@ -50,6 +67,8 @@ export type LolmixWinBlock =
     | "winRunes"
     // The build steps in play order.
     | "winSteps"
+    // The summoner spells alone, as a build step.
+    | "winSummoners"
     // Options this lobby moves.
     | "winLobby"
     // Failed pages and notes.
@@ -189,11 +208,12 @@ export function lolmixStageLayout(input: {
     return { ...base, hero: "none" };
 }
 
-// The win-rate panel. Champ select: the keystone table, then the shown build
-// with its rune page beside the steps (summoners and starter come first in
-// those). In game the runes are fixed: one line that can be opened, and the
-// steps take the width. Without a loaded keystone page there is no build; the
-// steps then show the tables over all games.
+// The win-rate panel. Champ select shows what is set before the game and
+// nothing else: the keystone table, then the shown build's rune page, wide,
+// with the summoners and what this lobby moves beside it. In game the runes
+// are fixed: one line that can be opened, and the build steps take the width.
+// Without a loaded keystone page there is no build; the summoners then come
+// from the table over all games.
 export function lolmixWinStageLayout(input: {
     stage: LolmixLayoutStage;
     hasKeystones: boolean;
@@ -222,7 +242,7 @@ export function lolmixWinStageLayout(input: {
             ...base,
             hero: "runes",
             strip: hasKeystones ? ["winKeystones"] : [],
-            main: ["winSteps"],
+            main: ["winSummoners"],
             side: [],
         };
     }
@@ -230,10 +250,10 @@ export function lolmixWinStageLayout(input: {
         ...base,
         hero: "runes",
         strip: hasKeystones ? ["winKeystones", "winHeading"] : ["winHeading"],
-        main: hasRunes ? ["winRunes"] : ["winSteps"],
-        side: hasRunes ? ["winSteps"] : [],
-        // The steps are longer than the rune page: the lobby takes the room
-        // below it.
+        // The summoners are one row: first when stacked. The rune page is
+        // the side block, which the panel draws wide.
+        main: ["winSummoners"],
+        side: hasRunes ? ["winRunes"] : [],
         under: hasRunes ? ["winLobby"] : [],
         foot: hasRunes ? ["winNotes"] : base.foot,
     };
