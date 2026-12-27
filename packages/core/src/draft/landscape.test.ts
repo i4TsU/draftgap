@@ -28,12 +28,13 @@ function candidate(
         terms?: [number, number, number];
     } = {},
 ): Suggestion {
-    const [champion, duo, matchup] = extra.terms ?? [total, 0, 0];
-    const measured = { champion, duo, matchup, total };
+    const [champion, lane, otherMatchups] = extra.terms ?? [total, 0, 0];
+    const measured = { champion, lane, otherMatchups, total };
     const shown = extra.shown ?? total;
     return {
         championKey,
         role,
+        score: shown,
         draftResult: {
             totalRating: shown,
             winrate: ratingToWinrate(shown),
@@ -42,7 +43,12 @@ function candidate(
             own:
                 extra.shown === undefined
                     ? measured
-                    : { champion: shown, duo: 0, matchup: 0, total: shown },
+                    : {
+                          champion: shown,
+                          lane: 0,
+                          otherMatchups: 0,
+                          total: shown,
+                      },
             measured,
             errorSd,
             games: 10_000,
@@ -200,6 +206,7 @@ describe("which candidates take part", () => {
         const bare: Suggestion = {
             championKey: "bare",
             role: Role.Top,
+            score: 99,
             draftResult: { totalRating: 99, winrate: 0.9 } as DraftResult,
         };
         const result = describeSuggestions([
@@ -370,14 +377,19 @@ describe("edge over the field and the list as a whole", () => {
             candidate("c", Role.Top, -6, 2, { terms: [-3, 0, -3] }),
         ]);
         const a = landscape.standings.get(suggestionKey("a", Role.Top))!;
-        expect(a.edge).toEqual({ champion: 5, duo: 2, matchup: 3, total: 10 });
+        expect(a.edge).toEqual({
+            champion: 5,
+            lane: 2,
+            otherMatchups: 3,
+            total: 10,
+        });
         expect(a.estimate).toBe(10);
         expect(a.errorSd).toBe(2);
         for (const standing of landscape.standings.values()) {
             expect(standing.edge.total).toBeCloseTo(
                 standing.edge.champion +
-                    standing.edge.duo +
-                    standing.edge.matchup,
+                    standing.edge.lane +
+                    standing.edge.otherMatchups,
                 12,
             );
         }
@@ -449,7 +461,7 @@ describe("on the output of getSuggestions", () => {
             minGames: 0,
         });
 
-    test("each open role gets a landscape; allies and enemies are in every error", () => {
+    test("each open role gets a landscape; every enemy is in every error", () => {
         const suggestions = suggest("medium");
         const landscape = describeSuggestions(suggestions);
         expect([...landscape.byRole.keys()].sort()).toEqual(
@@ -465,8 +477,7 @@ describe("on the output of getSuggestions", () => {
                 )!;
                 held += standing.pBest;
                 expect(standing.errorSd).toBe(s.evidence!.errorSd);
-                // Two duo terms and three matchup terms besides the
-                // champion term.
+                // Three matchup terms besides the champion term.
                 expect(standing.errorSd).toBeGreaterThan(5);
             }
             expect(held).toBeCloseTo(1, 9);
@@ -476,18 +487,16 @@ describe("on the output of getSuggestions", () => {
         }
     });
 
-    test("the row edges are the differences of the shown draft ratings", () => {
+    test("the row edges are the differences of the shown scores", () => {
         const suggestions = suggest("very-high");
         const landscape = describeSuggestions(suggestions);
         const inTop = suggestions.filter((s) => s.role === Role.Top);
-        const mean =
-            inTop.reduce((sum, s) => sum + s.draftResult.totalRating, 0) /
-            inTop.length;
+        const mean = inTop.reduce((sum, s) => sum + s.score, 0) / inTop.length;
         for (const s of inTop) {
             expect(
                 landscape.standings.get(suggestionKey(s.championKey, s.role))!
                     .edge.total,
-            ).toBeCloseTo(s.draftResult.totalRating - mean, 9);
+            ).toBeCloseTo(s.score - mean, 9);
         }
     });
 
@@ -512,7 +521,7 @@ describe("on the output of getSuggestions", () => {
         }
     });
 
-    test("shownFirst is the eligible row with the highest shown win rate", () => {
+    test("shownFirst is the eligible row with the highest shown score", () => {
         const suggestions = suggest("very-high");
         const landscape = describeSuggestions(suggestions);
         for (const role of landscape.byRole.values()) {

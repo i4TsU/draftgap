@@ -1,15 +1,15 @@
 /*
-What a row of the suggestion table shows besides its win rate. Each part is
+What a row of the suggestion table shows besides its score. Each part is
 quiet and renders nothing when it has nothing to say:
 
-- ContentionRail: a rail at the right of the win rate of every row that is in
+- ContentionRail: a rail at the right of the score of every row that is in
   contention for its role, with a dot on the leader. Neighbouring rows join
   into one bracket, so the eye sees where the group ends in whatever order
   the table is in.
 - EdgeCell: three small bars for the row's edge over its role's field (own
-  win rate, matchups, duos, the order and icons of the Draft Analysis tab).
+  win rate, lane matchup, other enemies).
   A bar to the right is above the field, to the left below it.
-- The thin mark (WinrateText): what qualifies a row.
+- The thin mark (ScoreText): what qualifies a row.
 
 What is shown follows the width of the table, not of the window (the team
 sidebars take a fixed share of it): tableLayout in draft-evidence.ts decides
@@ -35,7 +35,10 @@ import type {
     RoleLandscape,
     SuggestionStanding,
 } from "@draftgap/core/src/draft/landscape";
-import type { Suggestion } from "@draftgap/core/src/draft/suggestions";
+import {
+    LANE_MATCHUP_WEIGHT,
+    type Suggestion,
+} from "@draftgap/core/src/draft/suggestions";
 import { useDataset } from "../../contexts/DatasetContext";
 import { useUser } from "../../contexts/UserContext";
 import { tooltip } from "../../directives/tooltip";
@@ -116,15 +119,26 @@ export function ContentionRail(props: {
     );
 }
 
-// The win rate, with a mark at its left when a thin pair carries much of the
+export function ScoreHeader() {
+    return (
+        <span
+            // @ts-ignore
+            use:tooltip={{
+                content: `How good the pick is here: 50 is average. It adds up the champion's own win rate, its matchup against the lane opponent, counted ${LANE_MATCHUP_WEIGHT} times, and its matchups against the other enemies. It is not a win rate, and duos with allies are not in it.`,
+                placement: "bottom",
+            }}
+        >
+            Score
+        </span>
+    );
+}
+
+// The score, with a mark at its left when a thin pair carries much of the
 // row's margin of error. The mark takes no room: the numbers are narrower
 // than their column's heading.
-export function WinrateText(props: {
-    suggestion: Suggestion;
-    marked: boolean;
-}) {
+export function ScoreText(props: { suggestion: Suggestion; marked: boolean }) {
     const name = useChampionName();
-    const rating = () => props.suggestion.draftResult.totalRating;
+    const rating = () => props.suggestion.score;
     return (
         <Show
             when={props.marked && thinTermWarning(props.suggestion.evidence)}
@@ -158,8 +172,8 @@ export function WinrateText(props: {
 
 const EDGE_ICON: Record<EdgeTerm["key"], { path: JSX.Element }> = {
     own: user,
-    matchups: arrowsRightLeft,
-    duos: users,
+    lane: arrowsRightLeft,
+    others: users,
 };
 
 // A bar's slot and the gap between slots, in rem: w-9 and gap-1.5, which the
@@ -203,11 +217,11 @@ export function EdgeHeader() {
             // @ts-ignore
             use:tooltip={{
                 content:
-                    "Why a row is where it is: its edge over the average candidate of its role, split into the champion's own win rate, its matchups against the enemies picked and its duos with the allies picked. A bar to the right is above the average, to the left below it.",
+                    "Why a row is where it is: its edge over the average candidate of its role, split into the champion's own win rate, its lane matchup and its matchups against the other enemies. A bar to the right is above the average, to the left below it.",
                 placement: "bottom",
             }}
         >
-            <For each={["own", "matchups", "duos"] as const}>
+            <For each={["own", "lane", "others"] as const}>
                 {(key) => (
                     <span class={`${EDGE_SLOT} flex justify-center`}>
                         <Icon

@@ -31,10 +31,11 @@ function suggestion(
     total: number,
     evidence: Partial<SuggestionEvidence> = {},
 ) {
-    const terms = { champion: total, duo: 0, matchup: 0, total };
+    const terms = { champion: total, lane: 0, otherMatchups: 0, total };
     return {
         championKey,
         role,
+        score: total,
         draftResult: { totalRating: total, winrate: 0.5 } as DraftResult,
         evidence: {
             own: terms,
@@ -214,15 +215,15 @@ describe("the edge split", () => {
         pBest: 0.5,
         estimate: 30,
         errorSd: 8,
-        edge: { champion: 15, duo: -3, matchup: 90, total: 102 },
+        edge: { champion: 15, lane: 90, otherMatchups: -3, total: 102 },
     };
 
-    test("is in the order of the Draft Analysis tab, sized against a fixed scale", () => {
+    test("own, lane, other enemies, sized against a fixed scale", () => {
         const terms = edgeTerms(standing);
         expect(terms.map((term) => term.key)).toEqual([
             "own",
-            "matchups",
-            "duos",
+            "lane",
+            "others",
         ]);
         expect(terms[0]!.fraction).toBeCloseTo(15 / EDGE_BAR_FULL_RATING);
         // Longer than the scale: cut off, not rescaled.
@@ -234,7 +235,7 @@ describe("the edge split", () => {
         const title = edgeTitle(standing, "Ahri", "mid candidates");
         expect(title.heading).toStartWith("Ahri: +");
         expect(title.heading).toEndWith(
-            "pp against the average of the mid candidates",
+            "points against the average of the mid candidates",
         );
         expect(title.rows.map((row) => row.value)).toEqual([
             formatPoints(15),
@@ -246,7 +247,6 @@ describe("the edge split", () => {
 
 describe("what qualifies a row", () => {
     const thin = {
-        kind: "matchup" as const,
         championKey: "b",
         role: Role.Support,
         games: 577.4,
@@ -276,9 +276,6 @@ describe("what qualifies a row", () => {
         expect(thinTermTitle(thin, "Brand")).toStartWith(
             "Thin data: 577 games against Brand (support).",
         );
-        expect(thinTermTitle({ ...thin, kind: "duo" }, "Brand")).toStartWith(
-            "Thin data: 577 games with Brand (support).",
-        );
         expect(thinTermTitle(thin, "Brand")).not.toMatch(FORBIDDEN);
     });
 });
@@ -288,6 +285,7 @@ describe("a suggestion without evidence", () => {
         const bare: Suggestion = {
             championKey: "a",
             role: Role.Middle,
+            score: 30,
             draftResult: { totalRating: 30, winrate: 0.54 } as DraftResult,
         };
         const landscape = describeSuggestions([

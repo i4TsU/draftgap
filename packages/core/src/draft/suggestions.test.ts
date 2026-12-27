@@ -5,8 +5,13 @@ import {
     withRankOffsets,
     type RankOffsets,
 } from "./rank-offsets";
-import { getDuoPriorGames, getMatchupPriorGames } from "./role-pair-priors";
-import { Suggestion, getSuggestions } from "./suggestions";
+import { getMatchupPriorGames } from "./role-pair-priors";
+import {
+    LANE_MATCHUP_WEIGHT,
+    Suggestion,
+    getSuggestions,
+    isLaneOpponent,
+} from "./suggestions";
 import {
     currentPatchOf,
     seeded,
@@ -39,7 +44,10 @@ function suggestionsByWholeDraft(
 ) {
     const remainingRoles = ROLES.filter((role) => !team.has(role));
     const taken = new Set([...team.values(), ...enemy.values()]);
-    const suggestions: Suggestion[] = [];
+    const suggestions: Pick<
+        Suggestion,
+        "championKey" | "role" | "draftResult"
+    >[] = [];
     for (const championKey of Object.keys(dataset.championData)) {
         if (taken.has(championKey)) continue;
         for (const role of remainingRoles) {
@@ -60,9 +68,7 @@ function suggestionsByWholeDraft(
             suggestions.push({ championKey, role, draftResult });
         }
     }
-    return suggestions.sort(
-        (a, b) => b.draftResult.winrate - a.draftResult.winrate,
-    );
+    return suggestions;
 }
 
 function seededOffsets(dataset: Dataset, seed: number) {
@@ -118,7 +124,7 @@ describe("getSuggestions against one whole-draft analysis per candidate", () => 
         ["without rank offsets", full],
         ["with rank offsets", centred],
     ] as const) {
-        test(`${name}: same rows, same order, same numbers to the last bit`, () => {
+        test(`${name}: same rows, same numbers to the last bit`, () => {
             expect(fullDataset.rankOffsets !== undefined).toBe(
                 name === "with rank offsets",
             );
@@ -143,10 +149,16 @@ describe("getSuggestions against one whole-draft analysis per candidate", () => 
                         );
 
                         expect(actual).toHaveLength(expected.length);
-                        expected.forEach((row, i) => {
-                            const got = actual[i]!;
-                            expect(got.championKey).toBe(row.championKey);
-                            expect(got.role).toBe(row.role);
+                        const byKey = new Map(
+                            actual.map((s) => [
+                                `${s.championKey}:${s.role}`,
+                                s,
+                            ]),
+                        );
+                        for (const row of expected) {
+                            const got = byKey.get(
+                                `${row.championKey}:${row.role}`,
+                            )!;
                             expect(
                                 Object.is(
                                     got.draftResult.totalRating,
@@ -155,7 +167,7 @@ describe("getSuggestions against one whole-draft analysis per candidate", () => 
                             ).toBe(true);
                             expect(got.draftResult).toEqual(row.draftResult);
                             rows++;
-                        });
+                        }
                     }
                 }
             }
@@ -176,7 +188,7 @@ describe("suggestion evidence", () => {
     const current = currentPatchOf(full);
     const { team, enemy } = states()[3]!;
 
-    test("own terms add up, and differ between rows exactly as the draft totals do", () => {
+    test("own terms add up to the score, which orders the list", () => {
         for (const riskLevel of RiskLevel) {
             const suggestions = getSuggestions(
                 current,
@@ -185,18 +197,16 @@ describe("suggestion evidence", () => {
                 enemy,
                 config(riskLevel),
             );
-            const first = suggestions[0]!;
+            let previous = Infinity;
             for (const suggestion of suggestions) {
                 const own = suggestion.evidence!.own;
                 expect(own.total).toBeCloseTo(
-                    own.champion + own.duo + own.matchup,
+                    own.champion + own.lane + own.otherMatchups,
                     9,
                 );
-                expect(own.total - first.evidence!.own.total).toBeCloseTo(
-                    suggestion.draftResult.totalRating -
-                        first.draftResult.totalRating,
-                    9,
-                );
+                expect(suggestion.score).toBe(own.total);
+                expect(suggestion.score).toBeLessThanOrEqual(previous);
+                previous = suggestion.score;
             }
         }
     });
@@ -254,9 +264,11 @@ describe("suggestion evidence", () => {
             )!;
             expect(dropped.own.champion).toBe(0);
             expect(dropped.measured.champion).toBe(0);
-            expect(dropped.own.duo).toBe(kept.own.duo);
-            expect(dropped.own.matchup).toBe(kept.own.matchup);
-            expect(dropped.own.total).toBe(kept.own.duo + kept.own.matchup);
+            expect(dropped.own.lane).toBe(kept.own.lane);
+            expect(dropped.own.otherMatchups).toBe(kept.own.otherMatchups);
+            expect(dropped.own.total).toBe(
+                kept.own.lane + kept.own.otherMatchups,
+            );
 
             const championVariance = championTermVariance({
                 currentGames: getStats(
@@ -275,7 +287,7 @@ describe("suggestion evidence", () => {
         }
     });
 
-    test("the error is the sum of the terms' variances, allies included", () => {
+    test("the error is the sum of the matchups' variances, the lane's weighted", () => {
         const suggestion = getSuggestions(
             current,
             full,
@@ -286,25 +298,6 @@ describe("suggestion evidence", () => {
         const priorGames = priorGamesByRiskLevel.medium;
 
         let variance = 0;
-        for (const row of suggestion.draftResult.allyDuoRating.duoResults) {
-            if (
-                row.championKeyA !== suggestion.championKey &&
-                row.championKeyB !== suggestion.championKey
-            )
-                continue;
-            const otherRole = row.roleA === Role.Middle ? row.roleB : row.roleA;
-            const prior = getDuoPriorGames(Role.Middle, otherRole, priorGames);
-            // Both views of a synthetic pair have the same games.
-            variance += pairTermVariance({
-                games: row.games,
-                maxViewGames: row.games,
-                priorGames: prior,
-                measuredPriorGames: prior,
-                expectedWinrate: 0.5,
-            });
-        }
-        expect(variance).toBeGreaterThan(0);
-        const duoVariance = variance;
         for (const row of suggestion.draftResult.matchupRating.matchupResults) {
             if (row.championKeyA !== suggestion.championKey) continue;
             const prior = getMatchupPriorGames(
@@ -312,15 +305,19 @@ describe("suggestion evidence", () => {
                 row.roleB,
                 priorGames,
             );
-            variance += pairTermVariance({
-                games: row.games,
-                maxViewGames: row.games,
-                priorGames: prior,
-                measuredPriorGames: prior,
-                expectedWinrate: 0.5,
-            });
+            const weight = row.roleB === Role.Middle ? LANE_MATCHUP_WEIGHT : 1;
+            // Both views of a synthetic pair have the same games.
+            variance +=
+                weight ** 2 *
+                pairTermVariance({
+                    games: row.games,
+                    maxViewGames: row.games,
+                    priorGames: prior,
+                    measuredPriorGames: prior,
+                    expectedWinrate: 0.5,
+                });
         }
-        expect(variance).toBeGreaterThan(duoVariance);
+        expect(variance).toBeGreaterThan(0);
         // The expected win rates are not exactly 50%, which moves the
         // sampling part by a few percent.
         expect(suggestion.evidence!.errorSd ** 2 / variance).toBeGreaterThan(
@@ -403,6 +400,68 @@ describe("suggestion evidence", () => {
         expect(find("main", Role.Jungle).pickShare).toBeCloseTo(0.25, 12);
         expect(find("other", Role.Jungle).roleShare).toBe(1);
         expect(find("other", Role.Jungle).pickShare).toBeCloseTo(0.75, 12);
+    });
+});
+
+describe("what counts towards a pick", () => {
+    const full = syntheticField(47);
+    const current = currentPatchOf(full);
+    const enemy = new Map<Role, string>(
+        ROLES.map((role) => [role, `c${role}1`] as const),
+    );
+    const scores = (team: Map<Role, string>, role: Role) =>
+        new Map(
+            getSuggestions(current, full, team, enemy, config())
+                .filter((s) => s.role === role)
+                .map((s) => [s.championKey, s]),
+        );
+
+    test("allies do not move any score", () => {
+        const alone = scores(new Map(), Role.Top);
+        const withAllies = scores(
+            new Map([
+                [Role.Jungle, "c12"],
+                [Role.Support, "c42"],
+            ]),
+            Role.Top,
+        );
+        expect(withAllies.size).toBeGreaterThan(1);
+        let duos = 0;
+        for (const [key, suggestion] of withAllies) {
+            expect(suggestion.score).toBe(alone.get(key)!.score);
+            duos += Math.abs(suggestion.draftResult.allyDuoRating.totalRating);
+        }
+        // The duos are there, in the draft analysis.
+        expect(duos).toBeGreaterThan(0);
+    });
+
+    test("the lane opponent counts LANE_MATCHUP_WEIGHT times, the others once", () => {
+        expect(LANE_MATCHUP_WEIGHT).toBeGreaterThan(1);
+        for (const role of ROLES) {
+            for (const suggestion of scores(new Map(), role).values()) {
+                let expected = suggestion.evidence!.own.champion;
+                for (const row of suggestion.draftResult.matchupRating
+                    .matchupResults) {
+                    const inLane =
+                        role === Role.Bottom || role === Role.Support
+                            ? row.roleB === Role.Bottom ||
+                              row.roleB === Role.Support
+                            : row.roleB === role;
+                    expected += (inLane ? LANE_MATCHUP_WEIGHT : 1) * row.rating;
+                }
+                expect(suggestion.score).toBeCloseTo(expected, 9);
+            }
+        }
+    });
+
+    test("only the bot lane has two lane opponents", () => {
+        const opponents = (role: Role) =>
+            ROLES.filter((enemyRole) => isLaneOpponent(role, enemyRole));
+        expect(opponents(Role.Top)).toEqual([Role.Top]);
+        expect(opponents(Role.Jungle)).toEqual([Role.Jungle]);
+        expect(opponents(Role.Middle)).toEqual([Role.Middle]);
+        expect(opponents(Role.Bottom)).toEqual([Role.Bottom, Role.Support]);
+        expect(opponents(Role.Support)).toEqual([Role.Bottom, Role.Support]);
     });
 });
 
@@ -540,12 +599,11 @@ describe("what the error of a pair is built from", () => {
         }
     });
 
-    // A 60% top laner with a support whose own rate is `partnerRate`: its
-    // ally (duo) or its enemy (matchup). The two pages of the pair hold
+    // A 60% top laner against a support whose own rate is `partnerRate`. The
+    // two pages of the pair hold
     // different games, and the base rates predict a win rate away from 50%.
     // The error does not depend on the wins in the two cells.
     function unevenPair(
-        kind: "duo" | "matchup",
         partnerRate: number,
         ownPageGames: number,
         partnerPageGames: number,
@@ -561,23 +619,21 @@ describe("what the error of a pair is built from", () => {
         const partner = dataset.championData.partner!.statsByRole[Role.Support];
         own.wins = 50_000 * 0.6;
         partner.wins = 50_000 * partnerRate;
-        const table = kind === "duo" ? "synergy" : "matchup";
-        own[table][Role.Support]["partner"] = {
+        own.matchup[Role.Support]["partner"] = {
             championKey: "partner",
             games: ownPageGames,
             wins: ownPageGames * 0.6,
         };
-        partner[table][Role.Top]["candidate"] = {
+        partner.matchup[Role.Top]["candidate"] = {
             championKey: "candidate",
             games: partnerPageGames,
             wins: partnerPageGames * 0.5,
         };
-        const others = new Map([[Role.Support, "partner"]]);
         return getSuggestions(
             dataset,
             dataset,
-            kind === "duo" ? others : new Map(),
-            kind === "duo" ? new Map() : others,
+            new Map(),
+            new Map([[Role.Support, "partner"]]),
             config("medium", true),
         ).find((s) => s.championKey === "candidate" && s.role === Role.Top)!
             .evidence!;
@@ -596,32 +652,8 @@ describe("what the error of a pair is built from", () => {
             [3000, 1000],
             [1000, 3000],
         ] as const) {
-            const evidence = unevenPair("matchup", 0.45, own, other);
+            const evidence = unevenPair(0.45, own, other);
             expect(evidence.errorSd ** 2).toBeCloseTo(variance, 8);
-        }
-    });
-
-    test("a duo's error is built the same way: the larger page view, the predicted win rate", () => {
-        const prior = getDuoPriorGames(Role.Top, Role.Support, 1000);
-        // 60% with 52%: odds (0.6 / 0.4) * (0.52 / 0.48) = 13 / 8.
-        const p = 13 / 21;
-        // Averaged games 3000, larger view 5000.
-        const kept = 3000 / (3000 + prior);
-        const variance =
-            (2 * RATING_PER_LOGIT) ** 2 *
-            (kept ** 2 / (4 * p * (1 - p) * 5000) + (1 - kept) ** 2 / prior);
-        for (const [own, other] of [
-            [5000, 1000],
-            [1000, 5000],
-        ] as const) {
-            const evidence = unevenPair("duo", 0.52, own, other);
-            expect(evidence.errorSd ** 2).toBeCloseTo(variance, 8);
-            expect(evidence.thinTerm).toMatchObject({
-                kind: "duo",
-                championKey: "partner",
-                games: 3000,
-                priorGames: prior,
-            });
         }
     });
 });
@@ -667,9 +699,10 @@ describe("thin term", () => {
 
     test("names the pair the error mostly comes from when it has fewer games than its prior", () => {
         const evidence = suggest({ lane: 100, cross: 20_000, duo: 100_000 });
-        const laneVariance = (2 * RATING_PER_LOGIT) ** 2 / (100 + lanePrior);
+        const laneVariance =
+            (LANE_MATCHUP_WEIGHT * 2 * RATING_PER_LOGIT) ** 2 /
+            (100 + lanePrior);
         expect(evidence.thinTerm).toEqual({
-            kind: "matchup",
             championKey: "laner",
             role: Role.Top,
             games: 100,
@@ -680,7 +713,8 @@ describe("thin term", () => {
             ),
         });
         // Its share of the error: every expectation is 50%, so each term's
-        // variance is (2 * RATING_PER_LOGIT)^2 / (games + prior), and the
+        // variance is (2 * RATING_PER_LOGIT)^2 / (games + prior), times the
+        // squared weight for the lane, and the
         // champion term's is the same over its 50,000 games.
         const scale = (2 * RATING_PER_LOGIT) ** 2;
         expect(evidence.errorSd ** 2).toBeCloseTo(
@@ -688,8 +722,6 @@ describe("thin term", () => {
                 scale /
                     (20_000 +
                         getMatchupPriorGames(Role.Top, Role.Jungle, 1000)) +
-                scale /
-                    (100_000 + getDuoPriorGames(Role.Top, Role.Support, 1000)) +
                 scale / 50_000,
             8,
         );
@@ -711,12 +743,13 @@ describe("thin term", () => {
         ).toBe("laner");
     });
 
-    test("a thin duo can be the one", () => {
-        const evidence = suggest({ lane: 50_000, cross: 50_000, duo: 0 });
-        expect(evidence.thinTerm?.kind).toBe("duo");
-        expect(evidence.thinTerm?.championKey).toBe("support");
-        expect(evidence.thinTerm?.role).toBe(Role.Support);
-        expect(evidence.thinTerm?.games).toBe(0);
+    test("a duo is never in the error, however few games it has", () => {
+        const pairs = { lane: 50_000, cross: 50_000 };
+        const evidence = suggest({ ...pairs, duo: 0 });
+        expect(evidence.thinTerm).toBeUndefined();
+        expect(evidence.errorSd).toBe(
+            suggest({ ...pairs, duo: 100_000 }).errorSd,
+        );
     });
 
     test("is never the champion term: absent at blind pick", () => {

@@ -47,6 +47,7 @@ function suggestion(
     return {
         championKey,
         role,
+        score: 0,
         draftResult: { winrate } as DraftResult,
     };
 }

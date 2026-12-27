@@ -2,7 +2,7 @@
 What a suggestion list says as a whole, per role: whether the candidate with
 the highest estimate stands out, which candidates cannot be told apart from
 it, and how each candidate's edge over the field splits into own strength,
-synergy and counters. Display data only; nothing here changes the order of
+lane matchup and other matchups. Display data only; nothing here changes the order of
 the suggestions.
 
 Rules a renderer can rely on:
@@ -15,10 +15,10 @@ Rules a renderer can rely on:
   not eligible has no standing.
 - The verdict is about one named champion: the eligible candidate with the
   highest estimate at the medium risk level (RoleLandscape.leader). It is
-  never about "the first row". The win rate column follows the risk setting,
+  never about "the first row". The score column follows the risk setting,
   favourites can be pinned to the top and the user can sort by any column,
   so the first row may be another champion; leaderShownFirst says whether
-  the leader also has the highest shown win rate among the eligible
+  the leader also has the highest shown score among the eligible
   candidates, and shownFirst names the one that has. Rows are found by
   champion and role (standings), never by position.
 - The verdict rests on the error model in uncertainty.ts: sampling error and
@@ -54,6 +54,10 @@ export type SuggestionVerdict = "clear" | "lean" | "toss-up";
 // the probability itself should not be shown. Wording for the user must not
 // claim more than this, and must not say "best pick": the simulation shares
 // the model's assumptions (uncertainty.ts).
+// The simulation ran before the lane matchup was weighted and duos were left
+// out of the score (suggestions.ts), and has not been repeated since. Estimates
+// and errors carry the same weights, so the comparison still holds together;
+// the figures above were not measured on it.
 export const CLEAR_PROBABILITY = 0.7;
 export const LEAN_PROBABILITY = 0.4;
 
@@ -84,8 +88,8 @@ export type SuggestionStanding = {
     errorSd: number;
     // The candidate's own terms at the configured risk level, each over the
     // mean of that term among the role's eligible candidates, in rating:
-    // own strength (champion), synergy (duo) and counters (matchup). They sum
-    // to total, which is the row's shown rating over the field's mean.
+    // own strength, lane matchup (weighted) and other matchups. They sum to
+    // total, which is the row's shown score over the field's mean.
     edge: CandidateTerms;
 };
 
@@ -102,7 +106,7 @@ export type RoleLandscape = {
     verdict: SuggestionVerdict;
     // Set when the probability alone would have said "clear".
     verdictCappedBy?: "role-share";
-    // The eligible candidate with the highest shown win rate.
+    // The eligible candidate with the highest shown score.
     shownFirst: SuggestionRef;
     leaderShownFirst: boolean;
     // Leader first, then by estimate.
@@ -182,8 +186,8 @@ export function describeSuggestions(
         const estimateMean = mean(estimates);
         const fieldMean = {
             champion: mean(pool.map((s) => s.evidence!.own.champion)),
-            duo: mean(pool.map((s) => s.evidence!.own.duo)),
-            matchup: mean(pool.map((s) => s.evidence!.own.matchup)),
+            lane: mean(pool.map((s) => s.evidence!.own.lane)),
+            otherMatchups: mean(pool.map((s) => s.evidence!.own.otherMatchups)),
             total: mean(pool.map((s) => s.evidence!.own.total)),
         };
 
@@ -210,8 +214,8 @@ export function describeSuggestions(
                 errorSd: errorSds[i]!,
                 edge: {
                     champion: own.champion - fieldMean.champion,
-                    duo: own.duo - fieldMean.duo,
-                    matchup: own.matchup - fieldMean.matchup,
+                    lane: own.lane - fieldMean.lane,
+                    otherMatchups: own.otherMatchups - fieldMean.otherMatchups,
                     total: own.total - fieldMean.total,
                 },
             });
@@ -224,7 +228,7 @@ export function describeSuggestions(
             leader.evidence!.roleShare < MIN_LEADER_ROLE_SHARE;
 
         // By the candidates' own terms at the configured risk level, which
-        // order the rows exactly as the shown win rate does, with the same
+        // order the rows exactly as the shown score does, with the same
         // tie rule as above. At the medium risk level these are the
         // estimates themselves, so the leader is shown first.
         const shownFirst = unordered.reduce((first, suggestion) => {

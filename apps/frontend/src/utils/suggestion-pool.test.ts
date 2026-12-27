@@ -11,10 +11,11 @@ import {
 } from "./suggestion-pool";
 
 function suggestion(championKey: string, role: Role, total: number) {
-    const terms = { champion: total, duo: 0, matchup: 0, total };
+    const terms = { champion: total, lane: 0, otherMatchups: 0, total };
     return {
         championKey,
         role,
+        score: total,
         draftResult: { totalRating: total, winrate: 0.5 } as DraftResult,
         evidence: {
             own: terms,

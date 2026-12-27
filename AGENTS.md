@@ -124,10 +124,17 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 
 ## Draft suggestions: what looks wrong but is intended
 
+- The pick list is ordered by `Suggestion.score`, not by a win rate: the
+  champion's own win rate, plus the matchup against the lane opponent times
+  `LANE_MATCHUP_WEIGHT`, plus the other enemies' matchups once. Duos with
+  allies are left out. The owner asked for both; do not put synergy back or
+  call the score a win rate. The bot lane has two lane opponents
+  (`isLaneOpponent`). The team win rates, the Draft Analysis tab and the ban
+  suggestions still read the unweighted `analyzeDraft` numbers, duos included.
 - `getSuggestions` (`packages/core/src/draft/suggestions.ts`) analyzes the
   draft without the candidate once and adds each candidate's own rows. A test
-  holds the result equal to one `analyzeDraft` per candidate; keep the row
-  and summation order when changing either.
+  holds each `draftResult` equal to one `analyzeDraft` per candidate; keep the
+  row and summation order when changing either.
 - There are two matchup prior tables in `role-pair-priors.ts`.
   `CENTRED_MATCHUP_PRIOR_GAMES` applies exactly when the 30-day dataset
   carries `rankOffsets` (`rank-offsets.ts`), `MATCHUP_PRIOR_GAMES` when it

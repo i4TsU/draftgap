@@ -1,3 +1,4 @@
+import { LANE_MATCHUP_WEIGHT } from "@draftgap/core/src/draft/suggestions";
 import { DialogContent, DialogHeader, DialogTitle } from "../common/Dialog";
 
 export function FAQDialog() {
@@ -11,20 +12,26 @@ export function FAQDialog() {
                 <p class="font-body">
                     DraftGap is a tool to help you pick the best champion for
                     each situation. In the table, you can see all possible
-                    champions to pick, and their winrates when picked in this
-                    teamcomp.
+                    champions to pick, and a score for how good each one is in
+                    this draft.
                 </p>
             </div>
 
             <div>
                 <h2 class="text-2xl uppercase">How does this work?</h2>
                 <p class="font-body">
-                    DraftGap analyzes a couple of statistics, the base winrates
-                    of champions, the winrates of duo's within each team and
-                    every matchup between the two teams. It calulates the
-                    winrate of each team comp after picking a possible champion,
-                    and shows this in the table. This method is based of the
-                    work of{" "}
+                    The score of a pick adds up three things: the champion's own
+                    winrate, its matchup against the lane opponent, and its
+                    matchups against the other enemies. The lane matchup counts{" "}
+                    {LANE_MATCHUP_WEIGHT} times, and in the bot lane both
+                    enemies there are lane opponents. Synergy with allies does
+                    not count. A score of 50 is an average pick. It is not a
+                    winrate.
+                </p>
+                <p class="font-body mt-2">
+                    The winrates of the two teams and the analysis tab count
+                    every matchup once and include the duos within each team.
+                    That method is based on the work of{" "}
                     <a
                         href="https://www.youtube.com/@Jayensee"
                         class="text-blue-500"
@@ -51,11 +58,11 @@ export function FAQDialog() {
                 <p class="font-body">
                     DraftGap is not perfect, and there are several things to
                     keep in mind. The overall team comp identity is not taken
-                    into account. The synergy of duos within a team are used in
-                    the calculations, but the tool does not know about team comp
-                    identity like 'engage' or 'poke'. Damage composition is also
-                    not used in the calculation (but it is shown, above the team
-                    winrate), so you need to keep this in mind on you own.
+                    into account. The synergy of duos within a team is used in
+                    the team winrates, but the tool does not know about team
+                    comp identity like 'engage' or 'poke'. Damage composition is
+                    also not used in the calculation (but it is shown, above the
+                    team winrate), so you need to keep this in mind on you own.
                     <br />
                     These shortcomings result from the fact that there is not
                     enough data to make a perfect prediction. And we do not want
@@ -98,17 +105,16 @@ export function FAQDialog() {
 
             <div>
                 <h2 class="text-2xl uppercase" id="faq-verdict">
-                    What does the bracket beside the win rates mean?
+                    What does the bracket beside the scores mean?
                 </h2>
                 <p class="font-body">
                     The champions that are in contention for a role carry a
-                    bracket beside their win rates, wherever they are in the
-                    table, with a dot on the one with the highest estimate. Its
-                    tooltip says how far ahead that champion is. Clear: it
-                    stands apart from the other candidates on these numbers.
-                    Lean: it is ahead, and others are close. Toss-up: the
-                    champions marked are too close to tell apart, and their
-                    order means little.
+                    bracket beside their scores, wherever they are in the table,
+                    with a dot on the one with the highest estimate. Its tooltip
+                    says how far ahead that champion is. Clear: it stands apart
+                    from the other candidates on these numbers. Lean: it is
+                    ahead, and others are close. Toss-up: the champions marked
+                    are too close to tell apart, and their order means little.
                 </p>
                 <p class="font-body mt-2">
                     The comparison weighs the estimates against their margin of
@@ -145,9 +151,9 @@ export function FAQDialog() {
                     The bracket on the champions in contention does not move
                     with the risk level. It is always measured at Medium, so a
                     higher level cannot make a pick look more settled than the
-                    data say. The win rate column does follow the risk level,
-                    which is why the champion with the dot is not always the one
-                    with the highest win rate shown.
+                    data say. The score column does follow the risk level, which
+                    is why the champion with the dot is not always the one with
+                    the highest score shown.
                 </p>
             </div>
 

@@ -49,7 +49,8 @@ import {
     ContentionRail,
     EdgeCell,
     EdgeHeader,
-    WinrateText,
+    ScoreHeader,
+    ScoreText,
 } from "./DraftTableCells";
 import {
     ROLE_WORD,
@@ -370,9 +371,9 @@ export default function DraftTable() {
         ...(config.showAdvancedWinrates
             ? ([
                   {
-                      header: "Champions",
+                      header: "Own",
                       accessorFn: (suggestion) =>
-                          suggestion.draftResult.allyChampionRating.totalRating,
+                          suggestion.evidence?.own.champion ?? 0,
                       cell: (info) => (
                           <div class="flex justify-end">
                               <RatingText rating={info.getValue<number>()} />
@@ -380,9 +381,9 @@ export default function DraftTable() {
                       ),
                   },
                   {
-                      header: "Matchups",
+                      header: "Lane",
                       accessorFn: (suggestion) =>
-                          suggestion.draftResult.matchupRating.totalRating,
+                          suggestion.evidence?.own.lane ?? 0,
                       cell: (info) => (
                           <div class="flex justify-end">
                               <RatingText rating={info.getValue<number>()} />
@@ -390,9 +391,9 @@ export default function DraftTable() {
                       ),
                   },
                   {
-                      header: "Duos",
+                      header: "Others",
                       accessorFn: (suggestion) =>
-                          suggestion.draftResult.allyDuoRating.totalRating,
+                          suggestion.evidence?.own.otherMatchups ?? 0,
                       cell: (info) => (
                           <div class="flex justify-end">
                               <RatingText rating={info.getValue<number>()} />
@@ -426,11 +427,12 @@ export default function DraftTable() {
                 ] as ColumnDef<Suggestion>[])
               : []),
         {
-            header: "Winrate",
-            accessorFn: (suggestion) => suggestion.draftResult.totalRating,
+            id: "score",
+            header: () => <ScoreHeader />,
+            accessorFn: (suggestion) => suggestion.score,
             cell: (info) => (
                 <div class="flex items-center justify-end">
-                    <WinrateText
+                    <ScoreText
                         suggestion={info.row.original}
                         // Not the standing: a single favourite has none, and
                         // its data are as thin as before.

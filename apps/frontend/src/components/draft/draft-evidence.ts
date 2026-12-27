@@ -1,5 +1,5 @@
 /*
-What the draft table says about a suggestion list besides its win rates:
+What the draft table says about a suggestion list besides its scores:
 which rows are in contention, how a row's edge over its role's field splits
 and what qualifies a row. All of it is read from packages/core/src/draft
 (landscape.ts, suggestions.ts). This module only turns it into words and
@@ -11,8 +11,9 @@ Rules for everything a player reads here:
   level, pinned favourites and a user sort all change the order of the table.
 - The numbers describe how players' games went. Texts say what the numbers
   show ("well ahead on these numbers"), never that a pick is the right one.
-- The probability behind a standing is never shown. Edges are shown as
-  percentage points of win rate, the unit of the win rate column.
+- The probability behind a standing is never shown. Edges are shown in
+  points, the unit of the score column. The lane part is weighted
+  (LANE_MATCHUP_WEIGHT), so they are not points of win rate.
 - Nothing is said when there is nothing to say: a row without a warning has
   no marker.
 */
@@ -54,21 +55,18 @@ function formatGames(games: number) {
 
 // A row's edge over its role's field
 
-// The size at which an edge bar is full, in rating (about 4.3 points of win
-// rate). On the hosted dataset dated 2026-12-21 the terms of the named
-// contenders reach about 4 points of own win rate and 5 of matchups at the
-// last pick; a longer bar is cut off.
-export const EDGE_BAR_FULL_RATING = 30;
+// The size at which an edge bar is full, in rating (about 10.6 points). The
+// weighted lane term is the longest of the three; a longer bar is cut off.
+export const EDGE_BAR_FULL_RATING = 75;
 
 export type EdgeTerm = {
-    key: "own" | "matchups" | "duos";
+    key: "own" | "lane" | "others";
     label: string;
     rating: number;
     // -1 to 1: the bar's length and side.
     fraction: number;
 };
 
-// In the order the Draft Analysis tab uses: champion, matchups, duos.
 export function edgeTerms(standing: SuggestionStanding): EdgeTerm[] {
     const term = (
         key: EdgeTerm["key"],
@@ -82,8 +80,8 @@ export function edgeTerms(standing: SuggestionStanding): EdgeTerm[] {
     });
     return [
         term("own", "Own win rate", standing.edge.champion),
-        term("matchups", "Matchups with enemies", standing.edge.matchup),
-        term("duos", "Duos with allies", standing.edge.duo),
+        term("lane", "Lane matchup", standing.edge.lane),
+        term("others", "Other enemies", standing.edge.otherMatchups),
     ];
 }
 
@@ -93,7 +91,7 @@ export function edgeTitle(
     pool: string,
 ) {
     return {
-        heading: `${championName}: ${formatPoints(standing.edge.total)} pp against the average of the ${pool}`,
+        heading: `${championName}: ${formatPoints(standing.edge.total)} points against the average of the ${pool}`,
         rows: edgeTerms(standing).map((term) => ({
             key: term.key,
             label: term.label,
@@ -117,11 +115,7 @@ export function thinTermWarning(evidence: SuggestionEvidence | undefined) {
 }
 
 export function thinTermTitle(thin: ThinTerm, otherName: string) {
-    return `Thin data: ${formatGames(thin.games)} games ${
-        thin.kind === "duo" ? "with" : "against"
-    } ${otherName} (${ROLE_WORD[thin.role]}). With that few, the Medium risk estimate for this ${
-        thin.kind === "duo" ? "duo" : "matchup"
-    } leans more on the two champions' own win rates than on these games, and most of this row's margin of error comes from it.`;
+    return `Thin data: ${formatGames(thin.games)} games against ${otherName} (${ROLE_WORD[thin.role]}). With that few, the Medium risk estimate for this matchup leans more on the two champions' own win rates than on these games, and most of this row's margin of error comes from it.`;
 }
 
 // Standing of a row among the contenders
@@ -195,9 +189,9 @@ export function contentionRuns(
 // scrolls sideways for what this adds. Under the first step nothing is added
 // and the table is as wide as it was.
 //
-// plain: star 48, role 61, champion 228, win rate 101 with the rail's room,
+// plain: star 48, role 61, champion 228, score 101 with the rail's room,
 // info 44: 482. With the edge bars (136): 618.
-// advanced: the three win rate columns of that setting take 308 more: 790.
+// advanced: the three columns of that setting take 308 more: 790.
 // They take the room of the edge bars, which are left out. The arrow of a
 // sorted column takes no width (Table.tsx).
 export const TABLE_STEPS = {
@@ -207,7 +201,7 @@ export const TABLE_STEPS = {
 
 export type TableLayout = {
     edge: boolean;
-    // Whether the win rate leaves room at its right for the rail. Without
+    // Whether the score leaves room at its right for the rail. Without
     // it the rail is drawn over the cell's own padding.
     railRoom: boolean;
 };
