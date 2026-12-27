@@ -3,21 +3,32 @@ import type {
     LolmixClientResult,
 } from "../../api/lolmix-api";
 
+// What the LoLMix query holds. solid-query keeps a query's value in a Solid
+// store, and a store walks every plain object it is given, on each change of
+// the query's options (every switch to the Builds tab), and hands out tracking
+// proxies for all of it. A response is some hundred kilobytes and is only ever
+// replaced as a whole, so both are pure cost. An instance of a class is left
+// alone.
+export class LolmixQueryValue {
+    constructor(readonly result: LolmixClientResult) {}
+}
+
 // Keep showing the previous result while a new draft is fetched, but only for
 // the same champion and lane, and only while a fetch can actually run. A
 // disabled query (LoLMix unreachable, view not allowed) must not keep serving
 // the old result as if it were updating.
 export function lolmixPlaceholder(
-    previous: LolmixClientResult | undefined,
+    previous: LolmixQueryValue | undefined,
     request: LolmixAnalyzeRequest | undefined,
     canFetch: boolean,
 ) {
-    if (!canFetch || !previous || previous.status !== "success" || !request) {
+    const result = previous?.result;
+    if (!canFetch || result?.status !== "success" || !request) {
         return undefined;
     }
     if (
-        previous.data.champion_id !== request.my_champion_id ||
-        previous.data.lane !== request.my_lane
+        result.data.champion_id !== request.my_champion_id ||
+        result.data.lane !== request.my_lane
     ) {
         return undefined;
     }
@@ -38,6 +49,48 @@ export function lockedEnemyCount(
     return enemies.filter(
         (pick) => !pick.hover && pick.championKey !== undefined,
     ).length;
+}
+
+type DraftPick<R> = {
+    championKey: string | undefined;
+    role: R | undefined;
+    hover: boolean;
+};
+
+// A team as LoLMix may use it: locked picks only. A hover, and a champion the
+// client shows while its player is still choosing (`unlocked`, by slot), leave
+// an empty slot. The request and the roles guessed for it are built from this,
+// so clicking through champions sends nothing; `sameLolmixLockedTeam` lets a
+// memo keep its value while only hovers change.
+export function lolmixLockedTeam<R>(
+    team: readonly DraftPick<R>[],
+    unlocked: readonly (string | undefined)[] | undefined,
+): DraftPick<R>[] {
+    return team.map((pick, index) => {
+        const locked =
+            pick.championKey !== undefined &&
+            !pick.hover &&
+            unlocked?.[index] !== pick.championKey;
+        return {
+            championKey: locked ? pick.championKey : undefined,
+            role: locked ? pick.role : undefined,
+            hover: false,
+        };
+    });
+}
+
+export function sameLolmixLockedTeam<R>(
+    a: readonly DraftPick<R>[],
+    b: readonly DraftPick<R>[],
+) {
+    return (
+        a.length === b.length &&
+        a.every(
+            (pick, index) =>
+                pick.championKey === b[index].championKey &&
+                pick.role === b[index].role,
+        )
+    );
 }
 
 // Locked enemies left out of the request because no role could be inferred.

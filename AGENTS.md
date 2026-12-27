@@ -23,6 +23,11 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 ### Core Package Specific (packages/core)
 
 - `bun typecheck` - TypeScript type checking (tsc --noEmit)
+- `bun test` - Run the core tests (synthetic data only)
+
+### Dataset Specific (apps/dataset)
+
+- `bun run test` - Run the tests of the measuring code (synthetic data only)
 
 ### Running Commands in Specific Packages
 
@@ -109,8 +114,143 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - This is a Tauri v2 desktop app with League of Legends client integration
 - LCU API functions invoke Tauri commands
 - Desktop-specific code checks `isDesktop` from `useMedia` hook
+- Datasets are loaded in `apps/frontend/src/workers`. Loaded datasets keep their
+  matchup and duo counts in `dataset.pairs`, and the `matchup`/`synergy` objects
+  are empty, so read them only through `getStats`. When the preparation in
+  `loadDataset` changes, increase `PREPARED_VERSION`, or saved copies stay as
+  they were
 - Workspace package references use `workspace:*` protocol
 - All packages use bun@1.3.6
+
+## Draft suggestions: what looks wrong but is intended
+
+- `getSuggestions` (`packages/core/src/draft/suggestions.ts`) analyzes the
+  draft without the candidate once and adds each candidate's own rows. A test
+  holds the result equal to one `analyzeDraft` per candidate; keep the row
+  and summation order when changing either.
+- There are two matchup prior tables in `role-pair-priors.ts`.
+  `CENTRED_MATCHUP_PRIOR_GAMES` applies exactly when the 30-day dataset
+  carries `rankOffsets` (`rank-offsets.ts`), `MATCHUP_PRIOR_GAMES` when it
+  does not; pass `centred` to `getMatchupPriorGames` accordingly. Without
+  offsets the analysis must stay as it was.
+- `Dataset.rankOffsets` is never part of the published files. `loadDataset`
+  (`apps/frontend/src/workers/load-dataset.ts`) fits it on the 30-days dataset
+  with `withRankOffsets(dataset, fitRankOffsets(dataset))`, in the worker (the
+  fit takes a few tenths of a second) and before the dataset reaches the UI,
+  so that a list is not shown uncorrected and then reordered. Saved copies
+  carry it; a change of `RANK_OFFSETS_FIT_VERSION` makes them be prepared
+  again. `RANK_NEUTRAL_BASE` stays false: which base is right depends on the
+  cause of the offset, and that is not settled (header of `rank-offsets.ts`).
+- `apps/dataset/src/draft-model-check.ts` prints the model's assumptions
+  against a dataset. It has no pass or fail on purpose.
+- `Suggestion.evidence` is display data. `own` follows the risk setting,
+  `measured` is always the medium level, and the error, the probability of
+  being best and the verdict are defined on `measured`. They do not move with
+  the risk setting on purpose.
+- The verdict (`describeSuggestions`, `landscape.ts`) is per role, names its
+  champion and never means "the first row": the risk level, pinned favourites
+  and a user sort all change the order. Read the rules at the top of
+  `landscape.ts` before rendering it. Banned, unowned and picked champions
+  are left out of the comparison by `apps/frontend/src/utils/suggestion-pool.ts`.
+- The error (`uncertainty.ts`) covers sampling noise and shrinkage only and
+  was checked in simulation only. `clear` is withheld from a leader played
+  mostly in another role for that reason. Word results as what the numbers
+  show; do not show simulated percentages to users.
+- Counter-exposure (`exposure.ts`) is display data, computed on request for
+  the few rows that show it, and never enters a rating. "not-enough-data"
+  carries no number by design.
+- The constants in `landscape.ts`, `uncertainty.ts` and `exposure.ts` were
+  set on the hosted Emerald+ dataset; each comment says how. Do not inline
+  them.
+- The draft table shows all of this through
+  `apps/frontend/src/components/draft/draft-evidence.ts`: every sentence,
+  threshold and width step is there, with Bun tests, and the components only
+  draw. Its rules are at the top of that file and of `DraftTableCells.tsx`.
+  What looks like an omission is intended: only the contenders a verdict
+  names show their open counters (each role's leader when several roles are
+  listed); rows join into a bracket only when one role is listed; the edge
+  bars are left out with the advanced win rate columns; and a table narrower
+  than the first step in `TABLE_STEPS` shows the rail and the thin mark only.
+  The steps follow the table's measured width, not the window's, because the
+  team sidebars are fixed.
+- `columns` and `filteredSuggestions` in `DraftTable.tsx` are memos on
+  purpose. The table makes all columns and rows anew for a list it has not
+  seen, and it reads both lists many times per pick. Rows are also made as
+  they scroll into view, so what a row adds is kept to few elements (the edge
+  bars are one element's background, the off-role mark is text), and a row
+  made while the table moves gets its edge bars and answers only once the
+  table has stood still for `SCROLL_SETTLE_MS`. Empty cells during a scroll
+  are that rule, not a bug.
+- Tests use `packages/core/src/draft/testing/synthetic-dataset.ts`. Real
+  dataset files never enter the repository.
+
+## LoLMix panel: what looks wrong but is intended
+
+- The app asks LoLMix for `win_tables`. With the block the Builds tab shows
+  `LolmixWinPanel`; without it (older server, or the server could not compute
+  it) `CardRecommendations` shows the rune card and the build card exactly as
+  before. Keep that path and its output; `docs/cross-repo.md` lists what each
+  shows.
+- The win-rate panel leads with the win-rate difference and keeps the server's
+  order and picks. A rare item with a big difference stays; its games, share
+  and margin stand beside it at every width. Only the small alternatives beside
+  a step's pick are drawn without their margin; it is in their tooltip and in
+  the table behind the step. Do not add filters or ranking in the app.
+- Logic is in plain modules in `apps/frontend/src/components/lolmix/` with Bun
+  tests beside them: `lolmix-win.ts` (numbers, words, names, tables, keystones,
+  rune page), `lolmix-win-steps.ts` (build steps and their tables),
+  `lolmix-win-lobby.ts` (shifts against this lobby), `lolmix-win-notes.ts`
+  (failed pages and notes), `lolmix-layout.ts` (which block stands where per
+  stage). The `LolmixWin*.tsx` files only draw.
+- Every word about a number, a pick, a baseline or a failure is in those
+  modules. The components own only fixed labels: headings, column heads, the
+  legend of the rune page and the tooltips that explain a drawing. The wording
+  says what the pages show ("wins most", "tied", "most picked", "low sample"),
+  never "best" or "because"; tests hold that for the steps and the tables.
+- A step's pick can differ from the pick of the table behind it: items the
+  build already holds are no options in a later slot. The table then tags the
+  build's row and says why (`lolmixWinTableOfStep`). The reason is the server's
+  (`skipped`); do not guess it here. A table's pick that is not in the build can
+  be a legal item, so only `excluded` may say that the game forbids it.
+- "Tied" beside a step's pick means tied with that pick (`close` of a step,
+  `pick_ties` of a table). In a table it means tied with the highest row (the
+  table's `close`), which can include a row that the pick clearly beats.
+- A tied pick says whether it has the highest difference ("wins most · tied")
+  or was taken over a higher row for its games ("tied · more games", "tied ·
+  most picked"). "most played" is not used beside "most picked": it named
+  another row and read as a contradiction.
+- The ticks under a step's pick (`lolmixWinStrip`) are its table in one
+  element: one tick per option at its difference, taller with more games.
+  Marked rows and items the build already has are left out, and so are low
+  sample rows, unless no option has enough games: then all of them are drawn.
+- The lobby section shows `LOLMIX_WIN_LOBBY_ROWS` options over all decisions and
+  the rest behind one control. Those of the shown build with a shift of half a
+  point or more (`LOLMIX_WIN_LOBBY_BUILD_SHIFT`) get a place first, then the
+  clearest shifts, whoever takes them. Within a decision the build's option
+  stands first.
+- Skill order and first levels can point at different skills. They are two
+  separate tables, and the panel says so.
+- The LoLMix query holds a `LolmixQueryValue` (`lolmix-refresh.ts`), a class
+  instance and not the plain response. solid-query keeps the value in a Solid
+  store, which would walk and proxy the whole response on every switch to the
+  Builds tab. The panel follows the response through a memo for the same
+  reason: the state around it is a new object whenever a fetch starts or ends.
+- A keystone whose page is loaded never folds into the low sample rows, because
+  its row is the control that selects its build.
+- Closed tables are not mounted, rows, icons and tags are drawn with `<Index>`,
+  and what is open is remembered per champion and lane in `LolmixContext`,
+  because the response is replaced several times during champion select.
+- LoLMix is asked about locked picks only. The League client puts a champion
+  into a slot as soon as its player clicks it on their turn, and the draft
+  shows it as picked; `LolmixContext` leaves it out until its pick action is
+  completed (`unlockedClientPicks`, `lolmixLockedTeam`), also after a champ
+  select that ended first (`unlockedPicksStillInDraft`), and guesses roles from
+  the locked picks alone. So the panel can name fewer enemies than the sidebar
+  shows, and a lane there can differ from the draft's until the lock-in. Do not
+  feed the draft analysis' team comps into the request again: they include
+  hovers, and each hover would cost Lolalytics requests.
+- Tests use small hand-made objects. Real LoLMix responses never enter the
+  repository.
 
 ## Coordinated LoLMix work and Codex Cloud
 

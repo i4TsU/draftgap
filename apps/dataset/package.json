@@ -1,10 +1,11 @@
 {
     "name": "@draftgap/dataset",
-    "version": "3.3.1",
+    "version": "3.3.2",
     "scripts": {
         "start": "bun run src/index.ts",
         "typecheck": "tsc --noEmit",
-        "format": "bunx prettier . --write"
+        "format": "bunx prettier . --write",
+        "test": "bun test"
     },
     "dependencies": {
         "@aws-sdk/client-s3": "^3.980.0",

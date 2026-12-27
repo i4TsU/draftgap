@@ -21,11 +21,14 @@ import { getRoleFromString } from "@draftgap/core/src/models/Role";
 import { Team } from "@draftgap/core/src/models/Team";
 import {
     autoSelectUpdatesView,
+    clientHoverKey,
+    isReplacedByUnknownChampion,
     lcuPositionToRole,
     lcuRoleFilterDefault,
 } from "../utils/champ-select";
 import {
     LOLMIX_AUTO_OPEN_BUILDS_ON_LOCK,
+    NO_UNLOCKED_CLIENT_PICKS,
     champSelectSecondsLeft,
     deriveAutoGameStage,
     isLocalPickCompleted,
@@ -34,9 +37,14 @@ import {
     pruneGameStageOverride,
     resolveGameStage,
     planLocalLockIn,
+    sameUnlockedClientPicks,
+    unlockedClientPicks,
+    unlockedPicksStillInDraft,
     type GameStage,
     type GameStageOverride,
+    type UnlockedClientPicks,
 } from "../components/lolmix/lolmix-stage";
+import { useDataset } from "./DatasetContext";
 import { useDraftView } from "./DraftViewContext";
 import { useBuild } from "./BuildContext";
 import { useDraftFilters } from "./DraftFiltersContext";
@@ -111,9 +119,11 @@ export type ClientState = (typeof ClientState)[keyof typeof ClientState];
 
 export const createLolClientContext = () => {
     const { isDesktop } = useMedia();
+    const { dataset } = useDataset();
     const {
         pickChampion,
         hoverChampion,
+        resetChampion,
         select,
         resetAll,
         allyTeam,
@@ -193,10 +203,34 @@ export const createLolClientContext = () => {
             const teamPicks = team === "ally" ? allyTeam : opponentTeam;
 
             const role = lcuPositionToRole(selection.assignedPosition);
+            const isKnown = (championKey: string) => {
+                const championData = dataset()?.championData;
+                return (
+                    championData === undefined ||
+                    championData[championKey] !== undefined
+                );
+            };
 
             if (selection.championId) {
                 const championKey = selection.championId.toString();
                 if (getPickedChampionKey(teamPicks[index]) === championKey) {
+                    return false;
+                }
+                // The store still holds the poll before this one.
+                const previousTeam =
+                    team === "ally"
+                        ? champSelectSession.myTeam
+                        : champSelectSession.theirTeam;
+                if (
+                    isReplacedByUnknownChampion({
+                        draftKey: teamPicks[index].championKey,
+                        draftKeyIsHover: teamPicks[index].hover,
+                        previousClientKey:
+                            previousTeam[index]?.championId.toString(),
+                        clientKeyKnown: isKnown(championKey),
+                    })
+                ) {
+                    resetChampion(team, index);
                     return false;
                 }
                 const resetFilters =
@@ -209,13 +243,12 @@ export const createLolClientContext = () => {
 
                 return true;
             } else {
-                let championKey = undefined;
-                if (
-                    selection.championPickIntent &&
-                    selection.summonerId !== currentSummoner.summonerId
-                ) {
-                    championKey = selection.championPickIntent.toString();
-                }
+                const championKey = clientHoverKey({
+                    pickIntent: selection.championPickIntent,
+                    isLocalPlayer:
+                        selection.summonerId === currentSummoner.summonerId,
+                    isKnown,
+                });
                 const pick = teamPicks[index];
                 const hoverKey = pick.hover ? pick.championKey : undefined;
                 if (hoverKey !== championKey) {
@@ -422,6 +455,21 @@ export const createLolClientContext = () => {
     const localSpells = createMemo(() =>
         localSummonerSpells(champSelectSession),
     );
+    // Champions shown in the client while their player is still choosing. The
+    // draft holds them as picks; LoLMix waits for the lock-in, which never
+    // comes when champ select ends first. Every poll stores new arrays, so
+    // compare by value.
+    const unlockedPicks = createMemo<UnlockedClientPicks>(
+        (previous) =>
+            inChampSelect()
+                ? unlockedClientPicks(champSelectSession)
+                : unlockedPicksStillInDraft(previous, {
+                      ally: allyTeam,
+                      opponent: opponentTeam,
+                  }),
+        NO_UNLOCKED_CLIENT_PICKS,
+        { equals: sameUnlockedClientPicks },
+    );
     // The client's timer is a snapshot that changes only when champ select
     // itself changes, so count down locally from when each snapshot arrived.
     // Every poll stores a new timer object; compare its values, not the
@@ -549,6 +597,7 @@ export const createLolClientContext = () => {
         const update = async () => {
             if (!integrationActive || generation !== integrationGeneration)
                 return;
+            let sessionApplied = false;
             try {
                 if (!hasCurrentSummoner()) {
                     const summoner = await getCurrentSummoner();
@@ -586,16 +635,24 @@ export const createLolClientContext = () => {
                             clientState() !== ClientState.InChampSelect,
                         );
                         setClientState(ClientState.InChampSelect);
+                        sessionApplied = true;
                     });
                 }
                 setClientError(undefined);
             } catch (e) {
                 if (!integrationActive || generation !== integrationGeneration)
                     return;
-                endChampSelectSync();
-                setClientState(ClientState.NotFound);
+                if (sessionApplied) {
+                    // The client answered and the draft holds its session.
+                    // What threw is a part of the app that shows it, and going
+                    // to "Not Connected" would reset the draft for nothing.
+                    console.error("Showing the champ select session", e);
+                } else {
+                    endChampSelectSync();
+                    setClientState(ClientState.NotFound);
 
-                setClientError((e as any).toString());
+                    setClientError((e as any).toString());
+                }
             }
 
             if (!integrationActive || generation !== integrationGeneration)
@@ -637,6 +694,7 @@ export const createLolClientContext = () => {
         localAllyIndex,
         localPickCompleted,
         localSpells,
+        unlockedPicks,
         secondsLeft,
         autoStage,
         stage,

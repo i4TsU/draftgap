@@ -6,15 +6,25 @@ import {
     type LolmixBuildPlan,
 } from "./lolmix-build-plan";
 import {
+    parseLolmixMatchupOutlook,
+    type LolmixMatchupOutlook,
+} from "./lolmix-matchup-outlook";
+import {
     parseLolmixRuneRecommendation,
     type LolmixRuneRecommendation,
 } from "./lolmix-rune-recommendation";
+import {
+    parseLolmixWinTables,
+    type LolmixWinTables,
+} from "./lolmix-win-tables";
 
 export const LOLMIX_DEFAULT_PORT = 8765;
 export const LOLMIX_DEFAULT_HOST = "127.0.0.1";
 export const LOLMIX_DEFAULT_TIER = "all";
 export const LOLMIX_DEFAULT_PATCH = "30";
 export const LOLMIX_DEFAULT_TOP_N = 8;
+// For the whole request, the response's body included. LoLMix stops fetching
+// some seconds before this (its REQUEST_BUDGET_S), so change them together.
 export const LOLMIX_REQUEST_TIMEOUT_MS = 20_000;
 
 export const LOLMIX_RECOMMENDATION_SECTIONS = [
@@ -36,10 +46,12 @@ export const LOLMIX_RECOMMENDATION_SECTIONS = [
     "full_build",
 ] as const;
 
-// Request-only names: they ask the server for top-level blocks (here the
-// `build_plan`) and never name a renderable section. Older servers may echo
-// them back as empty sections, which parseLolmixResponse drops.
-export const LOLMIX_PSEUDO_SECTIONS = ["build_plan"] as const;
+// Request-only names: they ask the server for top-level blocks (`build_plan`,
+// `win_tables`) and never name a renderable section. Older servers may echo
+// them back as empty sections, which parseLolmixResponse drops. `win_tables`
+// is the one name that costs the server Lolalytics pages of its own (up to
+// six per champion, cached for a day).
+export const LOLMIX_PSEUDO_SECTIONS = ["build_plan", "win_tables"] as const;
 
 export type LolmixLane = "top" | "jungle" | "middle" | "bottom" | "support";
 export type LolmixSectionName = (typeof LOLMIX_RECOMMENDATION_SECTIONS)[number];
@@ -138,6 +150,9 @@ export type LolmixAnalyzeResponse = {
     // unreadable so older servers keep working.
     build_plan?: LolmixBuildPlan;
     rune_recommendation?: LolmixRuneRecommendation;
+    matchup_outlook?: LolmixMatchupOutlook;
+    // Only when the request lists "win_tables".
+    win_tables?: LolmixWinTables;
 };
 
 export type LolmixServerError = {
@@ -148,7 +163,8 @@ export type LolmixServerError = {
 
 export type LolmixClientResult =
     | { status: "success"; data: LolmixAnalyzeResponse }
-    | { status: "unavailable"; message: string }
+    // `timedOut`: the server took the request but did not answer in time.
+    | { status: "unavailable"; message: string; timedOut?: true }
     | {
           status: "validation-error";
           error: LolmixServerError;
@@ -524,16 +540,15 @@ export async function fetchLolmixRecommendations(
     payload: LolmixAnalyzeRequest,
     fetcher: LolmixFetch = fetch,
     signal?: AbortSignal,
+    timeoutMs = LOLMIX_REQUEST_TIMEOUT_MS,
 ): Promise<LolmixClientResult> {
     let response: Response;
+    let body: unknown;
     const controller = new AbortController();
     const onAbort = () => controller.abort(signal?.reason);
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) controller.abort(signal.reason);
-    const timer = setTimeout(
-        () => controller.abort(),
-        LOLMIX_REQUEST_TIMEOUT_MS,
-    );
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
         response = await withAbort(
             fetcher(endpoint, {
@@ -544,8 +559,9 @@ export async function fetchLolmixRecommendations(
                 body: JSON.stringify(payload),
                 signal: controller.signal,
             }),
-            signal,
+            controller.signal,
         );
+        body = await withAbort(readJson(response), controller.signal);
     } catch (error) {
         if (signal?.aborted) {
             throw signal.reason ?? error;
@@ -553,7 +569,8 @@ export async function fetchLolmixRecommendations(
         if (controller.signal.aborted) {
             return {
                 status: "unavailable",
-                message: `lolmix-server request timed out after ${LOLMIX_REQUEST_TIMEOUT_MS / 1000}s.`,
+                timedOut: true,
+                message: `lolmix-server request timed out after ${timeoutMs / 1000}s.`,
             };
         }
         return {
@@ -568,7 +585,6 @@ export async function fetchLolmixRecommendations(
         signal?.removeEventListener("abort", onAbort);
     }
 
-    const body = await readJson(response);
     if (!response.ok) {
         if (response.status >= 400 && response.status < 500) {
             return {
@@ -599,8 +615,7 @@ export async function fetchLolmixRecommendations(
     };
 }
 
-function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!signal) return promise;
+function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
     if (signal.aborted) {
         return Promise.reject(
             signal.reason ?? new DOMException("Aborted", "AbortError"),
@@ -662,6 +677,8 @@ export function parseLolmixResponse(
     const runeRecommendation = parseLolmixRuneRecommendation(
         record.rune_recommendation,
     );
+    const matchupOutlook = parseLolmixMatchupOutlook(record.matchup_outlook);
+    const winTables = parseLolmixWinTables(record.win_tables);
 
     return {
         schema_version: 1,
@@ -682,6 +699,8 @@ export function parseLolmixResponse(
         ...(runeRecommendation
             ? { rune_recommendation: runeRecommendation }
             : {}),
+        ...(matchupOutlook ? { matchup_outlook: matchupOutlook } : {}),
+        ...(winTables ? { win_tables: winTables } : {}),
     };
 }
 

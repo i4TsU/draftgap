@@ -9,12 +9,7 @@ import { setupAnalytics } from "./utils/analytics";
 import { TooltipProvider } from "./contexts/TooltipContext";
 import { Toaster } from "solid-toast";
 import { setupMobileVH } from "./utils/mobile";
-import { QueryClient } from "@tanstack/solid-query";
-import {
-    PersistQueryClientProvider,
-    PersistedClient,
-} from "@tanstack/solid-query-persist-client";
-import { del, get, set } from "idb-keyval";
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { BuildProvider } from "./contexts/BuildContext";
 import { DraftViewProvider } from "./contexts/DraftViewContext";
 import { UserProvider } from "./contexts/UserContext";
@@ -24,32 +19,18 @@ import { DatasetProvider } from "./contexts/DatasetContext";
 import { DraftFiltersProvider } from "./contexts/DraftFiltersContext";
 import { ExtraDraftAnalysisProvider } from "./contexts/ExtraDraftAnalysisContext";
 import { LolmixProvider } from "./contexts/LolmixContext";
+import { deleteOldDatasetCache } from "./workers/load-dataset";
 
 setupMobileVH();
 setupAnalytics();
 
 const queryClient = new QueryClient();
 
-// IndexedDB instead of localStorage, the datasets are too large for it.
-const persister = {
-    persistClient: (client: PersistedClient) => set("query-cache", client),
-    restoreClient: () => get<PersistedClient>("query-cache"),
-    removeClient: () => del("query-cache"),
-};
+deleteOldDatasetCache();
 
 render(
     () => (
-        <PersistQueryClientProvider
-            client={queryClient}
-            persistOptions={{
-                persister,
-                dehydrateOptions: {
-                    shouldDehydrateQuery: (query) =>
-                        query.queryKey[0] === "dataset" &&
-                        query.state.status === "success",
-                },
-            }}
-        >
+        <QueryClientProvider client={queryClient}>
             <UserProvider>
                 <DatasetProvider>
                     <TooltipProvider>
@@ -82,7 +63,7 @@ render(
                     </TooltipProvider>
                 </DatasetProvider>
             </UserProvider>
-        </PersistQueryClientProvider>
+        </QueryClientProvider>
     ),
     document.getElementById("root") as HTMLElement,
 );

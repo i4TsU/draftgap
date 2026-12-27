@@ -1,29 +1,17 @@
 import { Icon } from "solid-heroicons";
 import { arrowPath } from "solid-heroicons/solid";
-import {
-    Component,
-    For,
-    Index,
-    JSX,
-    Match,
-    Show,
-    Switch,
-    createMemo,
-    createSignal,
-    onCleanup,
-    onMount,
-} from "solid-js";
+import { Component, For, JSX, Match, Show, Switch, createMemo } from "solid-js";
 import type { Dataset } from "@draftgap/core/src/models/dataset/Dataset";
 import type {
     LolmixAnalyzeResponse,
     LolmixConnectionState,
     LolmixRecommendationEntry,
     LolmixRecommendationSection,
+    LolmixWarning,
 } from "../../api/lolmix-api";
 import type { LolmixRecommendationsState } from "../../contexts/LolmixContext";
-import { useBuild } from "../../contexts/BuildContext";
 import { useDataset } from "../../contexts/DatasetContext";
-import { ClientState, useLolClient } from "../../contexts/LolClientContext";
+import { useLolClient } from "../../contexts/LolClientContext";
 import { useLolmix } from "../../contexts/LolmixContext";
 import { useUser } from "../../contexts/UserContext";
 import { cn } from "../../utils/style";
@@ -37,11 +25,18 @@ import {
     BuildStarterRow,
     BuildSummonersRow,
 } from "./LolmixBuildCard";
+import { LolmixClientSpellHint } from "./LolmixClientSpellHint";
 import { LolmixDisclosure } from "./LolmixDisclosure";
 import { ItemIcon, SkillBadge, SummonerSpellIcon } from "./LolmixIcons";
 import { LolmixRuneCard } from "./LolmixRuneCard";
+import { LolmixSizedColumn } from "./LolmixSizedColumn";
 import { LolmixStageBar } from "./LolmixStageBar";
-import { lolmixBuildView, type LolmixBuildView } from "./lolmix-build";
+import { LolmixWinPanel } from "./LolmixWinPanel";
+import {
+    lolmixBuildView,
+    lolmixInGameBuildView,
+    type LolmixBuildView,
+} from "./lolmix-build";
 import {
     LOLMIX_PHASES,
     LOLMIX_SKILL_EARLY_LEVELS,
@@ -61,6 +56,7 @@ import {
     lolmixSectionTitle,
     lolmixSetupSteps,
     lolmixSkillEarlyKey,
+    lolmixTimedOutHint,
     lolmixUnavailableSetupHint,
     lolmixWarningLines,
     normalizeLolmixMinPickRate,
@@ -69,9 +65,7 @@ import {
 } from "./lolmix-display";
 import {
     lolmixAvailableBuildBlocks,
-    lolmixClientSpellMismatch,
     lolmixLayoutStage,
-    lolmixRowSize,
     lolmixRuneSummary,
     lolmixRuneVariantShown,
     lolmixSelectedRunePageId,
@@ -81,8 +75,10 @@ import {
     type LolmixRowSize,
     type LolmixStageLayout,
 } from "./lolmix-layout";
+import { lolmixEnemyChip } from "./lolmix-matchup";
 import { lolmixRuneView, type LolmixRuneView } from "./lolmix-rune-recs";
 import { lolmixRuneVisuals } from "./lolmix-runes";
+import { lolmixWinBandWarnings } from "./lolmix-win-notes";
 
 type Props = {
     state: LolmixRecommendationsState;
@@ -133,17 +129,25 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
             : undefined;
     const validationError = () =>
         props.state.status === "validation-error" ? props.state : undefined;
+    const timedOut = () =>
+        props.state.status === "unavailable" && props.state.timedOut
+            ? props.state
+            : undefined;
     const unexpectedError = () =>
         props.state.status === "unexpected-error" ? props.state : undefined;
-    const success = () =>
-        props.state.status === "success" ? props.state : undefined;
+    // A memo, because the state is a new object whenever a fetch starts or
+    // ends: everything below follows the response itself, which stays the same
+    // object until another one replaces it.
+    const data = createMemo(() =>
+        props.state.status === "success" ? props.state.data : undefined,
+    );
     const buildView = createMemo(() => {
-        const current = success();
-        return current ? lolmixBuildView(current.data, dataset()) : undefined;
+        const current = data();
+        return current ? lolmixBuildView(current, dataset()) : undefined;
     });
     const runeView = createMemo(() => {
-        const current = success();
-        return current ? lolmixRuneView(current.data, dataset()) : undefined;
+        const current = data();
+        return current ? lolmixRuneView(current, dataset()) : undefined;
     });
     const enemiesLabel = () =>
         buildView()?.enemiesLabel ??
@@ -183,7 +187,13 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                             Updating vs {validRequest()!.enemyCount} enemies…
                         </span>
                     </Show>
-                    <Show when={buildView()?.source === "fallback"}>
+                    <Show
+                        when={
+                            // The win-rate panel does not draw that build.
+                            !data()?.win_tables &&
+                            buildView()?.source === "fallback"
+                        }
+                    >
                         <span
                             class="text-[11px] text-neutral-500"
                             title="The server sent no build plan; the build is the most-picked option of each list"
@@ -191,10 +201,9 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                             build from section lists
                         </span>
                     </Show>
-                    <Show when={success()}>
+                    <Show when={data()}>
                         <span class="text-[11px] uppercase text-neutral-600">
-                            Patch {success()!.data.patch} /{" "}
-                            {success()!.data.tier}
+                            Patch {data()!.patch} / {data()!.tier}
                         </span>
                     </Show>
                 </div>
@@ -249,6 +258,22 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                 <Match when={props.state.status === "loading"}>
                     <LoadingState />
                 </Match>
+                <Match when={timedOut()}>
+                    {(state) => (
+                        <StateMessage
+                            tone="warning"
+                            title="Lolmix did not answer in time"
+                        >
+                            <p>{lolmixTimedOutHint(state().message)}</p>
+                            <Show when={props.onRefresh}>
+                                <RetryButton
+                                    label="Try again"
+                                    onClick={() => props.onRefresh?.()}
+                                />
+                            </Show>
+                        </StateMessage>
+                    )}
+                </Match>
                 <Match when={props.state.status === "unavailable"}>
                     <UnavailableState
                         host={props.host}
@@ -287,10 +312,10 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                         remains available below.
                     </StateMessage>
                 </Match>
-                <Match when={success()}>
+                <Match when={data()}>
                     {(current) => (
                         <Recommendations
-                            data={current().data}
+                            data={current()}
                             dataset={dataset()}
                             buildView={buildView()}
                             runeView={runeView()}
@@ -385,16 +410,25 @@ const UnavailableState: Component<{
             </For>
         </ol>
         <Show when={props.onRetry}>
-            <button
-                type="button"
-                class="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-400/40 px-2 py-1 text-xs font-semibold uppercase text-amber-200 transition hover:border-amber-300 hover:text-amber-100"
+            <RetryButton
+                label="Retry connection"
                 onClick={() => props.onRetry?.()}
-            >
-                <Icon path={arrowPath} class="w-3.5" />
-                Retry connection
-            </button>
+            />
         </Show>
     </StateMessage>
+);
+
+const RetryButton: Component<{ label: string; onClick: () => void }> = (
+    props,
+) => (
+    <button
+        type="button"
+        class="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-400/40 px-2 py-1 text-xs font-semibold uppercase text-amber-200 transition hover:border-amber-300 hover:text-amber-100"
+        onClick={() => props.onClick()}
+    >
+        <Icon path={arrowPath} class="w-3.5" />
+        {props.label}
+    </button>
 );
 
 const StateMessage: Component<{
@@ -426,25 +460,66 @@ const StateMessage: Component<{
 
 // --- stage layouts -----------------------------------------------------------
 
-const Recommendations: Component<{
+type RecommendationsProps = {
     data: LolmixAnalyzeResponse;
     dataset: Dataset | undefined;
     buildView: LolmixBuildView | undefined;
     runeView: LolmixRuneView | undefined;
-}> = (props) => {
+};
+
+// A response with `win_tables` gets the win-rate panel. Without the block (an
+// older server, or one that could not compute it) the rune card and the build
+// card show what they always did.
+const Recommendations: Component<RecommendationsProps> = (props) => (
+    <Show
+        when={props.data.win_tables}
+        fallback={<CardRecommendations {...props} />}
+    >
+        {(block) => (
+            <WinRecommendations
+                data={props.data}
+                dataset={props.dataset}
+                block={block()}
+            />
+        )}
+    </Show>
+);
+
+const WinRecommendations: Component<{
+    data: LolmixAnalyzeResponse;
+    dataset: Dataset | undefined;
+    block: NonNullable<LolmixAnalyzeResponse["win_tables"]>;
+}> = (props) => (
+    <div class="flex flex-col gap-2">
+        <EnemyBar data={props.data} />
+        <WarningBand warnings={lolmixWinBandWarnings(props.data.warnings)} />
+        <LolmixWinPanel
+            data={props.data}
+            block={props.block}
+            dataset={props.dataset}
+        />
+    </div>
+);
+
+const CardRecommendations: Component<RecommendationsProps> = (props) => {
     const { stage } = useLolClient();
     const { detailsOpen, setDetailsOpen, moreOpen, setMoreOpen } = useLolmix();
+    const buildView = createMemo(() =>
+        props.buildView && lolmixLayoutStage(stage()) === "game"
+            ? lolmixInGameBuildView(props.buildView)
+            : props.buildView,
+    );
     const layout = createMemo(() =>
         lolmixStageLayout({
             stage: lolmixLayoutStage(stage()),
             hasRunes: props.runeView !== undefined,
-            buildBlocks: lolmixAvailableBuildBlocks(props.buildView),
+            buildBlocks: lolmixAvailableBuildBlocks(buildView()),
         }),
     );
     const blockProps = () => ({
         data: props.data,
         dataset: props.dataset,
-        buildView: props.buildView,
+        buildView: buildView(),
         runeView: props.runeView,
         layout: layout(),
     });
@@ -473,7 +548,7 @@ const Recommendations: Component<{
     return (
         <div class="flex flex-col gap-2">
             <EnemyBar data={props.data} />
-            <WarningBand data={props.data} />
+            <WarningBand warnings={props.data.warnings} />
 
             <Show when={layout().strip.length > 0}>
                 <StageStrip {...blockProps()} />
@@ -562,32 +637,18 @@ type BlockProps = {
     layout: LolmixStageLayout;
 };
 
-// A column of blocks. It measures its own width so the build rows use the
-// biggest size that fits (see lolmixRowSize).
+// A column of blocks, sized by its own width (LolmixSizedColumn).
 const BlockColumn: Component<BlockProps & { blocks: LolmixLayoutBlock[] }> = (
     props,
-) => {
-    let element: HTMLDivElement | undefined;
-    const [width, setWidth] = createSignal<number>();
-    onMount(() => {
-        if (!element || typeof ResizeObserver === "undefined") return;
-        const observer = new ResizeObserver((entries) =>
-            setWidth(entries[0]?.contentRect.width),
-        );
-        observer.observe(element);
-        onCleanup(() => observer.disconnect());
-    });
-    const size = () =>
-        lolmixRowSize({ stage: props.layout.stage, width: width() });
-
-    return (
-        <div ref={element} class="@container flex min-w-0 flex-col gap-2">
-            <Index each={props.blocks}>
-                {(block) => <Block {...props} block={block()} size={size()} />}
-            </Index>
-        </div>
-    );
-};
+) => (
+    <LolmixSizedColumn
+        stage={props.layout.stage}
+        blocks={props.blocks}
+        render={(slot) => (
+            <Block {...props} block={slot.block} size={slot.size} />
+        )}
+    />
+);
 
 const Block: Component<
     BlockProps & { block: LolmixLayoutBlock; size: LolmixRowSize }
@@ -607,10 +668,16 @@ const Block: Component<
                                 view={view()}
                                 size={props.size}
                             />
-                            <ClientSpellHint
-                                size={props.size}
+                            <LolmixClientSpellHint
                                 dataset={props.dataset}
                                 recommended={view().summonerSpellIds}
+                                // Lines up with the row content after its
+                                // label column.
+                                class={
+                                    props.size === "large"
+                                        ? "text-xs @md:pl-[7.75rem]"
+                                        : "text-[11px] @md:pl-[6.75rem]"
+                                }
                             />
                         </div>
                     </Match>
@@ -784,50 +851,6 @@ const StageStrip: Component<BlockProps> = (props) => {
     );
 };
 
-// "Client has Flash + Teleport": only for the local player's own pick during
-// champ select, and only when it differs from the recommended pair.
-const ClientSpellHint: Component<{
-    size: LolmixRowSize;
-    dataset: Dataset | undefined;
-    recommended: number[] | undefined;
-}> = (props) => {
-    const { clientState, localAllyIndex, localSpells } = useLolClient();
-    const { buildPick } = useBuild();
-    const mismatch = () => {
-        const pick = buildPick();
-        return lolmixClientSpellMismatch({
-            champSelectActive: clientState() === ClientState.InChampSelect,
-            showingLocalPick:
-                pick?.team === "ally" && pick.index === localAllyIndex(),
-            recommended: props.recommended,
-            client: localSpells(),
-        });
-    };
-    const names = () =>
-        mismatch()
-            ?.map(
-                (id) =>
-                    props.dataset?.summonerSpellData[id]?.name ?? `Spell ${id}`,
-            )
-            .join(" + ");
-
-    return (
-        <Show when={mismatch()}>
-            <p
-                class={cn(
-                    "text-neutral-500",
-                    // Lines up with the row content after its label column.
-                    props.size === "large"
-                        ? "text-xs @md:pl-[7.75rem]"
-                        : "text-[11px] @md:pl-[6.75rem]",
-                )}
-            >
-                Client has {names()}
-            </p>
-        </Show>
-    );
-};
-
 const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
     <Show when={props.data.enemies.length > 0}>
         <div class="flex flex-wrap items-center gap-1.5">
@@ -837,6 +860,7 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
             <For each={props.data.enemies}>
                 {(enemy) => {
                     const isLane = () => enemy.slot === "lane";
+                    const chip = () => lolmixEnemyChip(props.data, enemy);
                     return (
                         <span
                             class={cn(
@@ -845,6 +869,7 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
                                     ? "bg-opponent/15 font-medium text-red-200 ring-1 ring-opponent/40"
                                     : "bg-neutral-800/60 text-neutral-300",
                             )}
+                            title={chip().title}
                         >
                             <Show when={isLane()}>
                                 <span class="text-opponent">Lane</span>
@@ -853,6 +878,20 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
                             <span class="text-[10px] uppercase text-neutral-500">
                                 {lolmixLaneLabel(enemy.slot)}
                             </span>
+                            <Show when={chip().standing}>
+                                {(standing) => (
+                                    <span
+                                        class={cn(
+                                            "text-[11px] tabular-nums",
+                                            standing().direction === "higher"
+                                                ? "text-winrate-good"
+                                                : "text-winrate-meh",
+                                        )}
+                                    >
+                                        {standing().text}
+                                    </span>
+                                )}
+                            </Show>
                         </span>
                     );
                 }}
@@ -861,8 +900,8 @@ const EnemyBar: Component<{ data: LolmixAnalyzeResponse }> = (props) => (
     </Show>
 );
 
-const WarningBand: Component<{ data: LolmixAnalyzeResponse }> = (props) => {
-    const warnings = () => lolmixWarningLines(props.data);
+const WarningBand: Component<{ warnings: LolmixWarning[] }> = (props) => {
+    const warnings = () => lolmixWarningLines(props);
 
     return (
         <Show when={warnings().length > 0}>

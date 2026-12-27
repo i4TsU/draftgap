@@ -20,8 +20,9 @@ The scripts find DraftGap relative to themselves, so they work from any shell
 directory. Do not copy `.venv`, `node_modules`, credentials, browser cookies,
 raw fixtures or local `.codex` settings between machines.
 
-Use Bun **1.3.6** (the workspace package-manager version), Python **3.12**
-(LoLMix's `.python-version`) and `uv`. From DraftGap:
+Use Bun **1.3.6** (the workspace package-manager version), `uv`, and Python
+**3.10 or later** (`requires-python` in LoLMix's `pyproject.toml`). LoLMix pins
+no exact Python version, so `uv` chooses the interpreter. From DraftGap:
 
 ```sh
 bun run --bun setup:all
@@ -47,8 +48,9 @@ by bounded termination of only the owned Windows process tree or Unix process
 group. Typing `stop`, Ctrl+C, or closing stdin initiates the same cleanup.
 Use a terminal session with stdin kept open
 (for example, `tty=true` in Codex's terminal tool).
-Use a separate worktree per concurrent task; pytest's `.pytest-tmp` is scoped
-to each LoLMix checkout. Avoid concurrent dependency installs in one checkout.
+Use a separate worktree per concurrent task; pytest's temp root, which it
+empties when a run starts, is one per LoLMix checkout (`.pytest-tmp` inside it,
+and on Windows a folder beside the one `pyproject.toml` names). Avoid concurrent dependency installs in one checkout.
 
 To run the contract check alone:
 
@@ -62,6 +64,95 @@ request builder, HTTP client, parser and display helpers. Only the catalog and
 analysis inputs are synthetic; no Lolalytics/Riot requests or personal data are
 needed. It checks contextual rates, null matchup entries, warnings, observed
 and optimal rune pages, field validation, schema incompatibility and CORS.
+
+### Optional blocks of an `/analyze` response
+
+Beside the sections, LoLMix sends top-level blocks. Each has its own parser in
+`apps/frontend/src/api/`, and a block that is absent or unreadable leaves the
+rest of the response usable.
+
+| key | sent when | parser |
+| --- | --- | --- |
+| `rune_recommendation` | `rune_page` is requested | `lolmix-rune-recommendation.ts` |
+| `build_plan` | `"build_plan"` is in `sections` | `lolmix-build-plan.ts` |
+| `matchup_outlook` | always, when it can be computed | `lolmix-matchup-outlook.ts` |
+| `win_tables` | `"win_tables"` is in `sections` | `lolmix-win-tables.ts` |
+
+`build_plan` and `win_tables` are request-only names, never sections. A request
+without a section list gets every block.
+
+An older app version gets new blocks and changed numbers from a newer LoLMix
+too (`matchup_outlook` is sent to everyone); its parsers ignore keys they do
+not know. The one promise to it is about cost: a request that lists sections
+without `"win_tables"` causes no filter-page requests.
+
+`win_tables` holds one table per decision sorted by win-rate difference and one
+build per loaded keystone; its fields are described in the LoLMix README. It is
+the only block that costs Lolalytics requests of its own: up to six more pages
+per champion, cached by LoLMix for a day. An app version that does not list the
+name causes none of them. The app lists it (`LOLMIX_PSEUDO_SECTIONS`), and the
+name has to stay in that list: a LoLMix server from before the block answers
+with an empty section of that name, and `parseLolmixResponse` drops the names
+in that list. Without the block, or with one that holds no readable table, the
+panel shows the rune card and the build card as before (see "What the panel
+shows" below). A keystone or first-item page that fails to load arrives as a
+warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
+`enemy_name`, and in `win_tables.pages.failed`. The contract test compares the
+parsed block with the raw one value by value, so a key added on the Python side
+fails it until the parser reads the key.
+
+### How long a request may take
+
+The app gives up on a request after `LOLMIX_REQUEST_TIMEOUT_MS` (20 seconds,
+the response's body included), says that it timed out and offers to try again.
+It then has none of the answer, so LoLMix stops waiting for Lolalytics
+`REQUEST_BUDGET_S` (15 seconds) after the request arrived. That one budget
+covers the ordinary pages and both rounds of filter pages; the limit of six
+seconds per round is inside it and would not be enough alone, because the
+ordinary pages come first. A matchup or filter page that is late is a warning
+and the rest is answered. A late overall page is an HTTP 504 with the type
+`upstream_timeout`. Lower the app's limit only together with that budget.
+
+### When the app asks LoLMix
+
+The request is built from locked picks only (`LolmixContext`). A hover is left
+out, and so is a champion the League client already shows in a slot while its
+player is still choosing: `unlockedClientPicks` (`lolmix-stage.ts`) reads that
+from the session's pick actions, where a pick is locked once its action is
+`completed`. When champ select ends before that (a dodge, a failed poll), the
+draft keeps the champion and it stays left out until its slot is cleared or
+gets another one, or a new champ select starts. The roles LoLMix is sent are guessed from the locked picks alone,
+so a hover cannot move a locked enemy to another lane either. The draft views
+keep their own rule and show such a champion as picked. A draft made by hand
+has no pick actions, and every pick in it counts as locked.
+
+### What the panel shows
+
+`LolmixRecommendationsPanel.tsx` draws the header and the enemy bar
+(`matchup_outlook`) and then chooses: a response with `win_tables` gets
+`LolmixWinPanel`, any other the rune card and the build card from
+`rune_recommendation` and `build_plan`. The two are never shown together.
+
+The lists by pick rate ("Details") stand under the cards only; the win-rate
+panel does not show them.
+
+`LolmixWinPanel` shows, from `win_tables` only:
+
+- the keystone table over all games; a row whose keystone page is loaded
+  selects that build, and the panel opens on `start_keystone_id`;
+- the selected build: its rune page with the numbers of every option, and its
+  `steps` in play order, each with the options of its table as a line of
+  ticks. Steps from a `first_item` view say so;
+- behind every rune row and step, the full table of that decision, and for a
+  step the same decision in the keystone's view and in the `all` view;
+- "Against this lobby": options of the `all` view with a notable shift that is
+  not low sample. Absent when there is none;
+- one line per kind of filter page that failed (`pages.failed` with the text of
+  its warning) and for the notes a reader needs. Warnings about filter pages
+  are left out of the warning band for that reason.
+
+Without a loaded keystone page there is no build, and the steps are what each
+table of the `all` view picks on its own.
 
 `bun run --bun test:orchestration` additionally checks repeated cleanup,
 startup timeout/interruption, child-process/listener cleanup, existing-service
@@ -219,5 +310,6 @@ Live Lolalytics fetches can still be affected by network policy or Cloudflare.
 Record the tested commit pair in coordinated PR descriptions. Source history
 remains independent: changes to both projects need two commits/PRs. The current
 contract is schema version 1; schema changes require compatibility decisions and
-the contract check in both directions before rollout. A package version shown in
+the contract check in both directions before rollout. New top-level keys are
+additive and leave the version alone. A package version shown in
 health does not prove which source commit a running server uses.

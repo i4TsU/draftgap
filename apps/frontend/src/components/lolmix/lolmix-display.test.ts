@@ -25,6 +25,7 @@ import {
     lolmixSectionTitle,
     lolmixSkillEarlyKey,
     lolmixSetupSteps,
+    lolmixTimedOutHint,
     lolmixUnavailableSetupHint,
     lolmixViableEntries,
     lolmixWarningLines,
@@ -403,6 +404,12 @@ describe("lolmix display helpers", () => {
         expect(lolmixSetupSteps("127.0.0.1", 8765)).toContain(
             "Install or sync lolmix in its project environment.",
         );
+    });
+
+    test("a timeout keeps its own message and names no setup step", () => {
+        const hint = lolmixTimedOutHint("request timed out after 20s.");
+        expect(hint).toStartWith("request timed out after 20s. ");
+        expect(hint).not.toContain("uv run");
     });
 
     test("applies the 0.01 percent PR floor to recommendations", () => {

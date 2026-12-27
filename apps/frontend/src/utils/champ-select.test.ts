@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { Role } from "@draftgap/core/src/models/Role";
 import {
     autoSelectUpdatesView,
+    clientHoverKey,
+    isReplacedByUnknownChampion,
     lcuPositionToRole,
     isRoleFilterUserChoiceActive,
     lcuRoleFilterDefault,
@@ -40,6 +42,71 @@ describe("view changes driven by the draft", () => {
         expect(shouldOpenAnalysisOnDraftFinished({ type: "builds" })).toBe(
             false,
         );
+    });
+});
+
+describe("isReplacedByUnknownChampion", () => {
+    const clicked = {
+        draftKey: "157",
+        draftKeyIsHover: false,
+        previousClientKey: "157",
+        clientKeyKnown: false,
+    };
+
+    test("empties a slot whose player moved on to a champion the dataset lacks", () => {
+        expect(isReplacedByUnknownChampion(clicked)).toBe(true);
+        // A champion the draft can show replaces the old one by itself.
+        expect(
+            isReplacedByUnknownChampion({ ...clicked, clientKeyKnown: true }),
+        ).toBe(false);
+    });
+
+    test("empties a slot whose player hovered a champion and then clicked one the dataset lacks", () => {
+        // The client had no clicked champion before.
+        const hovered = {
+            ...clicked,
+            draftKeyIsHover: true,
+            previousClientKey: "0",
+        };
+        expect(isReplacedByUnknownChampion(hovered)).toBe(true);
+        expect(
+            isReplacedByUnknownChampion({ ...hovered, clientKeyKnown: true }),
+        ).toBe(false);
+    });
+
+    test("leaves an empty slot and a stand-in chosen by hand alone", () => {
+        expect(
+            isReplacedByUnknownChampion({ ...clicked, draftKey: undefined }),
+        ).toBe(false);
+        expect(
+            isReplacedByUnknownChampion({
+                ...clicked,
+                draftKey: "238",
+                previousClientKey: "950",
+            }),
+        ).toBe(false);
+    });
+});
+
+describe("clientHoverKey", () => {
+    const teammate = {
+        pickIntent: 86,
+        isLocalPlayer: false,
+        isKnown: (championKey: string) => championKey === "86",
+    };
+
+    test("is the champion a teammate wants to pick", () => {
+        expect(clientHoverKey(teammate)).toBe("86");
+        expect(clientHoverKey({ ...teammate, pickIntent: 0 })).toBeUndefined();
+        expect(
+            clientHoverKey({ ...teammate, isLocalPlayer: true }),
+        ).toBeUndefined();
+    });
+
+    test("is nothing for a champion the dataset lacks, so the hover before it ends", () => {
+        expect(
+            clientHoverKey({ ...teammate, pickIntent: 999 }),
+        ).toBeUndefined();
     });
 });
 

@@ -21,24 +21,30 @@ import {
     notConfiguredLolmixConnectionState,
 } from "../api/lolmix-api";
 import { createLolmixConnectionQuery } from "../api/lolmix-desktop";
+import { getTeamComps } from "@draftgap/core/src/role/role-predictor";
 import {
+    LolmixQueryValue,
     lockedEnemyCount,
     lolmixDroppedEnemyCount,
     lolmixFetchAllowed,
     lolmixIsUpdating,
+    lolmixLockedTeam,
     lolmixPlaceholder,
+    sameLolmixLockedTeam,
 } from "../components/lolmix/lolmix-refresh";
 import {
     lolmixRunePageScope,
     lolmixRuneVariantSelectionAfter,
+    lolmixWinOpenAfter,
     type LolmixRunePageSelection,
     type LolmixRuneVariantSelection,
+    type LolmixWinKeystoneSelection,
+    type LolmixWinOpenState,
 } from "../components/lolmix/lolmix-layout";
 import { isLocalLockedBuildPick } from "../components/lolmix/lolmix-stage";
 import { useBuild } from "./BuildContext";
 import { useDataset } from "./DatasetContext";
 import { useDraft } from "./DraftContext";
-import { useDraftAnalysis } from "./DraftAnalysisContext";
 import { useDraftView } from "./DraftViewContext";
 import { ClientState, useLolClient } from "./LolClientContext";
 import { useUser } from "./UserContext";
@@ -68,10 +74,10 @@ export function createLolmixContext() {
     const { config } = useUser();
     const { dataset } = useDataset();
     const { allyTeam, opponentTeam } = useDraft();
-    const { allyTeamComp, opponentTeamComp } = useDraftAnalysis();
     const { buildPick } = useBuild();
     const { currentDraftView } = useDraftView();
-    const { clientState, localAllyIndex, localPickCompleted } = useLolClient();
+    const { clientState, localAllyIndex, localPickCompleted, unlockedPicks } =
+        useLolClient();
     const queryClient = useQueryClient();
 
     const localLockedPick = () =>
@@ -91,13 +97,43 @@ export function createLolmixContext() {
     const connection = createMemo(() => selectConnection(serverConfig()));
     const endpoint = () =>
         lolmixAnalyzeEndpoint(serverConfig().host, serverConfig().port);
+    // LoLMix sees locked picks only, and guesses roles from them alone, so a
+    // champion someone hovers or clicks through on their turn changes neither
+    // the request nor the lane of a locked pick. The draft views keep showing
+    // such a champion; here it counts once its pick is locked in.
+    const lockedAllyTeam = createMemo(
+        () => lolmixLockedTeam(allyTeam, unlockedPicks().ally),
+        undefined,
+        { equals: sameLolmixLockedTeam },
+    );
+    const lockedOpponentTeam = createMemo(
+        () => lolmixLockedTeam(opponentTeam, unlockedPicks().opponent),
+        undefined,
+        { equals: sameLolmixLockedTeam },
+    );
+    const teamCompOf = (team: ReturnType<typeof lockedAllyTeam>) => {
+        const championData = dataset()?.championData;
+        if (!championData) return undefined;
+        const champions = team.flatMap((pick) => {
+            const champion =
+                pick.championKey === undefined
+                    ? undefined
+                    : championData[pick.championKey];
+            return champion ? [{ ...champion, role: pick.role }] : [];
+        });
+        return getTeamComps(champions).at(0)?.[0];
+    };
+    const lockedAllyTeamComp = createMemo(() => teamCompOf(lockedAllyTeam()));
+    const lockedOpponentTeamComp = createMemo(() =>
+        teamCompOf(lockedOpponentTeam()),
+    );
     const request = createMemo(() =>
         buildLolmixAnalyzeRequest({
             buildPick: buildPick(),
-            allyTeam,
-            opponentTeam,
-            allyTeamComp: allyTeamComp(),
-            opponentTeamComp: opponentTeamComp(),
+            allyTeam: lockedAllyTeam(),
+            opponentTeam: lockedOpponentTeam(),
+            allyTeamComp: lockedAllyTeamComp(),
+            opponentTeamComp: lockedOpponentTeamComp(),
             dataset: dataset(),
             useCache: config.lolmixUseCache,
         }),
@@ -149,7 +185,7 @@ export function createLolmixContext() {
             fetchAllowed(),
     );
 
-    const query = createQuery<LolmixClientResult>(() => {
+    const query = createQuery<LolmixQueryValue>(() => {
         const currentRequest = request();
         const currentEndpoint = endpoint();
         return {
@@ -160,23 +196,25 @@ export function createLolmixContext() {
             ],
             queryFn: async ({ signal }) => {
                 if (!currentRequest.ok) {
-                    return {
+                    return new LolmixQueryValue({
                         status: "unexpected-error",
                         message: currentRequest.message,
-                    } satisfies LolmixClientResult;
+                    });
                 }
                 if (!currentEndpoint) {
-                    return {
+                    return new LolmixQueryValue({
                         status: "unexpected-error",
                         message: "Configure a lolmix-server host first.",
-                    } satisfies LolmixClientResult;
+                    });
                 }
 
-                return fetchLolmixRecommendations(
-                    currentEndpoint,
-                    currentRequest.payload,
-                    fetch,
-                    signal,
+                return new LolmixQueryValue(
+                    await fetchLolmixRecommendations(
+                        currentEndpoint,
+                        currentRequest.payload,
+                        fetch,
+                        signal,
+                    ),
                 );
             },
             get enabled() {
@@ -184,7 +222,7 @@ export function createLolmixContext() {
             },
             // Keep the previous result on screen while a new enemy lock is
             // fetched, for the same champion and lane, while a fetch can run.
-            placeholderData: (previous: LolmixClientResult | undefined) =>
+            placeholderData: (previous: LolmixQueryValue | undefined) =>
                 lolmixPlaceholder(
                     previous,
                     currentRequest.ok ? currentRequest.payload : undefined,
@@ -215,7 +253,11 @@ export function createLolmixContext() {
         const currentRequest = request();
         if (!currentRequest.ok) return 0;
         return lolmixDroppedEnemyCount(
-            lockedEnemyCount(buildPick(), allyTeam, opponentTeam),
+            lockedEnemyCount(
+                buildPick(),
+                lockedAllyTeam(),
+                lockedOpponentTeam(),
+            ),
             currentRequest.enemyCount,
         );
     };
@@ -251,7 +293,7 @@ export function createLolmixContext() {
         }
 
         return {
-            ...query.data,
+            ...query.data.result,
             request: currentRequest,
         };
     });
@@ -273,6 +315,11 @@ export function createLolmixContext() {
         createSignal<LolmixRunePageSelection>();
     const [runeVariantSelection, setRuneVariantSelection] =
         createSignal<LolmixRuneVariantSelection>();
+    // The win-rate panel's keystone and what is open in it, with the same
+    // scope as the rune page.
+    const [winKeystoneSelection, setWinKeystoneSelection] =
+        createSignal<LolmixWinKeystoneSelection>();
+    const [winOpenState, setWinOpenState] = createSignal<LolmixWinOpenState>();
     // A new champion or lane starts from the default page again, also when
     // the previous one comes back later.
     createEffect(
@@ -285,10 +332,24 @@ export function createLolmixContext() {
                 if (runeVariantSelection()?.scope !== scope) {
                     setRuneVariantSelection(undefined);
                 }
+                if (winKeystoneSelection()?.scope !== scope) {
+                    setWinKeystoneSelection(undefined);
+                }
+                if (winOpenState()?.scope !== scope) {
+                    setWinOpenState(undefined);
+                }
             },
             { defer: true },
         ),
     );
+    const selectWinKeystone = (keystoneId: number) => {
+        const scope = runePageScope();
+        if (scope) setWinKeystoneSelection({ scope, keystoneId });
+    };
+    const setWinOpen = (key: string, open: boolean) =>
+        setWinOpenState((state) =>
+            lolmixWinOpenAfter(state, runePageScope(), key, open),
+        );
     const selectRunePage = (pageId: string) => {
         const scope = runePageScope();
         if (scope) setRunePageSelection({ scope, pageId });
@@ -323,6 +384,10 @@ export function createLolmixContext() {
         selectRunePage,
         runeVariantSelection,
         setRuneVariantShown,
+        winKeystoneSelection,
+        selectWinKeystone,
+        winOpenState,
+        setWinOpen,
     };
 }
 

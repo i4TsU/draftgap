@@ -7,6 +7,7 @@ import {
     LOLMIX_DEFAULT_TOP_N,
     LOLMIX_RECOMMENDATION_SECTIONS,
     LOLMIX_REQUEST_SECTIONS,
+    type LolmixAnalyzeRequest,
     buildLolmixAnalyzeRequest,
     checkLolmixConnection,
     createLolmixConnectionController,
@@ -18,6 +19,7 @@ import {
     roleToLolmixLane,
 } from "./lolmix-api";
 import { parseLolmixBuildPlan } from "./lolmix-build-plan";
+import { lolmixLockedTeam } from "../components/lolmix/lolmix-refresh";
 
 const champion = (key: number, id: string, name: string): ChampionData => ({
     id,
@@ -184,10 +186,11 @@ describe("buildLolmixAnalyzeRequest", () => {
         });
     });
 
-    test("asks for the build plan with the build_plan pseudo-section", () => {
+    test("asks for the build plan and the win-rate tables with their pseudo-sections", () => {
         expect([...LOLMIX_REQUEST_SECTIONS]).toEqual([
             ...LOLMIX_RECOMMENDATION_SECTIONS,
             "build_plan",
+            "win_tables",
         ]);
     });
 
@@ -237,6 +240,35 @@ describe("buildLolmixAnalyzeRequest", () => {
         expect(result.ok).toBe(false);
         if (result.ok) return;
         expect(result.reason).toBe("missing-selected-champion");
+    });
+
+    test("sends the same request while an enemy clicks through champions", () => {
+        const request = (clicked: string) =>
+            buildLolmixAnalyzeRequest({
+                buildPick: { team: "ally", index: 0 },
+                allyTeam: lolmixLockedTeam(
+                    [{ championKey: "157", role: Role.Middle, hover: false }],
+                    [],
+                ),
+                opponentTeam: lolmixLockedTeam(
+                    [
+                        { championKey: "122", role: Role.Top, hover: false },
+                        { championKey: clicked, role: undefined, hover: false },
+                    ],
+                    [undefined, clicked],
+                ),
+                allyTeamComp: new Map([[Role.Middle, "157"]]),
+                opponentTeamComp: new Map([[Role.Top, "122"]]),
+                dataset,
+            });
+
+        const first = request("64");
+        expect(first.ok).toBe(true);
+        if (!first.ok) return;
+        expect(first.payload.enemies).toEqual([
+            { champion_id: 122, lane: "top" },
+        ]);
+        expect(request("238")).toEqual(first);
     });
 
     test("does not send hover-only opponent champions", () => {
@@ -313,7 +345,62 @@ describe("fetchLolmixRecommendations", () => {
             },
         );
 
-        expect(result.status).toBe("unavailable");
+        expect(result).toEqual({
+            status: "unavailable",
+            message: "Failed to fetch",
+        });
+    });
+
+    describe("time limit", () => {
+        const payload: LolmixAnalyzeRequest = {
+            my_champion_id: 157,
+            my_lane: "middle",
+            enemies: [],
+            tier: "all",
+            patch: "30",
+            top_n: LOLMIX_DEFAULT_TOP_N,
+            sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
+            use_cache: true,
+        };
+        const never = new Promise<never>(() => {});
+        const hangingBody = () => {
+            const response = new Response("{}", { status: 200 });
+            response.json = () => never;
+            return response;
+        };
+
+        test.each([
+            ["no answer", () => never],
+            ["a body that does not end", async () => hangingBody()],
+        ])("reports %s as a timeout", async (_name, fetcher) => {
+            const result = await fetchLolmixRecommendations(
+                "http://127.0.0.1:8765/analyze",
+                payload,
+                fetcher,
+                undefined,
+                20,
+            );
+            expect(result).toEqual({
+                status: "unavailable",
+                timedOut: true,
+                message: "lolmix-server request timed out after 0.02s.",
+            });
+        });
+
+        test("a request the app cancels while the body loads is no timeout", async () => {
+            const controller = new AbortController();
+            const reason = new Error("another request took over");
+            const result = fetchLolmixRecommendations(
+                "http://127.0.0.1:8765/analyze",
+                payload,
+                async () => {
+                    setTimeout(() => controller.abort(reason), 5);
+                    return hangingBody();
+                },
+                controller.signal,
+            );
+            await expect(result).rejects.toBe(reason);
+        });
     });
 
     test("parses a successful response and preserves combined rates", async () => {
@@ -549,6 +636,24 @@ describe("parseLolmixResponse", () => {
         ]);
         expect(parsed?.sections_returned).toEqual(["summoners"]);
         expect(parsed?.sections_requested).toEqual(["summoners", "build_plan"]);
+    });
+
+    test("drops the win_tables pseudo section a server from before the block echoes back", () => {
+        const parsed = parseLolmixResponse({
+            ...minimalResponse,
+            sections_requested: ["summoners", "build_plan", "win_tables"],
+            sections_returned: ["summoners", "win_tables"],
+            sections: [
+                ...minimalResponse.sections,
+                { name: "win_tables", entries: [] },
+            ],
+        });
+
+        expect(parsed?.sections.map((section) => section.name)).toEqual([
+            "summoners",
+        ]);
+        expect(parsed?.sections_returned).toEqual(["summoners"]);
+        expect(parsed && "win_tables" in parsed).toBe(false);
     });
 
     test("parses the build plan and rune recommendation blocks", () => {

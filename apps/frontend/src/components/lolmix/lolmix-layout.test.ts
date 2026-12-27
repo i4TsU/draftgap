@@ -13,10 +13,14 @@ import {
     lolmixRuneVariantSelectionAfter,
     lolmixRuneVariantShown,
     lolmixSelectedRunePageId,
+    lolmixSelectedWinKeystoneId,
     lolmixShownRunePage,
     lolmixStageChoice,
     lolmixStageLayout,
     lolmixStageOverrideFor,
+    lolmixWinIsOpen,
+    lolmixWinOpenAfter,
+    lolmixWinStageLayout,
     type LolmixBuildBlock,
 } from "./lolmix-layout";
 import type { LolmixRuneView, LolmixRuneViewPage } from "./lolmix-rune-recs";
@@ -516,5 +520,161 @@ describe("native build stats disclosure", () => {
         expect(
             lolmixNativeStatsState({ lolmixCovers: false, userOpen: false }),
         ).toEqual({ collapsible: false, open: true });
+    });
+});
+
+describe("win-rate panel layout", () => {
+    test("champ select: keystones and the shown build first, runes beside the steps", () => {
+        expect(
+            lolmixWinStageLayout({
+                stage: "champ-select",
+                hasKeystones: true,
+                hasBuild: true,
+                hasRunes: true,
+            }),
+        ).toEqual({
+            stage: "champ-select",
+            hero: "runes",
+            strip: ["winKeystones", "winHeading"],
+            main: ["winRunes"],
+            side: ["winSteps"],
+            under: ["winLobby"],
+            more: [],
+            foot: ["winNotes"],
+            runeCompact: false,
+        });
+    });
+
+    test("a build without a rune page gives its width to the steps", () => {
+        const layout = lolmixWinStageLayout({
+            stage: "champ-select",
+            hasKeystones: true,
+            hasBuild: true,
+            hasRunes: false,
+        });
+        expect(layout.main).toEqual(["winSteps"]);
+        expect(layout.side).toEqual([]);
+        expect(layout.under).toEqual([]);
+        expect(layout.foot).toEqual(["winLobby", "winNotes"]);
+    });
+
+    test("without a loaded keystone page the steps show the tables over all games", () => {
+        const layout = lolmixWinStageLayout({
+            stage: "champ-select",
+            hasKeystones: true,
+            hasBuild: false,
+            hasRunes: false,
+        });
+        expect(layout.strip).toEqual(["winKeystones"]);
+        expect(layout.main).toEqual(["winSteps"]);
+        expect(layout.side).toEqual([]);
+        expect(layout.foot).toEqual(["winLobby", "winNotes"]);
+    });
+
+    test("in game: one line for keystone and runes, then the steps", () => {
+        expect(
+            lolmixWinStageLayout({
+                stage: "game",
+                hasKeystones: true,
+                hasBuild: true,
+                hasRunes: true,
+            }),
+        ).toEqual({
+            stage: "game",
+            hero: "build",
+            strip: ["winSummary"],
+            main: ["winSteps"],
+            side: [],
+            under: [],
+            more: [],
+            foot: ["winLobby", "winNotes"],
+            runeCompact: false,
+        });
+        const bare = lolmixWinStageLayout({
+            stage: "game",
+            hasKeystones: true,
+            hasBuild: false,
+            hasRunes: false,
+        });
+        expect(bare.strip).toEqual(["winSummary"]);
+        expect(bare.main).toEqual(["winSteps"]);
+    });
+
+    test("without a keystone table and a build there is nothing to open", () => {
+        for (const stage of ["champ-select", "game"] as const) {
+            const layout = lolmixWinStageLayout({
+                stage,
+                hasKeystones: false,
+                hasBuild: false,
+                hasRunes: false,
+            });
+            expect(layout.strip).toEqual([]);
+            expect(layout.main).toEqual(["winSteps"]);
+        }
+        expect(
+            lolmixWinStageLayout({
+                stage: "champ-select",
+                hasKeystones: false,
+                hasBuild: true,
+                hasRunes: true,
+            }).strip,
+        ).toEqual(["winHeading"]);
+    });
+
+    test("the card layouts have no foot", () => {
+        for (const stage of ["champ-select", "game"] as const) {
+            expect(
+                lolmixStageLayout({
+                    stage,
+                    hasRunes: true,
+                    buildBlocks: ALL_BLOCKS,
+                }).foot,
+            ).toEqual([]);
+        }
+    });
+});
+
+describe("win-rate panel state", () => {
+    test("the selected keystone belongs to one champion and lane", () => {
+        const selection = { scope: "35:jungle", keystoneId: 9923 };
+        expect(lolmixSelectedWinKeystoneId(selection, "35:jungle")).toBe(9923);
+        expect(
+            lolmixSelectedWinKeystoneId(selection, "35:support"),
+        ).toBeUndefined();
+        expect(
+            lolmixSelectedWinKeystoneId(selection, undefined),
+        ).toBeUndefined();
+        expect(
+            lolmixSelectedWinKeystoneId(undefined, "35:jungle"),
+        ).toBeUndefined();
+    });
+
+    test("what is open is remembered by key, for the same scope", () => {
+        let state = lolmixWinOpenAfter(undefined, "35:jungle", "a/tail", true);
+        expect(state).toEqual({ scope: "35:jungle", keys: ["a/tail"] });
+        state = lolmixWinOpenAfter(state, "35:jungle", "b", true);
+        // Opening twice changes nothing.
+        state = lolmixWinOpenAfter(state, "35:jungle", "b", true);
+        expect(state?.keys).toEqual(["a/tail", "b"]);
+        expect(lolmixWinIsOpen(state, "35:jungle", "b")).toBe(true);
+        expect(lolmixWinIsOpen(state, "35:jungle", "c")).toBe(false);
+        expect(lolmixWinIsOpen(state, "1:top", "b")).toBe(false);
+        expect(lolmixWinIsOpen(state, undefined, "b")).toBe(false);
+        expect(lolmixWinIsOpen(undefined, "35:jungle", "b")).toBe(false);
+
+        state = lolmixWinOpenAfter(state, "35:jungle", "a/tail", false);
+        expect(state?.keys).toEqual(["b"]);
+        expect(
+            lolmixWinOpenAfter(state, "35:jungle", "b", false),
+        ).toBeUndefined();
+    });
+
+    test("another champion starts with everything closed", () => {
+        const state = { scope: "35:jungle", keys: ["a", "b"] };
+        expect(lolmixWinOpenAfter(state, "1:top", "c", true)).toEqual({
+            scope: "1:top",
+            keys: ["c"],
+        });
+        expect(lolmixWinOpenAfter(state, undefined, "c", true)).toBeUndefined();
     });
 });

@@ -40,8 +40,27 @@ export type LolmixBuildBlock =
     | "adaptations"
     | "alternatives";
 
+// The blocks of the win-rate panel, shown when the response has `win_tables`.
+export type LolmixWinBlock =
+    // The keystone table over all games.
+    | "winKeystones"
+    // The shown build's keystone with its numbers.
+    | "winHeading"
+    // The build's rune page with the numbers of every option.
+    | "winRunes"
+    // The build steps in play order.
+    | "winSteps"
+    // Options this lobby moves.
+    | "winLobby"
+    // Failed pages and notes.
+    | "winNotes"
+    // One line: the build's keystone, with a control that shows the keystone
+    // table and the rune page.
+    | "winSummary";
+
 export type LolmixLayoutBlock =
     | LolmixBuildBlock
+    | LolmixWinBlock
     // The full rune card.
     | "runes"
     // One line: keystone + secondary tree, with a control to show the card.
@@ -57,8 +76,13 @@ export type LolmixStageLayout = {
     // Left (wide) column, then right column; stacked when narrow.
     main: LolmixLayoutBlock[];
     side: LolmixLayoutBlock[];
+    // Below the main column beside a longer side column; after the side
+    // column when stacked. The win-rate panel only.
+    under: LolmixLayoutBlock[];
     // Behind a collapsed disclosure below the columns.
     more: LolmixLayoutBlock[];
+    // Full width below the columns. The win-rate panel only.
+    foot: LolmixLayoutBlock[];
     runeCompact: boolean;
 };
 
@@ -93,7 +117,7 @@ export function lolmixAvailableBuildBlocks(
     // A boots-unknown note still renders the Core row.
     if (view.core || view.boots || view.coreNote) blocks.add("core");
     if (view.later.length > 0) blocks.add("later");
-    if (view.adaptations.length > 0) blocks.add("adaptations");
+    if (view.adaptations.length > 0 || view.lobby) blocks.add("adaptations");
     if (view.coreAlternatives.length > 0) blocks.add("alternatives");
     return blocks;
 }
@@ -112,7 +136,9 @@ export function lolmixStageLayout(input: {
         strip: [] as LolmixLayoutBlock[],
         main: [] as LolmixLayoutBlock[],
         side: [] as LolmixLayoutBlock[],
+        under: [] as LolmixLayoutBlock[],
         more: [] as LolmixLayoutBlock[],
+        foot: [] as LolmixLayoutBlock[],
         runeCompact: false,
     };
 
@@ -161,6 +187,56 @@ export function lolmixStageLayout(input: {
         return { ...base, hero: "runes", main: ["runes"], runeCompact: true };
     }
     return { ...base, hero: "none" };
+}
+
+// The win-rate panel. Champ select: the keystone table, then the shown build
+// with its rune page beside the steps (summoners and starter come first in
+// those). In game the runes are fixed: one line that can be opened, and the
+// steps take the width. Without a loaded keystone page there is no build; the
+// steps then show the tables over all games.
+export function lolmixWinStageLayout(input: {
+    stage: LolmixLayoutStage;
+    hasKeystones: boolean;
+    hasBuild: boolean;
+    hasRunes: boolean;
+}): LolmixStageLayout {
+    const { stage, hasKeystones, hasBuild, hasRunes } = input;
+    const base = {
+        stage,
+        under: [] as LolmixLayoutBlock[],
+        more: [] as LolmixLayoutBlock[],
+        foot: ["winLobby", "winNotes"] as LolmixLayoutBlock[],
+        runeCompact: false,
+    };
+    if (stage === "game") {
+        return {
+            ...base,
+            hero: hasBuild ? "build" : "runes",
+            strip: hasKeystones || hasBuild ? ["winSummary"] : [],
+            main: ["winSteps"],
+            side: [],
+        };
+    }
+    if (!hasBuild) {
+        return {
+            ...base,
+            hero: "runes",
+            strip: hasKeystones ? ["winKeystones"] : [],
+            main: ["winSteps"],
+            side: [],
+        };
+    }
+    return {
+        ...base,
+        hero: "runes",
+        strip: hasKeystones ? ["winKeystones", "winHeading"] : ["winHeading"],
+        main: hasRunes ? ["winRunes"] : ["winSteps"],
+        side: hasRunes ? ["winSteps"] : [],
+        // The steps are longer than the rune page: the lobby takes the room
+        // below it.
+        under: hasRunes ? ["winLobby"] : [],
+        foot: hasRunes ? ["winNotes"] : base.foot,
+    };
 }
 
 // --- row size ----------------------------------------------------------------
@@ -223,6 +299,48 @@ export function lolmixShownRunePage(
         view.pages.find((page) => page.id === view.defaultPageId) ??
         view.pages[0]
     );
+}
+
+// --- win-rate panel state ----------------------------------------------------
+
+// The keystone whose build the win-rate panel shows, remembered like the rune
+// page: per champion and lane, so a response for another enemy keeps it.
+export type LolmixWinKeystoneSelection = { scope: string; keystoneId: number };
+
+export function lolmixSelectedWinKeystoneId(
+    selection: LolmixWinKeystoneSelection | undefined,
+    scope: string | undefined,
+) {
+    if (!selection || !scope || selection.scope !== scope) return;
+    return selection.keystoneId;
+}
+
+// What the player opened in the win-rate panel (a full table, a folded tail,
+// a row's enemies), by key, for the same champion and lane.
+export type LolmixWinOpenState = { scope: string; keys: readonly string[] };
+
+export function lolmixWinIsOpen(
+    state: LolmixWinOpenState | undefined,
+    scope: string | undefined,
+    key: string,
+) {
+    return (
+        !!state && !!scope && state.scope === scope && state.keys.includes(key)
+    );
+}
+
+export function lolmixWinOpenAfter(
+    state: LolmixWinOpenState | undefined,
+    scope: string | undefined,
+    key: string,
+    open: boolean,
+): LolmixWinOpenState | undefined {
+    if (!scope) return;
+    const keys = (state?.scope === scope ? state.keys : []).filter(
+        (existing) => existing !== key,
+    );
+    if (open) keys.push(key);
+    return keys.length > 0 ? { scope, keys } : undefined;
 }
 
 // "Show Lolalytics' highest-win version" is remembered per page: same scope

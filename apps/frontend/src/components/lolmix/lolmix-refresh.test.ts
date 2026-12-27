@@ -6,11 +6,14 @@ import type {
     LolmixClientResult,
 } from "../../api/lolmix-api";
 import {
+    LolmixQueryValue,
     lockedEnemyCount,
     lolmixDroppedEnemyCount,
     lolmixFetchAllowed,
     lolmixIsUpdating,
+    lolmixLockedTeam,
     lolmixPlaceholder,
+    sameLolmixLockedTeam,
 } from "./lolmix-refresh";
 
 const request: LolmixAnalyzeRequest = {
@@ -49,9 +52,24 @@ function success(
     };
 }
 
+const held = (result: LolmixClientResult) => new LolmixQueryValue(result);
+
+describe("LolmixQueryValue", () => {
+    test("is no plain object, so that a Solid store neither walks nor wraps it", () => {
+        // The store's own rule (isWrappable): no prototype, Object.prototype
+        // or an array.
+        const value = held(success());
+        const prototype = Object.getPrototypeOf(value);
+        expect(prototype).not.toBeNull();
+        expect(prototype).not.toBe(Object.prototype);
+        expect(Array.isArray(value)).toBe(false);
+        expect(value.result).toEqual(success());
+    });
+});
+
 describe("lolmixPlaceholder", () => {
     test("keeps the previous success for the same champion and lane", () => {
-        const previous = success();
+        const previous = held(success());
         expect(
             lolmixPlaceholder(
                 previous,
@@ -68,28 +86,34 @@ describe("lolmixPlaceholder", () => {
     });
 
     test("drops it for another champion or lane", () => {
-        expect(lolmixPlaceholder(success(238), request, true)).toBeUndefined();
         expect(
-            lolmixPlaceholder(success(157, "top"), request, true),
+            lolmixPlaceholder(held(success(238)), request, true),
+        ).toBeUndefined();
+        expect(
+            lolmixPlaceholder(held(success(157, "top")), request, true),
         ).toBeUndefined();
     });
 
     test("never keeps an error or a result without a request", () => {
         expect(
             lolmixPlaceholder(
-                { status: "unavailable", message: "down" },
+                held({ status: "unavailable", message: "down" }),
                 request,
                 true,
             ),
         ).toBeUndefined();
         expect(lolmixPlaceholder(undefined, request, true)).toBeUndefined();
-        expect(lolmixPlaceholder(success(), undefined, true)).toBeUndefined();
+        expect(
+            lolmixPlaceholder(held(success()), undefined, true),
+        ).toBeUndefined();
     });
 
     test("never serves old data when no fetch can run", () => {
         // LoLMix unreachable or the view does not allow a fetch: the panel
         // must fall back to its unavailable/idle state, not a stale result.
-        expect(lolmixPlaceholder(success(), request, false)).toBeUndefined();
+        expect(
+            lolmixPlaceholder(held(success()), request, false),
+        ).toBeUndefined();
     });
 });
 
@@ -161,6 +185,67 @@ describe("dropped enemies", () => {
         expect(lolmixDroppedEnemyCount(3, 2)).toBe(1);
         expect(lolmixDroppedEnemyCount(2, 2)).toBe(0);
         expect(lolmixDroppedEnemyCount(1, 2)).toBe(0);
+    });
+});
+
+describe("lolmixLockedTeam", () => {
+    const empty = { championKey: undefined, role: undefined, hover: false };
+    const pick = (championKey: string, role?: string, hover = false) => ({
+        championKey,
+        role,
+        hover,
+    });
+
+    test("keeps locked picks and empties hovers", () => {
+        expect(
+            lolmixLockedTeam(
+                [pick("157", "middle"), pick("64", "jungle", true), empty],
+                undefined,
+            ),
+        ).toEqual([pick("157", "middle"), empty, empty]);
+    });
+
+    test("empties a champion the client shows before its lock-in", () => {
+        const team = [pick("122", "top"), pick("238")];
+        expect(lolmixLockedTeam(team, [undefined, "238"])).toEqual([
+            pick("122", "top"),
+            empty,
+        ]);
+        // Another champion in that slot is no longer the one being chosen.
+        expect(lolmixLockedTeam(team, [undefined, "64"])).toEqual(team);
+        expect(lolmixLockedTeam(team, [])).toEqual(team);
+    });
+
+    test("stays the same team while a player clicks through champions", () => {
+        const before = lolmixLockedTeam(
+            [pick("122", "top"), pick("238")],
+            [undefined, "238"],
+        );
+        const after = lolmixLockedTeam(
+            [pick("122", "top"), pick("64")],
+            [undefined, "64"],
+        );
+        expect(sameLolmixLockedTeam(before, after)).toBe(true);
+
+        const locked = lolmixLockedTeam(
+            [pick("122", "top"), pick("64")],
+            [undefined, undefined],
+        );
+        expect(sameLolmixLockedTeam(after, locked)).toBe(false);
+        expect(
+            sameLolmixLockedTeam(locked, [pick("122", "middle"), pick("64")]),
+        ).toBe(false);
+    });
+
+    test("leaves a champion that is not locked out of the enemy count", () => {
+        const allies = lolmixLockedTeam([pick("157", "middle")], []);
+        const enemies = lolmixLockedTeam(
+            [pick("122", "top"), pick("238")],
+            [undefined, "238"],
+        );
+        expect(
+            lockedEnemyCount({ team: "ally", index: 0 }, allies, enemies),
+        ).toBe(1);
     });
 });
 

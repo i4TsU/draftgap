@@ -728,7 +728,9 @@ export function lolmixRunePageMetrics(
     };
 }
 
-export function lolmixWarningLines(data: LolmixAnalyzeResponse) {
+export function lolmixWarningLines(
+    data: Pick<LolmixAnalyzeResponse, "warnings">,
+) {
     return data.warnings.map(
         (warning) =>
             `${warning.enemy_name ?? warning.slot ?? "matchup"}: ${
@@ -739,6 +741,11 @@ export function lolmixWarningLines(data: LolmixAnalyzeResponse) {
 
 export function lolmixUnavailableSetupHint(host: string, port: number) {
     return `lolmix-server is not reachable at ${host}:${port}. Install or sync lolmix, run uv run lolmix-server --host ${host} --port ${port}, then confirm DraftGap is configured for the same host and port.`;
+}
+
+// The server is running, so the setup steps would not help.
+export function lolmixTimedOutHint(message: string) {
+    return `${message} Pages that have loaded since are kept, so trying again is usually quick.`;
 }
 
 export function lolmixSetupSteps(host: string, port: number) {
