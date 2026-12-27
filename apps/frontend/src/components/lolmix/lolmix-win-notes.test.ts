@@ -183,6 +183,35 @@ describe("win-rate notes", () => {
         expect(text).toContain("(Rune 8005 195k against 164k)");
     });
 
+    test("champ select leaves out what is only about first items", () => {
+        const value = block(
+            {
+                notes: [
+                    "keystone_page_games_differ_from_overall_row",
+                    "first_item_page_games_differ_from_overall_row",
+                ],
+            },
+            [
+                { kind: "keystone", id: 8112, reason: "not_loaded" },
+                { kind: "first_item", id: 3100, reason: "not_loaded" },
+            ],
+        );
+        const keys = (pregame: boolean) =>
+            lolmixWinNotes(
+                { warnings: [], enemies: [ENEMY] },
+                value,
+                CTX,
+                pregame,
+            ).map((note) => note.key);
+        expect(keys(false)).toEqual([
+            "failed/keystone",
+            "failed/first_item",
+            "differ/keystone",
+            "differ/first_item",
+        ]);
+        expect(keys(true)).toEqual(["failed/keystone", "differ/keystone"]);
+    });
+
     test("the band keeps the warnings that are not about filter pages", () => {
         const enemy = warning("top", "blocked");
         expect(

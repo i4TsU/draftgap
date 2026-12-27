@@ -140,6 +140,8 @@ export function lolmixWinNotes(
     data: Pick<LolmixAnalyzeResponse, "warnings" | "enemies">,
     block: LolmixWinTables,
     ctx: LolmixWinContext,
+    // Champ select shows no items, so nothing is said about first-item pages.
+    pregame = false,
 ): LolmixWinNote[] {
     const has = (code: string) => block.notes.includes(code);
     const keystones = failedNote("keystone", data, block, ctx);
@@ -153,7 +155,7 @@ export function lolmixWinNotes(
                   title: undefined,
               }
             : undefined,
-        failedNote("first_item", data, block, ctx),
+        pregame ? undefined : failedNote("first_item", data, block, ctx),
         // Before an enemy is known there is nothing to compare.
         has("no_matchup_pages") && data.enemies.length > 0
             ? {
@@ -165,7 +167,7 @@ export function lolmixWinNotes(
         has("keystone_page_games_differ_from_overall_row")
             ? differNote("keystone", block, ctx)
             : undefined,
-        has("first_item_page_games_differ_from_overall_row")
+        has("first_item_page_games_differ_from_overall_row") && !pregame
             ? differNote("first_item", block, ctx)
             : undefined,
     ];

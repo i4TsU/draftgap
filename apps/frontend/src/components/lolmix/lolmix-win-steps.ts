@@ -237,9 +237,11 @@ export function lolmixWinSteps(
     block: LolmixWinTables,
     build: LolmixWinBuild | undefined,
     ctx: LolmixWinContext,
+    // The only decisions to show, when given (champ select).
+    only?: readonly LolmixWinDecision[],
 ): LolmixWinStepModel[] {
     const list = lolmixWinStepList(block, build);
-    return list.map((step, index): LolmixWinStepModel => {
+    const steps = list.map((step, index): LolmixWinStepModel => {
         const view = lolmixWinView(block, step.view);
         const table = lolmixWinViewTable(view, step.decision);
         const baselineText =
@@ -308,6 +310,7 @@ export function lolmixWinSteps(
             ].join("\n"),
         };
     });
+    return only ? steps.filter((step) => only.includes(step.decision)) : steps;
 }
 
 // Says on the tag of the row a build takes that the build takes it. That tag is

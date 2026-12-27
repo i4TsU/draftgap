@@ -8,6 +8,7 @@ import type {
     LolmixWinTable,
     LolmixWinTables,
 } from "../../api/lolmix-win-tables";
+import { LOLMIX_PREGAME_STEPS } from "./lolmix-layout";
 import type { LolmixWinContext } from "./lolmix-win";
 import {
     lolmixWinStepList,
@@ -396,6 +397,56 @@ describe("steps without a build", () => {
         expect(lolmixWinSteps({ ...BLOCK, views: [] }, undefined, CTX)).toEqual(
             [],
         );
+    });
+});
+
+describe("the steps of champ select", () => {
+    const summoners = (view: string, key: string) => ({
+        decision: "summoners" as const,
+        view,
+        pick: row(key, 40000, 0.01),
+        close: [],
+        pick_reason: "wins_most" as const,
+    });
+    const shown = (value: LolmixWinTables, build: LolmixWinBuild | undefined) =>
+        lolmixWinSteps(value, build, CTX, LOLMIX_PREGAME_STEPS).map((step) => [
+            step.decision,
+            step.viewKey,
+            step.pick.key,
+        ]);
+
+    test("a build shows its summoners and no other step", () => {
+        const build = {
+            ...BUILD,
+            steps: [summoners("keystone:8229", "4_14"), ...BUILD.steps],
+        };
+        expect(shown(BLOCK, build)).toEqual([
+            ["summoners", "keystone:8229", "4_14"],
+        ]);
+        // In game nothing is left out.
+        expect(lolmixWinSteps(BLOCK, build, CTX)).toHaveLength(
+            build.steps.length,
+        );
+    });
+
+    test("without a build the summoners are those over all games", () => {
+        const view = {
+            key: "all",
+            kind: "all" as const,
+            tables: [
+                table("summoners", [row("4_12", 90000, 0.01)], {
+                    pick: "4_12",
+                    pick_reason: "only_option",
+                }),
+                table("item_1", [row("1", 90000, 0.01)], {
+                    pick: "1",
+                    pick_reason: "only_option",
+                }),
+            ],
+        };
+        expect(
+            shown({ ...BLOCK, views: [view], builds: [] }, undefined),
+        ).toEqual([["summoners", "all", "4_12"]]);
     });
 });
 

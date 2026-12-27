@@ -21,6 +21,7 @@ import {
 } from "./LolmixWinTable";
 import {
     LOLMIX_PREGAME_DECISIONS,
+    LOLMIX_PREGAME_STEPS,
     lolmixLayoutStage,
     lolmixSelectedWinKeystoneId,
     lolmixWinIsOpen,
@@ -53,7 +54,8 @@ import {
 //   winSummoners  the summoner spells alone, in champ select
 //   winLobby      options this lobby moves (LolmixWinLobbySection); in champ
 //                 select the keystones and summoners only
-//   winNotes      failed pages and notes (LolmixWinNotes)
+//   winNotes      failed pages and notes (LolmixWinNotes); in champ select
+//                 without those about first items
 //   winSummary    in game: one line for keystone and runes that can be opened
 //
 // The view models are memos on the response, so a selection or a stage change
@@ -206,8 +208,6 @@ export const LolmixWinPanel: Component<{
     );
 };
 
-const SUMMONERS_ONLY = ["summoners"] as const;
-
 const WinBlock: Component<
     BlockProps & { name: LolmixLayoutBlock; size: LolmixRowSize }
 > = (props) => (
@@ -230,9 +230,7 @@ const WinBlock: Component<
                 build={props.build}
                 ctx={props.ctx}
                 size={props.size}
-                // Beside the rune page the steps have a column of the panel,
-                // otherwise its whole width.
-                width={props.layout.side.length > 0 ? "column" : "panel"}
+                width="panel"
                 disclosure={props.disclosure}
             />
         </Match>
@@ -243,9 +241,11 @@ const WinBlock: Component<
                 ctx={props.ctx}
                 // One row, read before anything else: always large.
                 size="large"
+                // Beside the rune page a column of the panel, otherwise its
+                // whole width.
                 width={props.layout.side.length > 0 ? "column" : "panel"}
                 disclosure={props.disclosure}
-                only={SUMMONERS_ONLY}
+                only={LOLMIX_PREGAME_STEPS}
             />
         </Match>
         <Match when={props.name === "winLobby"}>
@@ -266,6 +266,7 @@ const WinBlock: Component<
                 data={props.data}
                 block={props.block}
                 ctx={props.ctx}
+                pregame={props.layout.stage === "champ-select"}
             />
         </Match>
     </Switch>

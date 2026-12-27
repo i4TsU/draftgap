@@ -27,7 +27,7 @@ export const LOLMIX_STAGE_CHOICES: {
     {
         id: "champ-select",
         label: "Champ select",
-        title: "Runes and summoners only",
+        title: "Runes and summoners",
     },
     { id: "game", label: "In game", title: "Build path first" },
 ];
@@ -47,6 +47,9 @@ export const LOLMIX_PREGAME_DECISIONS: readonly LolmixWinDecision[] = [
     "shard_3",
     "summoners",
 ];
+
+// The build steps among them; the others are on the rune page.
+export const LOLMIX_PREGAME_STEPS: readonly LolmixWinDecision[] = ["summoners"];
 
 export type LolmixBuildBlock =
     | "summoners"
@@ -92,10 +95,11 @@ export type LolmixStageLayout = {
     hero: "runes" | "build" | "none";
     // A single line above the columns.
     strip: LolmixLayoutBlock[];
-    // Left (wide) column, then right column; stacked when narrow.
+    // Main comes first when stacked. Side by side, main is the wide left
+    // column of the cards; in the win-rate panel side is, for the rune page.
     main: LolmixLayoutBlock[];
     side: LolmixLayoutBlock[];
-    // Below the main column beside a longer side column; after the side
+    // Below the main column, beside a longer side column; after the side
     // column when stacked. The win-rate panel only.
     under: LolmixLayoutBlock[];
     // Behind a collapsed disclosure below the columns.

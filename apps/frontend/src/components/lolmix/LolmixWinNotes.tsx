@@ -11,9 +11,11 @@ export const LolmixWinNotes: Component<{
     data: LolmixAnalyzeResponse;
     block: LolmixWinTables;
     ctx: LolmixWinContext;
+    // Champ select, where no items are shown.
+    pregame: boolean;
 }> = (props) => {
     const notes = createMemo(() =>
-        lolmixWinNotes(props.data, props.block, props.ctx),
+        lolmixWinNotes(props.data, props.block, props.ctx, props.pregame),
     );
     return (
         <Show when={notes().length > 0}>

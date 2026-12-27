@@ -308,7 +308,7 @@ const Option: Component<{
 }> = (props) => (
     <span
         class={cn(
-            "relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 leading-none @min-[40rem]/runes:gap-x-2 @min-[40rem]/runes:gap-y-1",
+            "relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 leading-none @min-[40rem]/runes:gap-y-1",
             props.option.lowSample && "opacity-70",
         )}
         title={props.option.title}
@@ -330,7 +330,7 @@ const Option: Component<{
                     )}
                 >
                     {diff().text}
-                    <span class="ml-0.5 text-[10px] font-normal text-neutral-400 @min-[40rem]/runes:ml-1 @min-[40rem]/runes:text-xs">
+                    <span class="ml-0.5 text-[10px] font-normal text-neutral-400 @min-[40rem]/runes:text-xs">
                         {diff().marginText}
                     </span>
                 </span>

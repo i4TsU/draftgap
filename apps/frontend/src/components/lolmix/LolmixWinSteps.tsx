@@ -37,8 +37,12 @@ import {
 //
 // The columns follow the width of the layout column (LolmixSizedColumn is the
 // container): narrow, the label is above the pick and the other rows below it;
-// from 28rem the label stands left; from 42rem the other rows stand right.
+// from 28rem the label stands left; from 42rem the other rows stand right. A
+// few chosen steps (`only`) keep them below: beside a single row that column
+// is mostly empty, and the name needs its room.
 
+const FEW_STEPS_GRID_CLASS =
+    "grid gap-x-2.5 grid-cols-[minmax(0,1fr)_max-content_max-content_max-content] @md:grid-cols-[8.25rem_minmax(0,1fr)_max-content_max-content_max-content]";
 const GRID_CLASS =
     "grid gap-x-2.5 grid-cols-[minmax(0,1fr)_max-content_max-content_max-content] @md:grid-cols-[8.25rem_minmax(0,1fr)_max-content_max-content_max-content] @2xl:gap-x-3 @2xl:grid-cols-[8.25rem_minmax(0,1fr)_max-content_max-content_max-content_15.5rem]";
 
@@ -96,11 +100,9 @@ export const LolmixWinSteps: Component<{
     // The only steps to show, when given: champ select shows the summoners.
     only?: readonly LolmixWinDecision[];
 }> = (props) => {
-    const steps = createMemo(() => {
-        const all = lolmixWinSteps(props.block, props.build, props.ctx);
-        const only = props.only;
-        return only ? all.filter((s) => only.includes(s.decision)) : all;
-    });
+    const steps = createMemo(() =>
+        lolmixWinSteps(props.block, props.build, props.ctx, props.only),
+    );
     const source = createMemo(() =>
         lolmixWinStepsSource(
             lolmixWinView(props.block, props.build?.view ?? "all"),
@@ -111,7 +113,7 @@ export const LolmixWinSteps: Component<{
     return (
         <Show when={steps().length > 0}>
             <section class="min-w-0" aria-label="Build steps">
-                <div class={GRID_CLASS}>
+                <div class={props.only ? FEW_STEPS_GRID_CLASS : GRID_CLASS}>
                     <div class="col-span-full grid grid-cols-subgrid items-baseline pb-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-neutral-500">
                         <Show
                             when={!props.only}
@@ -160,6 +162,7 @@ const Step: Component<{
     size: LolmixRowSize;
     width: LolmixWinTableWidth;
     disclosure: LolmixWinDisclosure;
+    only?: readonly LolmixWinDecision[];
 }> = (props) => {
     const sizes = () => SIZES[props.size];
     const open = () => props.disclosure.isOpen(props.step.tableId);
@@ -286,7 +289,9 @@ const Step: Component<{
                 <Show when={props.step.others.length > 0}>
                     <span
                         class={cn(
-                            "col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 @md:col-span-4 @md:col-start-2 @md:pl-0 @2xl:col-span-1 @2xl:col-start-auto",
+                            "col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 @md:col-span-4 @md:col-start-2 @md:pl-0",
+                            !props.only &&
+                                "@2xl:col-span-1 @2xl:col-start-auto",
                             sizes().other,
                         )}
                     >
