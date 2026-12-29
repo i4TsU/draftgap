@@ -285,8 +285,8 @@ export function lolmixEntryPickRate(entry: LolmixRecommendationEntry) {
 }
 
 // The user's "minimum pick rate" setting (0 = off). LoLMix gets it with every
-// request: an option under it is faded and never recommended. The Details lists
-// hide such options. Pick rate beside games, because Lolalytics samples are
+// request: an option under it is faded and recommended only when there is nothing
+// else. The Details lists hide such options. Pick rate beside games, because Lolalytics samples are
 // large enough that an option picked in 0.1% of games still has thousands.
 export const LOLMIX_MIN_PICK_RATE_OPTIONS = [0, 0.005, 0.01, 0.02, 0.05];
 export const LOLMIX_DEFAULT_MIN_PICK_RATE = 0.01;

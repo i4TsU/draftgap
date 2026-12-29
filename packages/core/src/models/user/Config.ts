@@ -35,7 +35,7 @@ export type DraftGapConfig = {
     lolmixServerHost: string;
     lolmixServerPort: number;
     lolmixUseCache: boolean;
-    // Options picked in a smaller share of games are never recommended, and the
-    // Details lists hide them (0 = off).
+    // Options picked in a smaller share of games are recommended only when there
+    // is nothing else, and the Details lists hide them (0 = off).
     lolmixPickRateFloor: number;
 };

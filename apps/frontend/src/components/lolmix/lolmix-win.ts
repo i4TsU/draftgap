@@ -167,7 +167,7 @@ export type LolmixWinPickPlace = {
 };
 
 // The two floors of a table. A row under either one is under the cutoff: it is
-// never top, tied or the pick.
+// never top or tied, and the pick only when no option is above both.
 export type LolmixWinFloors = {
     // Rows with fewer games are low sample.
     floor: number;
@@ -187,6 +187,21 @@ export function isLolmixWinUnderCutoff(
     row: Pick<LolmixWinRow, "low_sample" | "low_share">,
 ) {
     return row.low_sample || row.low_share;
+}
+
+/** The share of a row, never at or above the pick rate it is under. */
+export function lolmixWinRowShare(
+    row: Pick<LolmixWinRow, "share" | "low_share">,
+    { minShare }: LolmixWinFloors,
+) {
+    // 4.996% would read "5.0%" beside "under 5%".
+    if (
+        row.low_share &&
+        Number(((row.share ?? 0) * 100).toFixed(1)) / 100 >= minShare
+    ) {
+        return `<${formatLolmixMinPickRate(minShare)}`;
+    }
+    return formatLolmixWinShare(row.share);
 }
 
 /** Which floor a row is under, in a word or two. Few games matter more. */
@@ -215,34 +230,34 @@ export function lolmixWinPickReason(
         case "wins_most":
             return {
                 label: "wins most",
-                text: `A clear gap: the highest difference among the rows with at least ${enough}, and its gap to every other one is outside the margin of that gap.`,
+                text: `A clear gap: the highest difference among the options with at least ${enough}, and its gap to every other one is outside the margin of that gap.`,
             };
         case "wins_most_tied":
             return {
                 label: "wins most · tied",
-                text: "The highest difference, but other rows are tied with it: the page cannot tell them apart.",
+                text: `The highest difference among the options with at least ${enough}, but others are tied with it: the page cannot tell them apart.`,
             };
         case "tied_most_games":
             return place.highest
                 ? {
                       label: "wins most · tied",
-                      text: "The highest difference, but other rows are tied with it: the page cannot tell them apart. Of the tied rows that no other clearly beats, it has the most games.",
+                      text: `The highest difference among the options with at least ${enough}, but others are tied with it: the page cannot tell them apart. Of the tied rows that no other clearly beats, it has the most games.`,
                   }
                 : {
                       label: place.mostPicked
                           ? "tied · most picked"
                           : "tied · more games",
-                      text: "Tied: the page cannot tell it from the row with the highest difference. Of the tied rows that no other clearly beats, it has the most games.",
+                      text: "Tied: the page cannot tell it from the option above the cutoff with the highest difference. Of the tied rows that no other clearly beats, it has the most games.",
                   };
         case "only_option":
             return {
-                label: "only row above the cutoff",
-                text: `The only row with at least ${enough}.`,
+                label: "only option above the cutoff",
+                text: `The only option with at least ${enough}.`,
             };
         case "no_row_above_floor":
             return {
                 label: "under the cutoff · most picked",
-                text: `No row has at least ${enough}, so none is compared. This is the most picked one.`,
+                text: `No option has at least ${enough}, so none is compared. This is the most picked one.`,
             };
         default:
             return { label: "in the build", text: "The build takes this row." };
@@ -366,8 +381,8 @@ function rowTags(
             label: "tied",
             title:
                 table.top === row.key
-                    ? "The highest difference among the rows with enough games, but the page cannot tell it from the other tied rows."
-                    : "The page cannot tell this row from the one with the highest difference: the gap between them is inside its margin.",
+                    ? "The highest difference among the options above the cutoff, but the page cannot tell it from the other tied rows."
+                    : "The page cannot tell this row from the option above the cutoff with the highest difference: the gap between them is inside its margin.",
         });
     }
     if (
@@ -383,7 +398,7 @@ function rowTags(
             label: cutoffLabel,
             title: row.low_sample
                 ? `Under ${formatLolmixCount(floors.floor)} games: the margin is wide.`
-                : `Picked in ${cutoffLabel} of these games, the minimum pick rate in Settings.`,
+                : `Picked in ${cutoffLabel} of these games, the minimum pick rate these tables were made with.`,
         });
     }
     for (const mark of row.marks) tags.push(markTag(mark, table.decision));
@@ -1040,9 +1055,10 @@ export function lolmixWinRowTitle(
     row: LolmixWinRow,
     baselineText: string,
     minute: number | undefined,
+    floors: LolmixWinFloors,
 ) {
     if (isUnplayed(row)) return `${name}: not played in these games`;
-    const share = formatLolmixWinShare(row.share);
+    const share = lolmixWinRowShare(row, floors);
     return [
         `${name}: ${(row.wr * 100).toFixed(2)}% win rate in ${formatLolmixCount(row.n)} games${share ? ` (${share} of the table)` : ""}`,
         `${exactWithMargin(row.diff, row.margin)} points ${baselineText}`,
@@ -1095,7 +1111,7 @@ export function lolmixWinTableModel(
             diff: unplayed ? undefined : lolmixWinNumber(row.diff, row.margin),
             wrText: unplayed ? undefined : formatLolmixWinRate(row.wr),
             gamesText: formatLolmixWinGames(row.n),
-            shareText: unplayed ? undefined : formatLolmixWinShare(row.share),
+            shareText: unplayed ? undefined : lolmixWinRowShare(row, ctx),
             underCutoff: isLolmixWinUnderCutoff(row),
             marked: row.marks.length > 0,
             picked: table.pick === row.key,
@@ -1111,6 +1127,7 @@ export function lolmixWinTableModel(
                 row,
                 baselineText,
                 row.minute,
+                ctx,
             ),
         };
     });
@@ -1380,8 +1397,7 @@ function runeOption(
                 ? lolmixWinNumber(row.diff, row.margin)
                 : undefined,
         gamesText: row ? formatLolmixWinGames(row.n) : undefined,
-        shareText:
-            row && !unplayed ? formatLolmixWinShare(row.share) : undefined,
+        shareText: row && !unplayed ? lolmixWinRowShare(row, ctx) : undefined,
         title: [
             row
                 ? lolmixWinRowTitle(
@@ -1389,6 +1405,7 @@ function runeOption(
                       row,
                       baselineText ?? "",
                       undefined,
+                      ctx,
                   )
                 : icon.name,
             ...notes,

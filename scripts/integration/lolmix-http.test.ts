@@ -449,7 +449,10 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     const rare: string[] = [];
     for (const table of tables.views.flatMap((view) => view.tables)) {
       for (const row of table.rows)
-        expect(row.low_share, table.decision).toBe((row.share ?? 0) < minShare);
+        // Not the share sent, which is rounded.
+        expect(row.low_share, `${table.decision} ${row.key}`).toBe(
+          row.n / table.games! < minShare,
+        );
       const pick = table.rows.find((row) => row.key === table.pick);
       if (pick && table.pick_reason !== "no_row_above_floor")
         expect(pick.low_share, table.decision).toBe(false);

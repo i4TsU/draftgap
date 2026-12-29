@@ -28,6 +28,7 @@ import {
     lolmixWinRowIdentity,
     lolmixWinRunes,
     lolmixWinShownBuild,
+    lolmixWinRowShare,
     lolmixWinStrip,
     lolmixWinStripBackground,
     lolmixWinTableFor,
@@ -388,15 +389,15 @@ describe("win-rate words", () => {
             "tied · most picked",
         );
         expect(lolmixWinPickReason("only_option", FLOORS, place)).toEqual({
-            label: "only row above the cutoff",
-            text: "The only row with at least 2,000 games and a 1% pick rate.",
+            label: "only option above the cutoff",
+            text: "The only option with at least 2,000 games and a 1% pick rate.",
         });
         // Without a minimum pick rate only the games are named.
         const gamesOnly = { floor: 500, minShare: 0 };
         expect(
             lolmixWinPickReason("no_row_above_floor", gamesOnly, place).text,
         ).toBe(
-            "No row has at least 500 games, so none is compared. This is the most picked one.",
+            "No option has at least 500 games, so none is compared. This is the most picked one.",
         );
         expect(label(undefined)).toBe("in the build");
     });
@@ -903,9 +904,19 @@ describe("win-rate table model", () => {
             {
                 kind: "low-sample",
                 label: "under 1%",
-                title: "Picked in under 1% of these games, the minimum pick rate in Settings.",
+                title: "Picked in under 1% of these games, the minimum pick rate these tables were made with.",
             },
         ]);
+        // A share that rounds up to the pick rate does not contradict the tag.
+        const share = (value: number, minShare: number) =>
+            lolmixWinRowShare(
+                { share: value, low_share: value < minShare },
+                { floor: 2000, minShare },
+            );
+        expect(share(0.04999, 0.05)).toBe("<5%");
+        expect(share(0.00496, 0.005)).toBe("<0.5%");
+        expect(share(0.0494, 0.05)).toBe("4.9%");
+        expect(share(0.05, 0.05)).toBe("5.0%");
         // It does not stretch the axis of the rows that are compared.
         expect(model.axis).toEqual(
             lolmixWinTableModel(input, ALL_VIEW, CTX).axis,

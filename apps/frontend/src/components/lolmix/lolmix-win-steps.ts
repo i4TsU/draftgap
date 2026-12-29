@@ -3,13 +3,13 @@ import type {
     LolmixWinDecision,
     LolmixWinRow,
     LolmixWinStep,
+    LolmixWinTable,
     LolmixWinTables,
     LolmixWinView,
 } from "../../api/lolmix-win-tables";
 import {
     LOLMIX_WIN_DECISION_LABEL,
     formatLolmixWinGames,
-    formatLolmixWinShare,
     isLolmixWinUnderCutoff,
     lolmixWinBaselineText,
     lolmixWinIcon,
@@ -17,6 +17,7 @@ import {
     lolmixWinCutoffLabel,
     lolmixWinPickReason,
     lolmixWinRowIdentity,
+    lolmixWinRowShare,
     lolmixWinRowTitle,
     lolmixWinStrip,
     lolmixWinTableId,
@@ -167,11 +168,11 @@ function stepOption(
         skills: SKILL_DECISIONS.includes(step.decision),
         diff: lolmixWinNumber(row.diff, row.margin),
         gamesText: formatLolmixWinGames(row.n),
-        shareText: formatLolmixWinShare(row.share),
+        shareText: lolmixWinRowShare(row, ctx),
         underCutoff: isLolmixWinUnderCutoff(row),
         ...marks,
         title: [
-            lolmixWinRowTitle(identity.name, row, baselineText, undefined),
+            lolmixWinRowTitle(identity.name, row, baselineText, undefined, ctx),
             marks.tied ? "tied with the row taken" : undefined,
             marks.mostPicked ? "most picked" : undefined,
             lolmixWinCutoffLabel(row, ctx),
@@ -235,6 +236,34 @@ function otherViews(
     });
 }
 
+// The rows of the table a step cannot take, for its strip: items the build
+// already has, and the table's own pick when the step takes another row. When
+// the server says that no option, or only the pick, is above the cutoff, the
+// other rows above it are none either: the game does not allow them here.
+function rowsWithoutOption(
+    step: LolmixWinStep,
+    table: LolmixWinTable,
+    earlier: readonly LolmixWinStep[],
+    held: boolean,
+) {
+    const alone =
+        step.pick_reason === "no_row_above_floor" ||
+        step.pick_reason === "only_option";
+    return new Set([
+        ...earlier.map((other) => other.pick.key),
+        ...(held && table.top ? [table.top] : []),
+        ...(alone
+            ? table.rows
+                  .filter(
+                      (row) =>
+                          !isLolmixWinUnderCutoff(row) &&
+                          row.key !== step.pick.key,
+                  )
+                  .map((row) => row.key)
+            : []),
+    ]);
+}
+
 export function lolmixWinSteps(
     block: LolmixWinTables,
     build: LolmixWinBuild | undefined,
@@ -283,12 +312,12 @@ export function lolmixWinSteps(
                       step.pick.key,
                       // Without a build no step knows the others.
                       build
-                          ? new Set([
-                                ...list
-                                    .slice(0, index)
-                                    .map((earlier) => earlier.pick.key),
-                                ...(held && table.top ? [table.top] : []),
-                            ])
+                          ? rowsWithoutOption(
+                                step,
+                                table,
+                                list.slice(0, index),
+                                held,
+                            )
                           : undefined,
                   )
                 : undefined,

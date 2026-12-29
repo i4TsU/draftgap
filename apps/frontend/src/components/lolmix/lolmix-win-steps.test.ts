@@ -264,6 +264,43 @@ describe("build steps", () => {
         ]);
     });
 
+    test("the strip leaves out rows the server says are no option here", () => {
+        // 2 is held. 8 and 9 are above the cutoff, but the game does not allow
+        // them beside it, which only the reason of the step tells.
+        const rows = [
+            row("8", 50000, 0.05),
+            row("9", 43000, 0.04),
+            row("3", 4000, 0.01, { share: 0.04, low_share: true }),
+            row("7", 3000, 0.02, { share: 0.03, low_share: true }),
+        ];
+        const ticks = (
+            pick: LolmixWinRow,
+            pick_reason: "no_row_above_floor" | "only_option",
+        ) => {
+            const build = {
+                ...BUILD,
+                steps: [
+                    ...BUILD.steps.slice(0, 3),
+                    { ...BUILD.steps[3]!, pick, pick_reason },
+                ],
+            };
+            const views = BLOCK.views.map((view) =>
+                view.key === "first_item:1"
+                    ? {
+                          ...view,
+                          tables: [table("item_3", rows, { top: "8" })],
+                      }
+                    : view,
+            );
+            return lolmixWinSteps({ ...BLOCK, views }, build, CTX)
+                .at(-1)!
+                .strip?.ticks.map((tick) => tick.key);
+        };
+        expect(ticks(rows[2]!, "no_row_above_floor")).toEqual(["3", "7"]);
+        // Nothing left to compare the pick with.
+        expect(ticks(rows[1]!, "only_option")).toBeUndefined();
+    });
+
     test("no row above the floor is a thin pick, not a finding", () => {
         expect(step("item_1")).toMatchObject({
             thin: true,
