@@ -3,7 +3,6 @@ import type {
     LolmixWinDecision,
     LolmixWinRow,
     LolmixWinStep,
-    LolmixWinTable,
     LolmixWinTables,
     LolmixWinView,
 } from "../../api/lolmix-win-tables";
@@ -236,34 +235,6 @@ function otherViews(
     });
 }
 
-// The rows of the table a step cannot take, for its strip: items the build
-// already has, and the table's own pick when the step takes another row. When
-// the server says that no option, or only the pick, is above the cutoff, the
-// other rows above it are none either: the game does not allow them here.
-function rowsWithoutOption(
-    step: LolmixWinStep,
-    table: LolmixWinTable,
-    earlier: readonly LolmixWinStep[],
-    held: boolean,
-) {
-    const alone =
-        step.pick_reason === "no_row_above_floor" ||
-        step.pick_reason === "only_option";
-    return new Set([
-        ...earlier.map((other) => other.pick.key),
-        ...(held && table.top ? [table.top] : []),
-        ...(alone
-            ? table.rows
-                  .filter(
-                      (row) =>
-                          !isLolmixWinUnderCutoff(row) &&
-                          row.key !== step.pick.key,
-                  )
-                  .map((row) => row.key)
-            : []),
-    ]);
-}
-
 export function lolmixWinSteps(
     block: LolmixWinTables,
     build: LolmixWinBuild | undefined,
@@ -310,15 +281,7 @@ export function lolmixWinSteps(
                 ? lolmixWinStrip(
                       table,
                       step.pick.key,
-                      // Without a build no step knows the others.
-                      build
-                          ? rowsWithoutOption(
-                                step,
-                                table,
-                                list.slice(0, index),
-                                held,
-                            )
-                          : undefined,
+                      new Set(step.unavailable),
                   )
                 : undefined,
             others: [

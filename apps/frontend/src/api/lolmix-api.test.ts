@@ -143,6 +143,21 @@ describe("roleToLolmixLane", () => {
 });
 
 describe("buildLolmixAnalyzeRequest", () => {
+    test("sends the minimum pick rate as it is set, also when it is off", () => {
+        for (const minShare of [0, 0.05]) {
+            const result = buildLolmixAnalyzeRequest({
+                minShare,
+                buildPick: { team: "ally", index: 0 },
+                allyTeam: [{ championKey: "157", role: Role.Middle }],
+                opponentTeam: [{ championKey: "122", role: Role.Top }],
+                allyTeamComp: new Map([[Role.Middle, "157"]]),
+                opponentTeamComp: new Map([[Role.Top, "122"]]),
+                dataset,
+            });
+            expect(result.ok && result.payload.min_share).toBe(minShare);
+        }
+    });
+
     test("constructs a server payload from locked DraftGap picks", () => {
         const result = buildLolmixAnalyzeRequest({
             minShare: 0.01,

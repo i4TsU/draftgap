@@ -100,6 +100,7 @@ const BUILD: LolmixWinBuild = {
             close: [],
             pick_reason: "wins_most",
             skipped: { key: "2", reason: "held", by: [] },
+            unavailable: ["2"],
         },
         {
             decision: "skill_order",
@@ -265,24 +266,25 @@ describe("build steps", () => {
     });
 
     test("the strip leaves out rows the server says are no option here", () => {
-        // 2 is held. 8 and 9 are above the cutoff, but the game does not allow
-        // them beside it, which only the reason of the step tells.
+        // 8 and 9 are not allowed beside an item of the build, on either side
+        // of the cutoff.
+        const pick = row("3", 4000, 0.01, { share: 0.04, low_share: true });
         const rows = [
-            row("8", 50000, 0.05),
-            row("9", 43000, 0.04),
-            row("3", 4000, 0.01, { share: 0.04, low_share: true }),
+            row("8", 89000, 0.05),
+            row("9", 4000, 0.04, { share: 0.04, low_share: true }),
             row("7", 3000, 0.02, { share: 0.03, low_share: true }),
+            pick,
         ];
-        const ticks = (
-            pick: LolmixWinRow,
-            pick_reason: "no_row_above_floor" | "only_option",
-        ) => {
+        const ticks = (unavailable: string[]) => {
+            const last: LolmixWinStep = {
+                ...BUILD.steps[3]!,
+                pick,
+                pick_reason: "no_row_above_floor",
+                unavailable,
+            };
             const build = {
                 ...BUILD,
-                steps: [
-                    ...BUILD.steps.slice(0, 3),
-                    { ...BUILD.steps[3]!, pick, pick_reason },
-                ],
+                steps: [...BUILD.steps.slice(0, 3), last],
             };
             const views = BLOCK.views.map((view) =>
                 view.key === "first_item:1"
@@ -296,9 +298,9 @@ describe("build steps", () => {
                 .at(-1)!
                 .strip?.ticks.map((tick) => tick.key);
         };
-        expect(ticks(rows[2]!, "no_row_above_floor")).toEqual(["3", "7"]);
+        expect(ticks(["8", "9"])).toEqual(["7", "3"]);
         // Nothing left to compare the pick with.
-        expect(ticks(rows[1]!, "only_option")).toBeUndefined();
+        expect(ticks(["8", "9", "7"])).toBeUndefined();
     });
 
     test("no row above the floor is a thin pick, not a finding", () => {

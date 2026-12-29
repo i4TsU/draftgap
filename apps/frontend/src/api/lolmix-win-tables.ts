@@ -158,6 +158,9 @@ export type LolmixWinStep = {
         // "excluded" only: the items of the build that exclude it.
         by: number[];
     };
+    // Rows of the step's table that are no option here: items the build has,
+    // and those the game does not allow beside them.
+    unavailable?: string[];
 };
 
 export type LolmixWinRunePage = {
@@ -440,6 +443,7 @@ function step(value: unknown): LolmixWinStep | undefined {
         most_picked: row(record.most_picked),
         pick_reason: pickReason(record.pick_reason),
         skipped: skipped(record.skipped),
+        unavailable: list(record.unavailable, str),
     };
 }
 

@@ -112,7 +112,7 @@ export const LolmixWinRunePage: Component<{
                     </span>
                 </Show>
                 <span class="ml-auto text-[11px] text-neutral-500">
-                    ring: in the build · =: tied · faded: under the cutoff
+                    ring: in the build · =: tied · faded numbers: under the cutoff
                 </span>
                 <Show when={props.runes.thinText}>
                     <span class="w-full text-[11px] text-neutral-300">

@@ -125,6 +125,7 @@ const block = {
                     most_picked: row("4645", -0.01),
                     pick_reason: "tied_most_games",
                     skipped: { key: "3100", reason: "excluded", by: [3078] },
+                    unavailable: ["3100", "3078"],
                 },
                 {
                     decision: "skill_order",
@@ -228,6 +229,7 @@ describe("parseLolmixWinTables", () => {
             reason: "excluded",
             by: [3078],
         });
+        expect(second.unavailable).toEqual(["3100", "3078"]);
         expect(skills.pick).toMatchObject({ key: "WEQ", ids: [] });
         expect(skills.skipped).toBeUndefined();
         expect(skills.most_picked).toBeUndefined();

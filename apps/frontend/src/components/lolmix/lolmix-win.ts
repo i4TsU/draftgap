@@ -194,14 +194,11 @@ export function lolmixWinRowShare(
     row: Pick<LolmixWinRow, "share" | "low_share">,
     { minShare }: LolmixWinFloors,
 ) {
+    const text = formatLolmixWinShare(row.share);
     // 4.996% would read "5.0%" beside "under 5%".
-    if (
-        row.low_share &&
-        Number(((row.share ?? 0) * 100).toFixed(1)) / 100 >= minShare
-    ) {
-        return `<${formatLolmixMinPickRate(minShare)}`;
-    }
-    return formatLolmixWinShare(row.share);
+    return row.low_share && text === formatLolmixWinShare(minShare)
+        ? `<${formatLolmixMinPickRate(minShare)}`
+        : text;
 }
 
 /** Which floor a row is under, in a word or two. Few games matter more. */

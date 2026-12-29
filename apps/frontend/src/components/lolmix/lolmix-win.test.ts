@@ -915,6 +915,7 @@ describe("win-rate table model", () => {
             );
         expect(share(0.04999, 0.05)).toBe("<5%");
         expect(share(0.00496, 0.005)).toBe("<0.5%");
+        expect(share(0.199, 0.2)).toBe("<20%");
         expect(share(0.0494, 0.05)).toBe("4.9%");
         expect(share(0.05, 0.05)).toBe("5.0%");
         // It does not stretch the axis of the rows that are compared.
