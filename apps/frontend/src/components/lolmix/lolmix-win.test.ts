@@ -372,6 +372,7 @@ describe("win-rate words", () => {
             at: Partial<typeof place> = {},
         ) => lolmixWinPickReason(reason, 2000, { ...place, ...at }).label;
         expect(label("wins_most")).toBe("wins most");
+        expect(label("wins_most_tied")).toBe("wins most · tied");
         // A tied pick says whether it is the highest of the tied rows.
         expect(label("tied_most_games", { highest: true })).toBe(
             "wins most · tied",
@@ -733,6 +734,17 @@ describe("win-rate table model", () => {
         expect(tags("8369")).toEqual(["tied:tied"]);
         expect(tags("9923")).toEqual(["most-picked:most picked"]);
         expect(tags("8010")).toEqual(["low-sample:low sample"]);
+    });
+
+    test("a pick on top of the rows it is tied with says so once", () => {
+        const model = lolmixWinTableModel(
+            { ...keystoneTable(), pick_reason: "wins_most_tied" },
+            ALL_VIEW,
+            CTX,
+        );
+        expect(model.rows[0]!.tags.map((tag) => tag.label)).toEqual([
+            "wins most · tied",
+        ]);
     });
 
     test("a tied row that is not the pick is tagged even when it is on top", () => {

@@ -38,6 +38,7 @@ export type LolmixWinDecision = (typeof DECISIONS)[number];
 
 const PICK_REASONS = [
     "wins_most",
+    "wins_most_tied",
     "tied_most_games",
     "only_option",
     "no_row_above_floor",

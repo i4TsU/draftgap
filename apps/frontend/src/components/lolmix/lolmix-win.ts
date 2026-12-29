@@ -182,6 +182,11 @@ export function lolmixWinPickReason(
                 label: "wins most",
                 text: `A clear gap: the highest difference among the rows with at least ${games} games, and its gap to every other one is outside the margin of that gap.`,
             };
+        case "wins_most_tied":
+            return {
+                label: "wins most · tied",
+                text: "The highest difference, but other rows are tied with it: the page cannot tell them apart.",
+            };
         case "tied_most_games":
             return place.highest
                 ? {
@@ -315,7 +320,11 @@ function rowTags(
     // The pick's own tag already says "tied".
     if (
         isTied(table, row.key) &&
-        !(picked && table.pick_reason === "tied_most_games")
+        !(
+            picked &&
+            (table.pick_reason === "wins_most_tied" ||
+                table.pick_reason === "tied_most_games")
+        )
     ) {
         tags.push({
             kind: "tied",

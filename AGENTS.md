@@ -226,10 +226,13 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - "Tied" beside a step's pick means tied with that pick (`close` of a step,
   `pick_ties` of a table). In a table it means tied with the highest row (the
   table's `close`), which can include a row that the pick clearly beats.
-- A tied pick says whether it has the highest difference ("wins most · tied")
-  or was taken over a higher row for its games ("tied · more games", "tied ·
-  most picked"). "most played" is not used beside "most picked": it named
-  another row and read as a contradiction.
+- The pick is the row with the highest difference, also when others are tied
+  with it ("wins most · tied"). The owner asked for the order and the picks to
+  follow the number shown and not its margin; that holds for the lobby section
+  too. Only a server set to break ties by games sends a pick that was taken
+  over a higher row for its games ("tied · more games", "tied · most picked").
+  "most played" is not used beside "most picked": it named another row and read
+  as a contradiction.
 - The ticks under a step's pick (`lolmixWinStrip`) are its table in one
   element: one tick per option at its difference, taller with more games.
   Marked rows and items the build already has are left out, and so are low
@@ -237,7 +240,7 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - The lobby section shows `LOLMIX_WIN_LOBBY_ROWS` options over all decisions and
   the rest behind one control. Those of the shown build with a shift of half a
   point or more (`LOLMIX_WIN_LOBBY_BUILD_SHIFT`) get a place first, then the
-  clearest shifts, whoever takes them. Within a decision the build's option
+  largest shifts, whoever takes them. Within a decision the build's option
   stands first.
 - Skill order and first levels can point at different skills. They are two
   separate tables, and the panel says so.

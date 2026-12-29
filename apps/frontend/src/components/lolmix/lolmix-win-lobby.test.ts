@@ -152,7 +152,7 @@ describe("against this lobby", () => {
         ).toBeUndefined();
     });
 
-    test("the build's option first, then the shifts furthest outside their margin", () => {
+    test("the build's option first, then the largest shifts, whatever their margin", () => {
         const rows = [
             row("1", { vs: [vs("top", 0.03, { margin: 0.029 })] }),
             row("2", { vs: [vs("top", 0.02)] }),
@@ -172,8 +172,8 @@ describe("against this lobby", () => {
         )!;
         expect(model.groups[0]!.rows.map((r) => r.key)).toEqual([
             "3",
-            "2",
             "1",
+            "2",
         ]);
         expect(model.groups[0]!.rows.map((r) => r.inBuild)).toEqual([
             true,
@@ -206,7 +206,7 @@ describe("against this lobby", () => {
         expect(groups(["keystone"])).toBeUndefined();
     });
 
-    test("only the clearest rows come first, the build's among them", () => {
+    test("only the largest shifts come first, the build's among them", () => {
         const rows = Array.from({ length: LOLMIX_WIN_LOBBY_ROWS + 3 }, (_, i) =>
             row(String(i + 1), { vs: [vs("top", 0.05 - i * 0.003)] }),
         );
@@ -233,7 +233,7 @@ describe("against this lobby", () => {
         const first = model.groups[0]!.rows.filter((r) => r.first);
         expect(first).toHaveLength(LOLMIX_WIN_LOBBY_ROWS);
         // A shift of half a point counts for the build, a smaller one does not
-        // push a clear one out.
+        // push a larger one out.
         expect(first.map((r) => r.key)).toContain("90");
         expect(first.map((r) => r.key)).not.toContain("91");
         expect(model.moreCount).toBe(5);
