@@ -32,6 +32,7 @@ import {
     lolmixPlaceholder,
     sameLolmixLockedTeam,
 } from "../components/lolmix/lolmix-refresh";
+import { normalizeLolmixMinPickRate } from "../components/lolmix/lolmix-display";
 import {
     lolmixRunePageScope,
     lolmixRuneVariantSelectionAfter,
@@ -136,6 +137,7 @@ export function createLolmixContext() {
             opponentTeamComp: lockedOpponentTeamComp(),
             dataset: dataset(),
             useCache: config.lolmixUseCache,
+            minShare: normalizeLolmixMinPickRate(config.lolmixPickRateFloor),
         }),
     );
 

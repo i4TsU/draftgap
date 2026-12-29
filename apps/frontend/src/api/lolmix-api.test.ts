@@ -145,6 +145,7 @@ describe("roleToLolmixLane", () => {
 describe("buildLolmixAnalyzeRequest", () => {
     test("constructs a server payload from locked DraftGap picks", () => {
         const result = buildLolmixAnalyzeRequest({
+            minShare: 0.01,
             buildPick: { team: "ally", index: 0 },
             allyTeam: [
                 { championKey: "157", role: Role.Middle },
@@ -183,6 +184,7 @@ describe("buildLolmixAnalyzeRequest", () => {
             top_n: LOLMIX_DEFAULT_TOP_N,
             sections: [...LOLMIX_REQUEST_SECTIONS],
             use_cache: true,
+            min_share: 0.01,
         });
     });
 
@@ -217,6 +219,7 @@ describe("buildLolmixAnalyzeRequest", () => {
 
     test("does not request builds for a hovered champion", () => {
         const result = buildLolmixAnalyzeRequest({
+            minShare: 0.01,
             buildPick: { team: "ally", index: 0 },
             allyTeam: [
                 { championKey: "157", role: Role.Middle, hover: true },
@@ -245,6 +248,7 @@ describe("buildLolmixAnalyzeRequest", () => {
     test("sends the same request while an enemy clicks through champions", () => {
         const request = (clicked: string) =>
             buildLolmixAnalyzeRequest({
+                minShare: 0.01,
                 buildPick: { team: "ally", index: 0 },
                 allyTeam: lolmixLockedTeam(
                     [{ championKey: "157", role: Role.Middle, hover: false }],
@@ -273,6 +277,7 @@ describe("buildLolmixAnalyzeRequest", () => {
 
     test("does not send hover-only opponent champions", () => {
         const result = buildLolmixAnalyzeRequest({
+            minShare: 0.01,
             buildPick: { team: "ally", index: 0 },
             allyTeam: [
                 { championKey: "157", role: Role.Middle },
@@ -300,6 +305,7 @@ describe("buildLolmixAnalyzeRequest", () => {
 
     test("reports incomplete selected draft state before fetching", () => {
         const result = buildLolmixAnalyzeRequest({
+            minShare: 0.01,
             buildPick: { team: "ally", index: 0 },
             allyTeam: [
                 { championKey: "157", role: undefined },
@@ -339,6 +345,7 @@ describe("fetchLolmixRecommendations", () => {
                 top_n: LOLMIX_DEFAULT_TOP_N,
                 sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
                 use_cache: true,
+                min_share: 0.01,
             },
             async () => {
                 throw new TypeError("Failed to fetch");
@@ -361,6 +368,7 @@ describe("fetchLolmixRecommendations", () => {
             top_n: LOLMIX_DEFAULT_TOP_N,
             sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
             use_cache: true,
+            min_share: 0.01,
         };
         const never = new Promise<never>(() => {});
         const hangingBody = () => {
@@ -415,6 +423,7 @@ describe("fetchLolmixRecommendations", () => {
                 top_n: LOLMIX_DEFAULT_TOP_N,
                 sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
                 use_cache: true,
+                min_share: 0.01,
             },
             async () =>
                 new Response(JSON.stringify(minimalResponse), {
@@ -446,6 +455,7 @@ describe("fetchLolmixRecommendations", () => {
                 top_n: LOLMIX_DEFAULT_TOP_N,
                 sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
                 use_cache: true,
+                min_share: 0.01,
             },
             async () =>
                 new Response(

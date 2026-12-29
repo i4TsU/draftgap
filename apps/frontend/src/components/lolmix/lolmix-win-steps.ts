@@ -10,9 +10,11 @@ import {
     LOLMIX_WIN_DECISION_LABEL,
     formatLolmixWinGames,
     formatLolmixWinShare,
+    isLolmixWinUnderCutoff,
     lolmixWinBaselineText,
     lolmixWinIcon,
     lolmixWinNumber,
+    lolmixWinCutoffLabel,
     lolmixWinPickReason,
     lolmixWinRowIdentity,
     lolmixWinRowTitle,
@@ -35,8 +37,8 @@ import {
 //
 // The rules:
 //  - The pick's reason says why it is taken. The pick of a table without one row
-//    above the games floor is only the most picked row of few games; it is
-//    `thin` and drawn quiet.
+//    above the cutoff is only the most picked of its rows; it is `thin` and
+//    drawn quiet.
 //  - A step whose numbers come from a first-item page says so (`mixedText`),
 //    because that page mixes all keystones.
 //  - Skill order and first levels are two separate tables. The second one
@@ -53,7 +55,7 @@ export type LolmixWinStepOption = {
     diff: LolmixWinNumber;
     gamesText: string;
     shareText: string | undefined;
-    lowSample: boolean;
+    underCutoff: boolean;
     tied: boolean;
     mostPicked: boolean;
     title: string;
@@ -67,7 +69,7 @@ export type LolmixWinStepModel = {
     // The disclosure key of its full table.
     tableId: string;
     pick: LolmixWinStepOption;
-    // No row above the games floor: the most picked of few games.
+    // No row above the cutoff: only the most picked one.
     thin: boolean;
     // Why the pick is taken: "wins most", "tied · more games", with
     // "most picked" when it is that of the whole table.
@@ -166,13 +168,13 @@ function stepOption(
         diff: lolmixWinNumber(row.diff, row.margin),
         gamesText: formatLolmixWinGames(row.n),
         shareText: formatLolmixWinShare(row.share),
-        lowSample: row.low_sample,
+        underCutoff: isLolmixWinUnderCutoff(row),
         ...marks,
         title: [
             lolmixWinRowTitle(identity.name, row, baselineText, undefined),
             marks.tied ? "tied with the row taken" : undefined,
             marks.mostPicked ? "most picked" : undefined,
-            row.low_sample ? "low sample" : undefined,
+            lolmixWinCutoffLabel(row, ctx),
         ]
             .filter(Boolean)
             .join(" · "),
@@ -198,7 +200,7 @@ function reasonOf(
     held: boolean,
     ctx: LolmixWinContext,
 ) {
-    const { label, text } = lolmixWinPickReason(step.pick_reason, ctx.floor, {
+    const { label, text } = lolmixWinPickReason(step.pick_reason, ctx, {
         highest: step.close.every((row) => row.diff <= step.pick.diff),
         mostPicked,
     });

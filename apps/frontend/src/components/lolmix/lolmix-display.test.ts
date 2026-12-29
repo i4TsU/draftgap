@@ -727,6 +727,9 @@ describe("minimum pick rate filter for the detail lists", () => {
         expect(normalizeLolmixMinPickRate("0.05")).toBe(
             LOLMIX_DEFAULT_MIN_PICK_RATE,
         );
+        expect(normalizeLolmixMinPickRate(5)).toBe(
+            LOLMIX_DEFAULT_MIN_PICK_RATE,
+        );
         expect(normalizeLolmixMinPickRate(0)).toBe(0);
         expect(normalizeLolmixMinPickRate(0.02)).toBe(0.02);
     });

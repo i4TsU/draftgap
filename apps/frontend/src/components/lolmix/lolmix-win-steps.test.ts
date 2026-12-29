@@ -24,6 +24,7 @@ const CTX: LolmixWinContext = {
     enemies: [],
     championName: "Shaco",
     floor: 2000,
+    minShare: 0.01,
 };
 
 function row(
@@ -41,6 +42,7 @@ function row(
         share: 0.1,
         margin: 0.003,
         low_sample: n < 2000,
+        low_share: false,
         marks: [],
         ...extra,
     };
@@ -67,6 +69,7 @@ const BUILD: LolmixWinBuild = {
     keystone_id: 8229,
     view: "keystone:8229",
     low_sample: false,
+    low_share: false,
     steps: [
         {
             decision: "boots",
@@ -264,7 +267,7 @@ describe("build steps", () => {
     test("no row above the floor is a thin pick, not a finding", () => {
         expect(step("item_1")).toMatchObject({
             thin: true,
-            reason: { text: "low sample · most picked" },
+            reason: { text: "under the cutoff · most picked" },
         });
         expect(step("item_2").thin).toBe(false);
     });

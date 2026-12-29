@@ -101,6 +101,15 @@ warning with `slot` `"keystone"` or `"first_item"` and the rune or item in
 parsed block with the raw one value by value, so a key added on the Python side
 fails it until the parser reads the key.
 
+The request carries the user's minimum pick rate as `min_share`, a fraction from
+0 to 1 (Settings, `lolmixPickRateFloor`, 1% by default, 0 is off). LoLMix holds
+every table to it beside its games floor: a row under either one is flagged
+(`low_share`, `low_sample`), stays in its table and is the pick only when no
+other row is above both. It also decides which filter pages are fetched, so a
+changed setting is a new request; the pages already in LoLMix's cache are
+reused. The block repeats the value as `min_share`, and the panel takes its
+wording from there.
+
 ### How long a request may take
 
 The app gives up on a request after `LOLMIX_REQUEST_TIMEOUT_MS` (20 seconds,
@@ -148,7 +157,7 @@ panel does not show them.
 - behind every rune row and step, the full table of that decision, and for a
   step the same decision in the keystone's view and in the `all` view;
 - "Against this lobby": options of the `all` view with a notable shift that is
-  not low sample; in champ select only those set before the game
+  not under the cutoff; in champ select only those set before the game
   (`LOLMIX_PREGAME_DECISIONS`). Absent when there is none;
 - one line per kind of filter page that failed (`pages.failed` with the text of
   its warning) and for the notes a reader needs. Warnings about filter pages

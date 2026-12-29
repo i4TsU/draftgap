@@ -17,6 +17,7 @@ import type {
 import {
     formatLolmixCompactCount,
     formatLolmixCount,
+    formatLolmixMinPickRate,
     lolmixLaneLabel,
     lolmixScoreClass,
 } from "./lolmix-display";
@@ -41,11 +42,11 @@ import {
 //    when it is outside its margin; inside, it stays neutral.
 //  - Games and share go with every difference, at every size.
 //  - Rows keep the server's order (highest difference first). Rows under the
-//    games floor are marked `lowSample`; three or more of them fold behind
-//    one control (`tail`).
+//    cutoff, which is a number of games and a pick rate, are marked
+//    `underCutoff`; three or more of them fold behind one control (`tail`).
 //  - The words are fixed: "wins most", "tied", "most picked", "low sample",
-//    "bought when ahead". They say what the pages show, never that an option
-//    is why games were won.
+//    "under 1%", "bought when ahead". They say what the pages show, never that
+//    an option is why games were won.
 
 // --- numbers -----------------------------------------------------------------
 
@@ -165,6 +166,40 @@ export type LolmixWinPickPlace = {
     mostPicked: boolean;
 };
 
+// The two floors of a table. A row under either one is under the cutoff: it is
+// never top, tied or the pick.
+export type LolmixWinFloors = {
+    // Rows with fewer games are low sample.
+    floor: number;
+    // Rows with a smaller share of the table's games are rarely picked; 0 is off.
+    minShare: number;
+};
+
+/** "2,000 games and a 1% pick rate": what a row needs to be compared. */
+function cutoffText({ floor, minShare }: LolmixWinFloors, word: "and" | "or") {
+    const games = `${formatLolmixCount(floor)} games`;
+    return minShare > 0
+        ? `${games} ${word} a ${formatLolmixMinPickRate(minShare)} pick rate`
+        : games;
+}
+
+export function isLolmixWinUnderCutoff(
+    row: Pick<LolmixWinRow, "low_sample" | "low_share">,
+) {
+    return row.low_sample || row.low_share;
+}
+
+/** Which floor a row is under, in a word or two. Few games matter more. */
+export function lolmixWinCutoffLabel(
+    row: Pick<LolmixWinRow, "low_sample" | "low_share">,
+    { minShare }: LolmixWinFloors,
+) {
+    if (row.low_sample) return "low sample";
+    return row.low_share
+        ? `under ${formatLolmixMinPickRate(minShare)}`
+        : undefined;
+}
+
 /**
  * Why a build takes its pick, as a tag and as a sentence. A tied pick says
  * whether it also has the highest difference: "wins most · tied" is another
@@ -172,15 +207,15 @@ export type LolmixWinPickPlace = {
  */
 export function lolmixWinPickReason(
     reason: LolmixWinPickReason | undefined,
-    floor: number,
+    floors: LolmixWinFloors,
     place: LolmixWinPickPlace,
 ) {
-    const games = formatLolmixCount(floor);
+    const enough = cutoffText(floors, "and");
     switch (reason) {
         case "wins_most":
             return {
                 label: "wins most",
-                text: `A clear gap: the highest difference among the rows with at least ${games} games, and its gap to every other one is outside the margin of that gap.`,
+                text: `A clear gap: the highest difference among the rows with at least ${enough}, and its gap to every other one is outside the margin of that gap.`,
             };
         case "wins_most_tied":
             return {
@@ -201,13 +236,13 @@ export function lolmixWinPickReason(
                   };
         case "only_option":
             return {
-                label: `only row over ${games} games`,
-                text: `The only row with at least ${games} games.`,
+                label: "only row above the cutoff",
+                text: `The only row with at least ${enough}.`,
             };
         case "no_row_above_floor":
             return {
-                label: "low sample · most picked",
-                text: `No row has ${games} games, so none is compared. This is the most picked one.`,
+                label: "under the cutoff · most picked",
+                text: `No row has at least ${enough}, so none is compared. This is the most picked one.`,
             };
         default:
             return { label: "in the build", text: "The build takes this row." };
@@ -218,14 +253,14 @@ export function lolmixWinPickReason(
  * The tag of a table's own pick. It does not say that a build takes the row: a
  * table is also opened to compare with, or without any build. The table behind
  * a step adds that (lolmixWinTableOfStep). The most picked row of a table
- * without one row above the floor is no finding, so it gets the low-sample tag.
+ * without one row above the cutoff is no finding, so it gets the low-sample tag.
  */
 function pickTag(
     reason: LolmixWinPickReason | undefined,
-    floor: number,
+    floors: LolmixWinFloors,
     place: LolmixWinPickPlace,
 ): LolmixWinTag {
-    const words = lolmixWinPickReason(reason, floor, place);
+    const words = lolmixWinPickReason(reason, floors, place);
     return {
         kind: reason === "no_row_above_floor" ? "low-sample" : "pick",
         label: words.label,
@@ -307,14 +342,14 @@ function pickPlace(table: LolmixWinTable): LolmixWinPickPlace {
 function rowTags(
     table: LolmixWinTable,
     row: LolmixWinRow,
-    floor: number,
+    floors: LolmixWinFloors,
 ): LolmixWinTag[] {
     const tags: LolmixWinTag[] = [];
     const picked = table.pick === row.key;
     if (picked) {
-        const tag = pickTag(table.pick_reason, floor, pickPlace(table));
+        const tag = pickTag(table.pick_reason, floors, pickPlace(table));
         tags.push(tag);
-        // Its tag says all there is: few games, and the most picked.
+        // Its tag says all there is: under the cutoff, and the most picked.
         if (table.pick_reason === "no_row_above_floor") return tags;
     }
     // The pick's own tag already says "tied".
@@ -341,11 +376,14 @@ function rowTags(
     ) {
         tags.push(MOST_PICKED_TAG);
     }
-    if (row.low_sample) {
+    const cutoffLabel = lolmixWinCutoffLabel(row, floors);
+    if (cutoffLabel) {
         tags.push({
             kind: "low-sample",
-            label: "low sample",
-            title: `Under ${formatLolmixCount(floor)} games: the margin is wide.`,
+            label: cutoffLabel,
+            title: row.low_sample
+                ? `Under ${formatLolmixCount(floors.floor)} games: the margin is wide.`
+                : `Picked in ${cutoffLabel} of these games, the minimum pick rate in Settings.`,
         });
     }
     for (const mark of row.marks) tags.push(markTag(mark, table.decision));
@@ -377,12 +415,10 @@ export type LolmixWinIcon =
     | { kind: "skill"; slot: SkillSlot; name: string; level?: number };
 
 // What every model here needs besides the block.
-export type LolmixWinContext = {
+export type LolmixWinContext = LolmixWinFloors & {
     dataset: Dataset | undefined;
     enemies: readonly LolmixResponseEnemy[];
     championName: string;
-    // Rows with fewer games are low sample.
-    floor: number;
 };
 
 export function lolmixWinContext(
@@ -397,6 +433,7 @@ export function lolmixWinContext(
         enemies: data.enemies,
         championName: data.champion_name,
         floor: data.win_tables?.low_sample_games ?? LOLMIX_WIN_DEFAULT_FLOOR,
+        minShare: data.win_tables?.min_share ?? 0,
     };
 }
 
@@ -699,8 +736,8 @@ export type LolmixWinStrip = {
 const STRIP_MIN_HEIGHT = 0.3;
 
 /**
- * The strip of a table: the options with enough games (all options when none
- * has), and the pick. Undefined when there is nothing to compare it with.
+ * The strip of a table: the options above the cutoff (all options when none
+ * is), and the pick. Undefined when there is nothing to compare it with.
  */
 export function lolmixWinStrip(
     table: LolmixWinTable,
@@ -711,9 +748,9 @@ export function lolmixWinStrip(
     const options = table.rows.filter(
         (row) => row.marks.length === 0 && !without.has(row.key),
     );
-    const enough = options.some((row) => !row.low_sample);
+    const enough = options.some((row) => !isLolmixWinUnderCutoff(row));
     const rows = options.filter(
-        (row) => !enough || !row.low_sample || row.key === pickKey,
+        (row) => !enough || !isLolmixWinUnderCutoff(row) || row.key === pickKey,
     );
     const pick = rows.find((row) => row.key === pickKey);
     if (!pick || rows.length < 2) return;
@@ -944,7 +981,8 @@ export type LolmixWinRowModel = {
     gamesText: string;
     // "17.6%"; undefined when the server sent no share.
     shareText: string | undefined;
-    lowSample: boolean;
+    // Too few games, or picked too rarely.
+    underCutoff: boolean;
     // No option of this decision ("no boots", "bought when ahead").
     marked: boolean;
     picked: boolean;
@@ -987,10 +1025,10 @@ export type LolmixWinTableModel = {
     cutText: string | undefined;
 };
 
-// A row folds into the tail when it is low sample and has no tag of its own
-// (pick, tied, most picked) and selects no build, and only when at least LOLMIX_WIN_TAIL_MIN_ROWS
-// rows would fold. A keystone table has seventeen rows and often ten of them
-// are below the floor; with one or two such rows they stay in view, dimmed.
+// A row folds into the tail when it is under the cutoff, has no tag of its own
+// (pick, tied, most picked) and selects no build, and only when at least
+// LOLMIX_WIN_TAIL_MIN_ROWS rows would fold. A keystone table has seventeen rows and often ten of them
+// are under the cutoff; with one or two such rows they stay in view, dimmed.
 export const LOLMIX_WIN_TAIL_MIN_ROWS = 3;
 
 export function lolmixWinTableId(viewKey: string, decision: string) {
@@ -1029,7 +1067,7 @@ export function lolmixWinTableModel(
         table.rows.map((row) => ({
             diff: row.diff,
             margin: row.margin,
-            scale: !row.low_sample && row.marks.length === 0,
+            scale: !isLolmixWinUnderCutoff(row) && row.marks.length === 0,
         })),
     );
     const inView = new Set(
@@ -1042,7 +1080,7 @@ export function lolmixWinTableModel(
         ].filter((key): key is string => key !== undefined),
     );
     const inTail = (row: LolmixWinRow) =>
-        row.low_sample && !inView.has(row.key);
+        isLolmixWinUnderCutoff(row) && !inView.has(row.key);
     const tailCount = table.rows.filter(inTail).length;
     const folds = tailCount >= LOLMIX_WIN_TAIL_MIN_ROWS;
 
@@ -1058,10 +1096,10 @@ export function lolmixWinTableModel(
             wrText: unplayed ? undefined : formatLolmixWinRate(row.wr),
             gamesText: formatLolmixWinGames(row.n),
             shareText: unplayed ? undefined : formatLolmixWinShare(row.share),
-            lowSample: row.low_sample,
+            underCutoff: isLolmixWinUnderCutoff(row),
             marked: row.marks.length > 0,
             picked: table.pick === row.key,
-            tags: rowTags(table, row, ctx.floor),
+            tags: rowTags(table, row, ctx),
             axis: unplayed
                 ? undefined
                 : lolmixWinAxisMark(axis, row.diff, row.margin),
@@ -1094,7 +1132,7 @@ export function lolmixWinTableModel(
         axis,
         tailCount: folds ? tailCount : 0,
         tailLabel: folds
-            ? `${tailCount} more with under ${formatLolmixCount(ctx.floor)} games`
+            ? `${tailCount} more with under ${cutoffText(ctx, "or")}`
             : undefined,
         cutText:
             table.rows_cut > 0
@@ -1245,7 +1283,7 @@ export type LolmixWinRuneOption = {
     picked: boolean;
     // The page cannot tell it from the highest row (and it is not the pick).
     tied: boolean;
-    lowSample: boolean;
+    underCutoff: boolean;
     // Undefined when the table has no row for it.
     diff: LolmixWinNumber | undefined;
     gamesText: string | undefined;
@@ -1264,7 +1302,7 @@ export type LolmixWinRuneRow = {
     options: LolmixWinRuneOption[];
     // One sentence: why the build takes its pick in this row's table.
     title: string | undefined;
-    // No option of its table has enough games to compare.
+    // No option of its table is above the cutoff.
     thin: boolean;
 };
 
@@ -1280,8 +1318,8 @@ export type LolmixWinRunes = {
     // "each option against Arcane Comet games (53.4%), the secondary runes
     // apart": they have a baseline of their own, in `secondary`.
     baselineText: string | undefined;
-    // "low sample: every option here has ...": said once for a page that is faded
-    // from top to bottom.
+    // "under the cutoff: every option here has ...": said once for a page that
+    // is faded from top to bottom.
     thinText: string | undefined;
     primary: LolmixWinRuneTree & {
         // Icons only: the keystone table has their numbers.
@@ -1328,7 +1366,7 @@ function runeOption(
         picked ? "in this build" : undefined,
         tied ? "tied" : undefined,
         row && table?.most_picked === row.key ? "most picked" : undefined,
-        row?.low_sample && !unplayed ? "low sample" : undefined,
+        row && !unplayed ? lolmixWinCutoffLabel(row, ctx) : undefined,
     ].filter(Boolean);
     return {
         id,
@@ -1336,7 +1374,7 @@ function runeOption(
         icon: "src" in icon ? icon.src : undefined,
         picked,
         tied,
-        lowSample: row?.low_sample ?? false,
+        underCutoff: !!row && isLolmixWinUnderCutoff(row),
         diff:
             row && !unplayed
                 ? lolmixWinNumber(row.diff, row.margin)
@@ -1390,7 +1428,7 @@ function runeRow(input: {
             ),
         ),
         title: table
-            ? `${LOLMIX_WIN_DECISION_LABEL[table.decision]}, ${baselineText}. ${lolmixWinPickReason(table.pick_reason, ctx.floor, pickPlace(table)).text}`
+            ? `${LOLMIX_WIN_DECISION_LABEL[table.decision]}, ${baselineText}. ${lolmixWinPickReason(table.pick_reason, ctx, pickPlace(table)).text}`
             : undefined,
         thin: table?.pick_reason === "no_row_above_floor",
     };
@@ -1543,7 +1581,7 @@ export function lolmixWinRunes(
             : undefined,
         thinText:
             tableRows.length > 0 && tableRows.every((row) => row.thin)
-                ? `low sample: every option here has under ${formatLolmixCount(ctx.floor)} games`
+                ? `under the cutoff: every option here has under ${cutoffText(ctx, "or")}`
                 : undefined,
         primary: {
             ...treeOf(primaryTreeId, ctx),

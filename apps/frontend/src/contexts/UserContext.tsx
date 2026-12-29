@@ -38,7 +38,7 @@ const DEFAULT_CONFIG: DraftGapConfig = {
     lolmixServerHost: LOLMIX_DEFAULT_HOST,
     lolmixServerPort: LOLMIX_DEFAULT_PORT,
     lolmixUseCache: true,
-    lolmixMinPickRate: LOLMIX_DEFAULT_MIN_PICK_RATE,
+    lolmixPickRateFloor: LOLMIX_DEFAULT_MIN_PICK_RATE,
 };
 
 const FAVOURITE_PICKS_KEY = "draftgap-favourite-picks";

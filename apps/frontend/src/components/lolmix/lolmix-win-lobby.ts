@@ -4,9 +4,11 @@ import type {
     LolmixWinTableRow,
     LolmixWinTables,
 } from "../../api/lolmix-win-tables";
+import { formatLolmixCount, formatLolmixMinPickRate } from "./lolmix-display";
 import {
     LOLMIX_WIN_DECISION_LABEL,
     formatLolmixWinGames,
+    isLolmixWinUnderCutoff,
     lolmixWinLobby,
     lolmixWinRowIdentity,
     lolmixWinView,
@@ -21,9 +23,9 @@ import {
 // or item.
 //
 // Listed: a shift the server calls notable (outside its margin) that rests on
-// enough games and does not round to nothing, on a row that is an option. An
-// average counts as low sample when every shift in it does. Everything else is
-// left to the full table over all games.
+// enough games and does not round to nothing, on a row that is an option and
+// above the cutoff. An average counts as low sample when every shift in it does.
+// Everything else is left to the full table over all games.
 
 // Rows the section shows before "more", over all groups. A lobby can move
 // twenty options; the largest few are the finding, the rest is reference.
@@ -157,7 +159,7 @@ export function lolmixWinLobbySection(
             const rows = table.rows
                 .filter(
                     (row) =>
-                        !row.low_sample &&
+                        !isLolmixWinUnderCutoff(row) &&
                         row.marks.length === 0 &&
                         (row.lobby?.notable ||
                             row.vs.some((entry) => entry.notable)),
@@ -215,6 +217,6 @@ export function lolmixWinLobbySection(
             group.rows.some((row) => row.inBuild),
         ),
         sourceText: `all ${ctx.championName} games, keystones mixed · the shift compares games against that enemy with ${ctx.championName}'s other games`,
-        title: "Shifts outside their 95% margin, on at least the low-sample number of games. Many are compared, so a few of them lie outside their margin by chance.",
+        title: `Shifts outside their 95% margin, on at least ${formatLolmixCount(ctx.floor)} games${ctx.minShare > 0 ? `, of options with at least a ${formatLolmixMinPickRate(ctx.minShare)} pick rate` : ""}. Many are compared, so a few of them lie outside their margin by chance.`,
     };
 }

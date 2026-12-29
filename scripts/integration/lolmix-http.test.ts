@@ -96,6 +96,7 @@ const dataset = {
 } as Dataset;
 const pick = (championKey: string, role: Role) => ({ championKey, role });
 const request = buildLolmixAnalyzeRequest({
+  minShare: 0.01,
   buildPick: { team: "ally", index: 0 },
   allyTeam: [pick("157", Role.Middle)],
   opponentTeam: [
@@ -440,6 +441,31 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     expect(rest).toEqual(before);
   });
 
+  test("the minimum pick rate of the request decides what can be a pick", async () => {
+    const minShare = 0.2;
+    const raw = await postRaw({ ...newClientPayload, min_share: minShare });
+    const tables = parseLolmixResponse(raw)!.win_tables!;
+    expect(tables.min_share).toBe(minShare);
+    const rare: string[] = [];
+    for (const table of tables.views.flatMap((view) => view.tables)) {
+      for (const row of table.rows)
+        expect(row.low_share, table.decision).toBe((row.share ?? 0) < minShare);
+      const pick = table.rows.find((row) => row.key === table.pick);
+      if (pick && table.pick_reason !== "no_row_above_floor")
+        expect(pick.low_share, table.decision).toBe(false);
+      rare.push(...table.rows.filter((r) => r.low_share).map((r) => r.key));
+    }
+    expect(rare.length).toBeGreaterThan(0);
+
+    const endpoint = lolmixAnalyzeEndpoint(server.host, server.port)!;
+    const refused = await fetch(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ ...newClientPayload, min_share: 2 }),
+      headers: { "Content-Type": "application/json" },
+    });
+    expect(refused.status).toBe(400);
+  });
+
   test("a later item slot lists the row a build takes and says why it is not the table's", async () => {
     const raw = await postRaw(newClientPayload);
     const tables = parseLolmixResponse(raw)!.win_tables!;
@@ -449,6 +475,7 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
       enemies: [],
       championName: "",
       floor: 2000,
+      minShare: 0.01,
     };
     const behind = (decision: LolmixWinDecision) => {
       const step = build!.steps.find((item) => item.decision === decision)!;
@@ -490,6 +517,7 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
 
   test("a support's block has its quest item, and the parser reads all of it", async () => {
     const support = buildLolmixAnalyzeRequest({
+      minShare: 0.01,
       buildPick: { team: "ally", index: 0 },
       allyTeam: [pick("157", Role.Support)],
       opponentTeam: [pick("122", Role.Top), pick("238", Role.Middle)],

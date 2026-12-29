@@ -266,18 +266,20 @@ export default function SettingsDialog() {
                         />
                     </div>
                     <div class="flex flex-col gap-1">
-                        <span class="text-lg uppercase">
-                            Minimum pick rate in detail lists
+                        <span class="text-lg uppercase">Minimum pick rate</span>
+                        <span class="text-sm text-neutral-400">
+                            Build options picked less often than this are faded,
+                            and recommended only when there is nothing else.
                         </span>
                         <ButtonGroup
                             options={lolmixMinPickRateOptions}
                             selected={normalizeLolmixMinPickRate(
-                                config.lolmixMinPickRate,
+                                config.lolmixPickRateFloor,
                             )}
                             size="sm"
                             onChange={(value: number) =>
                                 setConfig({
-                                    lolmixMinPickRate: value,
+                                    lolmixPickRateFloor: value,
                                 })
                             }
                         />

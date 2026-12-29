@@ -19,7 +19,7 @@ import {
 // two is said where it applies.
 //
 // A ring marks what the build takes. "=" marks an option the page cannot tell
-// from the highest one of its row. Options under the games floor are dimmed.
+// from the highest one of its row. Options under the cutoff are dimmed.
 // The keystone row has icons only: its numbers are in the keystone table.
 // Every row opens the full table of its decision (`renderTable`), which mounts
 // only while open.
@@ -112,7 +112,7 @@ export const LolmixWinRunePage: Component<{
                     </span>
                 </Show>
                 <span class="ml-auto text-[11px] text-neutral-500">
-                    ring: in the build · =: tied · faded: low sample
+                    ring: in the build · =: tied · faded: under the cutoff
                 </span>
                 <Show when={props.runes.thinText}>
                     <span class="w-full text-[11px] text-neutral-300">
@@ -309,7 +309,7 @@ const Option: Component<{
     <span
         class={cn(
             "relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 leading-none @min-[40rem]/runes:gap-y-1",
-            props.option.lowSample && "opacity-70",
+            props.option.underCutoff && "opacity-70",
         )}
         title={props.option.title}
     >
@@ -370,7 +370,7 @@ const OptionIcon: Component<{
                 ? "ring-2 ring-offset-1 ring-offset-neutral-900"
                 : props.quiet
                   ? "opacity-40 grayscale"
-                  : props.option.lowSample
+                  : props.option.underCutoff
                     ? "opacity-50"
                     : "opacity-75",
         )}

@@ -30,7 +30,7 @@ import { lolmixWinTableOfStep } from "./lolmix-win-steps";
 // never dropped; the win rate column and the wide axis need room (`width`)
 // (LolmixWinTableModel carries every number in the row's title as well).
 //
-// Rows under the games floor and rows that are no option are dimmed and
+// Rows under the cutoff and rows that are no option are dimmed and
 // tagged. A long tail folds behind one control. A row the lobby moves shows
 // the shift in a few characters, and the per-enemy numbers when opened.
 //
@@ -183,7 +183,7 @@ export const LolmixWinDecisionTable: Component<{
                         )}
                     />
                     {tailOpen()
-                        ? `Hide the ${props.table.tailCount} low sample rows`
+                        ? `Hide the ${props.table.tailCount} rows under the cutoff`
                         : props.table.tailLabel}
                 </button>
             </Show>
@@ -211,8 +211,8 @@ const Row: Component<{
     onSelect: ((row: LolmixWinRowModel) => void) | undefined;
 }> = (props) => {
     const selectable = () => props.chooser && !!props.row.select?.available;
-    // Low sample or no option: quieter, never hidden.
-    const dim = () => props.row.lowSample || props.row.marked;
+    // Under the cutoff or no option: quieter, never hidden.
+    const dim = () => props.row.underCutoff || props.row.marked;
     const lobbyKey = () => `${props.table.id}/lobby/${props.row.key}`;
     const lobbyOpen = () =>
         !!props.row.lobby?.mark && props.disclosure.isOpen(lobbyKey());
@@ -317,7 +317,7 @@ const Row: Component<{
             <span
                 class={cn(
                     "text-right text-xs tabular-nums",
-                    props.row.lowSample
+                    props.row.underCutoff
                         ? "text-neutral-500"
                         : "text-neutral-200",
                 )}

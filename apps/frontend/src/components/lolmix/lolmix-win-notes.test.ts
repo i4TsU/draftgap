@@ -10,6 +10,7 @@ const CTX: LolmixWinContext = {
     enemies: [],
     championName: "Shaco",
     floor: 2000,
+    minShare: 0.01,
 };
 const ENEMY = { slot: "top", champion_id: 122 };
 
@@ -17,6 +18,7 @@ const BUILD = {
     keystone_id: 8229,
     view: "keystone:8229",
     low_sample: false,
+    low_share: false,
     steps: [],
 };
 
@@ -155,6 +157,7 @@ describe("win-rate notes", () => {
             wr: 0.5,
             diff: 0,
             low_sample: false,
+            low_share: false,
             marks: [],
             vs: [],
         });

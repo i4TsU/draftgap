@@ -284,9 +284,10 @@ export function lolmixEntryPickRate(entry: LolmixRecommendationEntry) {
     return entry.combined_pr > 0 ? entry.combined_pr : entry.overall_pr;
 }
 
-// The user's "minimum pick rate" setting for the Details lists (0 = show
-// everything). Pick rate, not games: Lolalytics samples are large enough that
-// an option picked in 0.1% of games still has thousands of games.
+// The user's "minimum pick rate" setting (0 = off). LoLMix gets it with every
+// request: an option under it is faded and never recommended. The Details lists
+// hide such options. Pick rate beside games, because Lolalytics samples are
+// large enough that an option picked in 0.1% of games still has thousands.
 export const LOLMIX_MIN_PICK_RATE_OPTIONS = [0, 0.005, 0.01, 0.02, 0.05];
 export const LOLMIX_DEFAULT_MIN_PICK_RATE = 0.01;
 
@@ -296,7 +297,7 @@ export function formatLolmixMinPickRate(rate: number) {
 }
 
 export function normalizeLolmixMinPickRate(value: unknown) {
-    return typeof value === "number" && Number.isFinite(value) && value >= 0
+    return typeof value === "number" && value >= 0 && value <= 1
         ? value
         : LOLMIX_DEFAULT_MIN_PICK_RATE;
 }

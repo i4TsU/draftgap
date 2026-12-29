@@ -64,6 +64,8 @@ export type LolmixWinRow = {
     share?: number;
     margin?: number;
     low_sample: boolean;
+    // Under the block's `min_share`. Works like `low_sample`.
+    low_share: boolean;
     // Why a row is shown but is no option: "snowball", "pseudo", "unplayed"...
     marks: string[];
 };
@@ -176,6 +178,7 @@ export type LolmixWinBuild = {
     diff?: number;
     margin?: number;
     low_sample: boolean;
+    low_share: boolean;
     runes?: LolmixWinRunePage;
     steps: LolmixWinStep[];
 };
@@ -190,6 +193,8 @@ export type LolmixWinTables = {
     version: 1;
     // Rows with fewer games are marked `low_sample`.
     low_sample_games?: number;
+    // Rows with a smaller share of their table's games are marked `low_share`.
+    min_share?: number;
     champion?: { games: number; wr: number };
     start_keystone_id?: number;
     // The "all" view first, then the keystones, then the first items.
@@ -229,6 +234,7 @@ function parseBlock(value: unknown): LolmixWinTables | undefined {
     return {
         version: 1,
         low_sample_games: num(record.low_sample_games),
+        min_share: num(record.min_share),
         champion:
             games !== undefined && wr !== undefined ? { games, wr } : undefined,
         start_keystone_id: int(record.start_keystone_id),
@@ -329,6 +335,7 @@ function row(value: unknown): LolmixWinRow | undefined {
         share: num(record.share),
         margin: num(record.margin),
         low_sample: record.low_sample === true,
+        low_share: record.low_share === true,
         marks: list(record.marks, str),
     };
 }
@@ -387,6 +394,7 @@ function build(value: unknown): LolmixWinBuild | undefined {
         diff: num(record.diff),
         margin: num(record.margin),
         low_sample: record.low_sample === true,
+        low_share: record.low_share === true,
         runes: runePage(record.runes),
         steps: list(record.steps, step),
     };

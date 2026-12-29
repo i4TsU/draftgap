@@ -39,7 +39,7 @@ const keystoneTable = {
             lobby: { shift: 0.01, margin: 0.012, enemies: 3, notable: false },
         }),
         row("9923", -0.02),
-        row("8439", -0.03, { n: 90, low_sample: true }),
+        row("8439", -0.03, { n: 90, low_sample: true, low_share: true }),
     ],
     rows_cut: 0,
     top: "8229",
@@ -69,6 +69,7 @@ const secondaryTable = {
 const block = {
     version: 1,
     low_sample_games: 2000,
+    min_share: 0.01,
     champion: { games: 100_000, wr: 0.5 },
     start_keystone_id: 8229,
     views: [
@@ -201,6 +202,12 @@ describe("parseLolmixWinTables", () => {
         expect(table.rows[0].lobby?.enemies).toBe(3);
         expect(table.rows[1].vs).toEqual([]);
         expect(table.rows[2].low_sample).toBe(true);
+        expect(table.rows.map((entry) => entry.low_share)).toEqual([
+            false,
+            false,
+            true,
+        ]);
+        expect(parsed.min_share).toBe(0.01);
         expect(keystone.tables[0].pair).toEqual(["9105", "8017"]);
         expect(keystone.tables[0].tree_id).toBe(8000);
         expect(keystone.tables[0].pick_ties).toEqual(["8017"]);

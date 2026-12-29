@@ -36,7 +36,8 @@ import {
 //  - WinAxisMark / WinAxisScale: a dot with a whisker for the margin on the
 //    table's common axis, with the zero line.
 //  - WinStrip: every option of a table as ticks on one line, one element.
-//  - WinTags: "wins most", "tied", "most picked", "low sample" and the marks.
+//  - WinTags: "wins most", "tied", "most picked", the floor a row is under
+//    and the marks.
 //    The tag of the row a build takes is filled, the others are outlined.
 //  - WinGamesShare: games and share, which go with every difference.
 //  - WinIcons / WinRuneIcon: runes, trees, shards, items, spells and skill
@@ -163,7 +164,7 @@ export const WinStrip: Component<{
     <span
         class={cn("block", lolmixWinNumberClass(props.number), props.class)}
         style={{ background: lolmixWinStripBackground(props.strip) }}
-        title="The options of this step by win-rate difference, one tick each, taller with more games; low sample ones only when there are no others. The thick tick is the pick, the line at its foot its margin; the thin full-height line is zero."
+        title="The options of this step by win-rate difference, one tick each, taller with more games; those under the cutoff only when there are no others. The thick tick is the pick, the line at its foot its margin; the thin full-height line is zero."
         aria-hidden="true"
     />
 );

@@ -19,6 +19,7 @@ const CTX: LolmixWinContext = {
     ],
     championName: "Shaco",
     floor: 2000,
+    minShare: 0.01,
 };
 
 function vs(
@@ -48,6 +49,7 @@ function row(
         wr: 0.5,
         diff: 0,
         low_sample: false,
+        low_share: false,
         marks: [],
         vs: [],
         ...extra,
@@ -102,6 +104,7 @@ describe("against this lobby", () => {
                 row("2", { vs: [vs("top", 0.0004, { margin: 0.0002 })] }),
                 row("3", { vs: [vs("top", 0.02)], marks: ["pseudo"] }),
                 row("4", { vs: [vs("top", 0.02)], low_sample: true }),
+                row("5", { vs: [vs("top", 0.02)], low_share: true }),
             ]),
         ).toBeUndefined();
     });
@@ -164,6 +167,7 @@ describe("against this lobby", () => {
                 keystone_id: 8229,
                 view: "keystone:8229",
                 low_sample: false,
+                low_share: false,
                 steps: [
                     { decision: "boots", view: "x", pick: rows[2]!, close: [] },
                 ],
@@ -226,6 +230,7 @@ describe("against this lobby", () => {
                 keystone_id: 8229,
                 view: "keystone:8229",
                 low_sample: false,
+                low_share: false,
                 steps: picks,
             },
             CTX,

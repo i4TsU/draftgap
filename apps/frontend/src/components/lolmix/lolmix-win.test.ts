@@ -50,6 +50,7 @@ const CTX: LolmixWinContext = {
     enemies: ENEMIES,
     championName: "Shaco",
     floor: 2000,
+    minShare: 0.01,
 };
 
 function row(
@@ -63,6 +64,7 @@ function row(
         share: 0.1,
         margin: 0.002,
         low_sample: false,
+        low_share: false,
         marks: [],
         vs: [],
         ...values,
@@ -162,6 +164,7 @@ function keystoneTable(): LolmixWinTable {
                 share: 0.001,
                 margin: 0.024,
                 low_sample: true,
+                low_share: false,
             }),
         ],
         {
@@ -235,6 +238,7 @@ function keystoneView(): LolmixWinView {
                         diff: -0.043,
                         share: 0.008,
                         low_sample: true,
+                        low_share: false,
                     }),
                 ],
                 {
@@ -265,6 +269,7 @@ function build(extra: Partial<LolmixWinBuild> = {}): LolmixWinBuild {
         diff: 0.0413,
         margin: 0.002,
         low_sample: false,
+        low_share: false,
         runes: {
             primary_tree_id: 8200,
             secondary_tree_id: 8000,
@@ -367,10 +372,11 @@ describe("win-rate numbers", () => {
 describe("win-rate words", () => {
     test("each pick reason has a tag and a sentence", () => {
         const place = { highest: false, mostPicked: false };
+        const FLOORS = { floor: 2000, minShare: 0.01 };
         const label = (
             reason: Parameters<typeof lolmixWinPickReason>[0],
             at: Partial<typeof place> = {},
-        ) => lolmixWinPickReason(reason, 2000, { ...place, ...at }).label;
+        ) => lolmixWinPickReason(reason, FLOORS, { ...place, ...at }).label;
         expect(label("wins_most")).toBe("wins most");
         expect(label("wins_most_tied")).toBe("wins most · tied");
         // A tied pick says whether it is the highest of the tied rows.
@@ -381,12 +387,16 @@ describe("win-rate words", () => {
         expect(label("tied_most_games", { mostPicked: true })).toBe(
             "tied · most picked",
         );
-        expect(lolmixWinPickReason("only_option", 2000, place)).toEqual({
-            label: "only row over 2,000 games",
-            text: "The only row with at least 2,000 games.",
+        expect(lolmixWinPickReason("only_option", FLOORS, place)).toEqual({
+            label: "only row above the cutoff",
+            text: "The only row with at least 2,000 games and a 1% pick rate.",
         });
-        expect(lolmixWinPickReason("no_row_above_floor", 500, place).text).toBe(
-            "No row has 500 games, so none is compared. This is the most picked one.",
+        // Without a minimum pick rate only the games are named.
+        const gamesOnly = { floor: 500, minShare: 0 };
+        expect(
+            lolmixWinPickReason("no_row_above_floor", gamesOnly, place).text,
+        ).toBe(
+            "No row has at least 500 games, so none is compared. This is the most picked one.",
         );
         expect(label(undefined)).toBe("in the build");
     });
@@ -708,7 +718,7 @@ describe("win-rate table model", () => {
             gamesText: "198k",
             shareText: "18%",
             picked: true,
-            lowSample: false,
+            underCutoff: false,
             marked: false,
             tail: false,
             select: undefined,
@@ -861,10 +871,58 @@ describe("win-rate table model", () => {
             CTX,
         );
         expect(model.tailCount).toBe(3);
-        expect(model.tailLabel).toBe("3 more with under 2,000 games");
+        expect(model.tailLabel).toBe(
+            "3 more with under 2,000 games or a 1% pick rate",
+        );
         expect(
             model.rows.filter((entry) => entry.tail).map((e) => e.key),
         ).toEqual(["8010", "8005", "8008"]);
+    });
+
+    test("a rarely picked row is treated like a low-sample one", () => {
+        const rare = (key: string, diff: number) =>
+            row(key, { n: 9000, diff, share: 0.004, low_share: true });
+        const input = keystoneTable();
+        const pick = input.rows[0]!;
+        const model = lolmixWinTableModel(
+            {
+                ...input,
+                rows: [
+                    rare("8021", 0.3),
+                    ...input.rows,
+                    rare("8005", -0.08),
+                    rare("8008", -0.09),
+                ],
+            },
+            ALL_VIEW,
+            CTX,
+        );
+        const shown = model.rows.find((entry) => entry.key === "8021")!;
+        expect(shown).toMatchObject({ underCutoff: true, tail: true });
+        expect(shown.tags).toEqual([
+            {
+                kind: "low-sample",
+                label: "under 1%",
+                title: "Picked in under 1% of these games, the minimum pick rate in Settings.",
+            },
+        ]);
+        // It does not stretch the axis of the rows that are compared.
+        expect(model.axis).toEqual(
+            lolmixWinTableModel(input, ALL_VIEW, CTX).axis,
+        );
+        // Nor is it a tick among them, unless there are no others.
+        const strip = (rows: LolmixWinTableRow[]) =>
+            lolmixWinStrip(table("boots", rows), pick.key)?.ticks.map(
+                (tick) => tick.key,
+            );
+        const other = row("8010", { n: 9000, diff: -0.01 });
+        expect(strip([rare("8021", 0.3), pick, other])).toEqual([
+            pick.key,
+            other.key,
+        ]);
+        expect(
+            strip([rare("8021", 0.3), { ...pick, low_share: true }]),
+        ).toEqual(["8021", pick.key]);
     });
 
     test("one or two low-sample rows stay in view", () => {
@@ -888,7 +946,7 @@ describe("win-rate table model", () => {
         );
         expect(model.rows[0]!.tail).toBe(false);
         expect(model.rows[0]!.tags.map((tag) => tag.label)).toEqual([
-            "low sample · most picked",
+            "under the cutoff · most picked",
         ]);
         expect(model.rows[0]!.tags[0]!.kind).toBe("low-sample");
         expect(model.tailCount).toBe(3);
@@ -1101,7 +1159,7 @@ describe("win-rate rune page", () => {
             })),
         }));
         expect(lolmixWinRunes(thin, build(), CTX)!.thinText).toBe(
-            "low sample: every option here has under 2,000 games",
+            "under the cutoff: every option here has under 2,000 games or a 1% pick rate",
         );
     });
 
@@ -1186,10 +1244,10 @@ describe("win-rate rune page", () => {
             entry.options.filter((o) => o.picked).map((o) => o.id),
         );
         expect(picked).toEqual([9111, 8014]);
-        const lowSample = secondary.rows[1]!.options.find(
+        const few = secondary.rows[1]!.options.find(
             (option) => option.id === 9104,
         );
-        expect(lowSample).toMatchObject({ lowSample: true, gamesText: "1.3k" });
+        expect(few).toMatchObject({ underCutoff: true, gamesText: "1.3k" });
 
         expect(runes.shards.map((entry) => entry.label)).toEqual([
             "Offense",
@@ -1271,6 +1329,7 @@ describe("a response without the block", () => {
             enemies: ENEMIES,
             championName: "Shaco",
             floor: LOLMIX_WIN_DEFAULT_FLOOR,
+            minShare: 0,
         });
     });
 

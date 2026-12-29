@@ -971,7 +971,7 @@ const ReferenceTable: Component<{
     const renderer = () => lolmixSectionMeta(props.section.name).renderer;
     const minPickRate = () =>
         lolmixPickRateFilterApplies(props.section.name)
-            ? normalizeLolmixMinPickRate(config.lolmixMinPickRate)
+            ? normalizeLolmixMinPickRate(config.lolmixPickRateFloor)
             : 0;
     const filtered = createMemo(() =>
         filterLolmixEntriesByPickRate(

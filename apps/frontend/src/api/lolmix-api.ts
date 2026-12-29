@@ -79,6 +79,8 @@ export type LolmixAnalyzeRequest = {
     top_n: number;
     sections: LolmixRequestSectionName[];
     use_cache: boolean;
+    // The least share of its table an option of `win_tables` needs to be a pick.
+    min_share: number;
 };
 
 export type LolmixWarning = {
@@ -247,6 +249,7 @@ export type LolmixDraftRequestInput = {
     tier?: string;
     patch?: string;
     useCache?: boolean;
+    minShare: number;
 };
 
 export type LolmixDraftRequestResult =
@@ -527,6 +530,7 @@ export function buildLolmixAnalyzeRequest(
             top_n: LOLMIX_DEFAULT_TOP_N,
             sections: [...LOLMIX_REQUEST_SECTIONS],
             use_cache: input.useCache ?? true,
+            min_share: input.minShare,
         },
         championKey,
         championName: champion.name,

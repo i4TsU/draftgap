@@ -32,7 +32,7 @@ import {
 // in all games is one click away.
 //
 // Steps whose numbers come from a first-item page stand behind a rule under a
-// line that names the item. A pick without one row above the games floor is
+// line that names the item. A pick without one row above the cutoff is
 // dimmed and its reason is a dashed low-sample tag.
 //
 // The columns follow the width of the layout column (LolmixSizedColumn is the

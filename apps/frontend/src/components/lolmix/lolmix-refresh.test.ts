@@ -25,6 +25,7 @@ const request: LolmixAnalyzeRequest = {
     top_n: 8,
     sections: ["rune_page"],
     use_cache: true,
+    min_share: 0.01,
 };
 
 function success(

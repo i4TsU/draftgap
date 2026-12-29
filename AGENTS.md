@@ -216,8 +216,9 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - Every word about a number, a pick, a baseline or a failure is in those
   modules. The components own only fixed labels: headings, column heads, the
   legend of the rune page and the tooltips that explain a drawing. The wording
-  says what the pages show ("wins most", "tied", "most picked", "low sample"),
-  never "best" or "because"; tests hold that for the steps and the tables.
+  says what the pages show ("wins most", "tied", "most picked", "low sample",
+  "under 1%"), never "best" or "because"; tests hold that for the steps and the
+  tables.
 - A step's pick can differ from the pick of the table behind it: items the
   build already holds are no options in a later slot. The table then tags the
   build's row and says why (`lolmixWinTableOfStep`). The reason is the server's
@@ -235,8 +236,15 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   as a contradiction.
 - The ticks under a step's pick (`lolmixWinStrip`) are its table in one
   element: one tick per option at its difference, taller with more games.
-  Marked rows and items the build already has are left out, and so are low
-  sample rows, unless no option has enough games: then all of them are drawn.
+  Marked rows and items the build already has are left out, and so are rows
+  under the cutoff, unless no option is above it: then all of them are drawn.
+- The cutoff is 2,000 games and the minimum pick rate in Settings
+  (`lolmixPickRateFloor`, 1% by default). The app sends the pick rate as
+  `min_share` and LoLMix decides with it; the panel reads `low_sample`,
+  `low_share` and `min_share` from the response and compares no share itself.
+  Both floors work alike: such a row is faded, folds away, is not in the lobby
+  section and is the pick only when no row is above the cutoff. It is not
+  dropped.
 - The lobby section shows `LOLMIX_WIN_LOBBY_ROWS` options over all decisions and
   the rest behind one control. Those of the shown build with a shift of half a
   point or more (`LOLMIX_WIN_LOBBY_BUILD_SHIFT`) get a place first, then the
@@ -249,8 +257,8 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   store, which would walk and proxy the whole response on every switch to the
   Builds tab. The panel follows the response through a memo for the same
   reason: the state around it is a new object whenever a fetch starts or ends.
-- A keystone whose page is loaded never folds into the low sample rows, because
-  its row is the control that selects its build.
+- A keystone whose page is loaded never folds into the rows under the cutoff,
+  because its row is the control that selects its build.
 - Closed tables are not mounted, rows, icons and tags are drawn with `<Index>`,
   and what is open is remembered per champion and lane in `LolmixContext`,
   because the response is replaced several times during champion select.
