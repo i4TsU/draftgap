@@ -126,11 +126,14 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 
 - The pick list is ordered by `Suggestion.score`, not by a win rate: the
   champion's own win rate, plus the matchup against the lane opponent times
-  `LANE_MATCHUP_WEIGHT`, plus the other enemies' matchups once. Duos with
-  allies are left out. The owner asked for both; do not put synergy back or
-  call the score a win rate. The bot lane has two lane opponents
-  (`isLaneOpponent`). The team win rates, the Draft Analysis tab and the ban
-  suggestions still read the unweighted `analyzeDraft` numbers, duos included.
+  `LANE_MATCHUP_WEIGHT`, plus the other enemies' matchups once. The bot lane
+  has two lane opponents (`isLaneOpponent`). The extra weight is scaled by how
+  likely the enemy is to be in that lane (`matchupWeight`), because enemy roles
+  are guesses during the draft. Duos with allies do not count: the sortable
+  Allies column shows them (`evidence.synergy`) beside the score. The owner
+  asked for all of this; do not put synergy into the score or call the score a
+  win rate. The team win rates, the Draft Analysis tab and the ban suggestions
+  still read the unweighted `analyzeDraft` numbers, duos included.
 - `getSuggestions` (`packages/core/src/draft/suggestions.ts`) analyzes the
   draft without the candidate once and adds each candidate's own rows. A test
   holds each `draftResult` equal to one `analyzeDraft` per candidate; keep the

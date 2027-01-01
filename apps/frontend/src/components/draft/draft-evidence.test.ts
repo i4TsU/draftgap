@@ -43,6 +43,7 @@ function suggestion(
             errorSd: 2,
             games: 10_000,
             roleShare: 1,
+            synergy: 0,
             pickShare: 0.05,
             ...evidence,
         },
@@ -303,33 +304,40 @@ describe("tableLayout", () => {
         // 1100 and 1024 windows, and a phone.
         for (const width of [0, 358, 397, 473]) {
             expect(tableLayout(width, false)).toEqual({
+                allies: false,
                 edge: false,
                 railRoom: false,
             });
         }
     });
 
-    test("parts come in as the table widens", () => {
-        // A 1190 window: room for the rail.
-        expect(tableLayout(563, false)).toEqual({
-            edge: false,
-            railRoom: true,
-        });
-        // 1280 and wider: the edge bars.
-        for (const width of [621, 707, 781, 1216]) {
+    test("parts come in as the table widens, the allies before the edge bars", () => {
+        // A 1190 window: room for the rail and the allies. 1280: the same.
+        for (const width of [563, 621]) {
             expect(tableLayout(width, false)).toEqual({
+                allies: true,
+                edge: false,
+                railRoom: true,
+            });
+        }
+        // 1366 and wider: the edge bars.
+        for (const width of [707, 781, 941, 1216]) {
+            expect(tableLayout(width, false)).toEqual({
+                allies: true,
                 edge: true,
                 railRoom: true,
             });
         }
     });
 
-    test("with the advanced win rates the edge bars are never shown", () => {
-        expect(tableLayout(781, true)).toEqual({
+    test("with the advanced win rates the allies stay and the edge bars are never shown", () => {
+        expect(tableLayout(707, true)).toEqual({
+            allies: true,
             edge: false,
             railRoom: false,
         });
         expect(tableLayout(1216, true)).toEqual({
+            allies: true,
             edge: false,
             railRoom: true,
         });
@@ -337,10 +345,10 @@ describe("tableLayout", () => {
 
     test("two widths between the same steps are the same layout", () => {
         expect(
-            sameTableLayout(tableLayout(630, false), tableLayout(650, false)),
+            sameTableLayout(tableLayout(700, false), tableLayout(720, false)),
         ).toBe(true);
         expect(
-            sameTableLayout(tableLayout(610, false), tableLayout(630, false)),
+            sameTableLayout(tableLayout(680, false), tableLayout(700, false)),
         ).toBe(false);
     });
 });

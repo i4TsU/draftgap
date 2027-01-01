@@ -189,17 +189,19 @@ export function contentionRuns(
 // scrolls sideways for what this adds. Under the first step nothing is added
 // and the table is as wide as it was.
 //
-// plain: star 48, role 61, champion 228, score 101 with the rail's room,
-// info 44: 482. With the edge bars (136): 618.
-// advanced: the three columns of that setting take 308 more: 790.
-// They take the room of the edge bars, which are left out. The arrow of a
-// sorted column takes no width (Table.tsx).
+// plain: star 48, role 61, champion 228, score 81 with the rail's room, info
+// 44: 462. With the allies column (74): 536. With the edge bars (136): 672.
+// advanced: the three columns of that setting take 224 more than the allies
+// column: 760. They take the room of the edge bars, which are left out, and
+// the allies column stays. The arrow of a sorted column takes no width
+// (Table.tsx).
 export const TABLE_STEPS = {
-    plain: { rail: 520, edge: 620 },
-    advanced: { rail: 830, edge: Infinity },
+    plain: { rail: 520, allies: 550, edge: 690 },
+    advanced: { rail: 780, allies: 0, edge: Infinity },
 } as const;
 
 export type TableLayout = {
+    allies: boolean;
     edge: boolean;
     // Whether the score leaves room at its right for the rail. Without
     // it the rail is drawn over the cell's own padding.
@@ -209,11 +211,14 @@ export type TableLayout = {
 export function tableLayout(width: number, advanced: boolean): TableLayout {
     const steps = TABLE_STEPS[advanced ? "advanced" : "plain"];
     return {
+        allies: width >= steps.allies,
         edge: width >= steps.edge,
         railRoom: width >= steps.rail,
     };
 }
 
 export function sameTableLayout(a: TableLayout, b: TableLayout) {
-    return a.edge === b.edge && a.railRoom === b.railRoom;
+    return (
+        a.allies === b.allies && a.edge === b.edge && a.railRoom === b.railRoom
+    );
 }

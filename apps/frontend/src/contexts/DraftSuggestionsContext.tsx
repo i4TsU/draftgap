@@ -23,6 +23,8 @@ export function createDraftSuggestionsContext() {
         draftAnalysisConfig,
         allySuggestionTeamComp,
         opponentSuggestionTeamComp,
+        allyRoles,
+        opponentRoles,
         analyzeHovers,
     } = useDraftAnalysis();
     const {
@@ -45,6 +47,7 @@ export function createDraftSuggestionsContext() {
             allySuggestionTeamComp(),
             opponentSuggestionTeamComp(),
             draftAnalysisConfig(),
+            opponentRoles(),
         );
     });
 
@@ -57,6 +60,7 @@ export function createDraftSuggestionsContext() {
             opponentSuggestionTeamComp(),
             allySuggestionTeamComp(),
             draftAnalysisConfig(),
+            allyRoles(),
         );
     });
 

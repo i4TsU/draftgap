@@ -53,6 +53,7 @@ function candidate(
             errorSd,
             games: 10_000,
             roleShare: extra.roleShare ?? 1,
+            synergy: 0,
             pickShare: 0.05,
         },
     };

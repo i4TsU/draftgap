@@ -46,6 +46,7 @@ import {
 } from "../../contexts/DraftAnalysisContext";
 import { suggestionKey } from "@draftgap/core/src/draft/landscape";
 import {
+    AlliesHeader,
     ContentionRail,
     EdgeCell,
     EdgeHeader,
@@ -368,6 +369,21 @@ export default function DraftTable() {
                     dataset()!.championData[b.getValue<string>(id)].name,
                 ),
         },
+        ...(layout().allies
+            ? ([
+                  {
+                      id: "allies",
+                      header: () => <AlliesHeader />,
+                      accessorFn: (suggestion) =>
+                          suggestion.evidence?.synergy ?? 0,
+                      cell: (info) => (
+                          <div class="flex justify-end">
+                              <RatingText rating={info.getValue<number>()} />
+                          </div>
+                      ),
+                  },
+              ] as ColumnDef<Suggestion>[])
+            : []),
         ...(config.showAdvancedWinrates
             ? ([
                   {

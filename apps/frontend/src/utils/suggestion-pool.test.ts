@@ -23,6 +23,7 @@ function suggestion(championKey: string, role: Role, total: number) {
             errorSd: 2,
             games: 10_000,
             roleShare: 1,
+            synergy: 0,
             pickShare: 0.05,
         },
     } satisfies Suggestion;
