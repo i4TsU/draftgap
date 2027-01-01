@@ -50,8 +50,9 @@ export const LOLMIX_RECOMMENDATION_SECTIONS = [
 // Request-only names: they ask the server for top-level blocks (`build_plan`,
 // `win_tables`) and never name a renderable section. Older servers may echo
 // them back as empty sections, which parseLolmixResponse drops. `win_tables`
-// is the one name that costs the server Lolalytics pages of its own (up to
-// six per champion, cached for a day).
+// is the one name that costs the server Lolalytics pages of its own: up to six
+// for a request, each cached for a day. Another first item of the player's can
+// add its page to those already fetched.
 export const LOLMIX_PSEUDO_SECTIONS = ["build_plan", "win_tables"] as const;
 
 export type LolmixLane = "top" | "jungle" | "middle" | "bottom" | "support";

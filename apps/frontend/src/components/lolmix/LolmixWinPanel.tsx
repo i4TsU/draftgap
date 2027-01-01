@@ -42,7 +42,7 @@ import {
     type LolmixWinRunes,
     type LolmixWinTableModel,
 } from "./lolmix-win";
-import type { LolmixWinChooser } from "./lolmix-win-path";
+import { lolmixWinBuildNow, type LolmixWinChooser } from "./lolmix-win-path";
 
 // The panel for a response that carries `win_tables`: every decision as a
 // table sorted by win-rate difference, and one build per loaded keystone page.
@@ -74,6 +74,8 @@ type BlockProps = {
     layout: LolmixStageLayout;
     keystones: LolmixWinTableModel | undefined;
     build: LolmixWinBuild | undefined;
+    // With what the player changed since the answer.
+    buildNow: LolmixWinBuild | undefined;
     heading: LolmixWinBuildHeading | undefined;
     runes: LolmixWinRunes | undefined;
     disclosure: LolmixWinDisclosure;
@@ -151,6 +153,9 @@ export const LolmixWinPanel: Component<{
             clear: clearWinPath,
         }),
     );
+    const buildNow = createMemo(() =>
+        lolmixWinBuildNow(props.block, build(), chooser()),
+    );
     // Getters, so a block reads only what it draws.
     const blockProps: BlockProps = {
         get data() {
@@ -170,6 +175,9 @@ export const LolmixWinPanel: Component<{
         },
         get build() {
             return build();
+        },
+        get buildNow() {
+            return buildNow();
         },
         get heading() {
             return heading();
@@ -261,7 +269,7 @@ const WinBlock: Component<
         <Match when={props.name === "winItems"}>
             <LolmixWinItems
                 block={props.block}
-                build={props.build}
+                build={props.buildNow}
                 ctx={props.ctx}
                 disclosure={props.disclosure}
             />
@@ -283,7 +291,7 @@ const WinBlock: Component<
         <Match when={props.name === "winLobby"}>
             <LolmixWinLobbySection
                 block={props.block}
-                build={props.build}
+                build={props.buildNow}
                 ctx={props.ctx}
                 disclosure={props.disclosure}
                 decisions={

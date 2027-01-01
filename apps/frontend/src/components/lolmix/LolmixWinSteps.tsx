@@ -29,6 +29,7 @@ import {
 } from "./lolmix-win";
 import {
     isLolmixWinPathDecision,
+    lolmixWinBuildNow,
     lolmixWinPathEntries,
     lolmixWinPending,
     type LolmixWinChooser,
@@ -128,6 +129,18 @@ export const LolmixWinSteps: Component<{
             chooser: props.chooser,
         }),
     );
+    // What the tables behind the steps are drawn around.
+    const buildNow = createMemo(() =>
+        lolmixWinBuildNow(props.block, props.build, props.chooser),
+    );
+    // The line of the player's items stays when a build has no step to show:
+    // it is the way back from them.
+    const pathChooser = () =>
+        props.build &&
+        (steps().length > 0 ||
+            Object.keys(props.chooser?.path ?? {}).length > 0)
+            ? props.chooser
+            : undefined;
     const source = createMemo(() =>
         lolmixWinStepsSource(
             lolmixWinView(props.block, props.build?.view ?? "all"),
@@ -136,47 +149,59 @@ export const LolmixWinSteps: Component<{
     );
 
     return (
-        <Show when={steps().length > 0}>
+        <Show when={steps().length > 0 || pathChooser()}>
             <section class="min-w-0" aria-label="Build steps">
-                <Show when={props.build && props.chooser}>
+                <Show when={pathChooser()}>
                     {(chooser) => <PathLine {...props} chooser={chooser()} />}
                 </Show>
-                <div class={props.only ? FEW_STEPS_GRID_CLASS : GRID_CLASS}>
-                    <div class="col-span-full grid grid-cols-subgrid items-baseline pb-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-neutral-500">
-                        <Show
-                            when={!props.only}
-                            // A few named steps: each row's own label is the
-                            // heading, and this line only says whose games.
-                            fallback={
-                                <>
-                                    <span class="col-span-1 text-[11px] font-normal normal-case leading-tight tracking-normal @md:col-span-2">
-                                        {source()}
-                                    </span>
-                                    <span class="text-right">Diff</span>
-                                    <span class="text-right">Games</span>
-                                    <span class="text-right">Share</span>
-                                </>
-                            }
-                        >
-                            <span class="text-[11px] text-neutral-300">
-                                {props.build ? "Build" : "Steps"}
-                            </span>
-                            <span class="text-right @md:order-1">Diff</span>
-                            <span class="text-right @md:order-1">Games</span>
-                            <span class="text-right @md:order-1">Share</span>
-                            <span class="col-span-full text-[11px] font-normal normal-case leading-tight tracking-normal @md:col-span-1">
-                                {source()}
-                            </span>
-                            <span class="col-span-full font-normal normal-case leading-tight tracking-normal @md:order-1 @md:col-start-2 @2xl:col-span-1 @2xl:col-start-auto">
-                                =: tied · ticks: the options by diff, tall =
-                                many games
-                            </span>
-                        </Show>
+                <Show when={steps().length > 0}>
+                    <div class={props.only ? FEW_STEPS_GRID_CLASS : GRID_CLASS}>
+                        <div class="col-span-full grid grid-cols-subgrid items-baseline pb-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-neutral-500">
+                            <Show
+                                when={!props.only}
+                                // A few named steps: each row's own label is the
+                                // heading, and this line only says whose games.
+                                fallback={
+                                    <>
+                                        <span class="col-span-1 text-[11px] font-normal normal-case leading-tight tracking-normal @md:col-span-2">
+                                            {source()}
+                                        </span>
+                                        <span class="text-right">Diff</span>
+                                        <span class="text-right">Games</span>
+                                        <span class="text-right">Share</span>
+                                    </>
+                                }
+                            >
+                                <span class="text-[11px] text-neutral-300">
+                                    {props.build ? "Build" : "Steps"}
+                                </span>
+                                <span class="text-right @md:order-1">Diff</span>
+                                <span class="text-right @md:order-1">
+                                    Games
+                                </span>
+                                <span class="text-right @md:order-1">
+                                    Share
+                                </span>
+                                <span class="col-span-full text-[11px] font-normal normal-case leading-tight tracking-normal @md:col-span-1">
+                                    {source()}
+                                </span>
+                                <span class="col-span-full font-normal normal-case leading-tight tracking-normal @md:order-1 @md:col-start-2 @2xl:col-span-1 @2xl:col-start-auto">
+                                    =: tied · ticks: the options by diff, tall =
+                                    many games
+                                </span>
+                            </Show>
+                        </div>
+                        <Index each={steps()}>
+                            {(step) => (
+                                <Step
+                                    {...props}
+                                    build={buildNow()}
+                                    step={step()}
+                                />
+                            )}
+                        </Index>
                     </div>
-                    <Index each={steps()}>
-                        {(step) => <Step {...props} step={step()} />}
-                    </Index>
-                </div>
+                </Show>
             </section>
         </Show>
     );

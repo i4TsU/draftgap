@@ -13,6 +13,7 @@ import {
     lolmixIsUpdating,
     lolmixLockedTeam,
     lolmixPlaceholder,
+    lolmixShownValue,
     lolmixStaleTime,
     sameLolmixLockedTeam,
 } from "./lolmix-refresh";
@@ -142,6 +143,41 @@ describe("lolmixPlaceholder", () => {
         expect(
             lolmixPlaceholder(held(success()), request, false),
         ).toBeUndefined();
+    });
+});
+
+describe("lolmixShownValue", () => {
+    const failure = held({
+        status: "unavailable",
+        timedOut: true,
+        message: "late",
+    });
+    const last = held(success());
+    const base = {
+        held: failure,
+        last,
+        isFetching: true,
+        request,
+        canFetch: true,
+    };
+
+    test("shows the last answer while a request that failed is made again", () => {
+        expect(lolmixShownValue(base)).toBe(last);
+    });
+
+    test("shows the failure once it is settled, and when nothing fits", () => {
+        expect(lolmixShownValue({ ...base, isFetching: false })).toBe(failure);
+        expect(lolmixShownValue({ ...base, last: undefined })).toBe(failure);
+        expect(lolmixShownValue({ ...base, last: held(success(238)) })).toBe(
+            failure,
+        );
+        expect(lolmixShownValue({ ...base, canFetch: false })).toBe(failure);
+    });
+
+    test("an answer is shown as it is", () => {
+        const answer = held(success());
+        expect(lolmixShownValue({ ...base, held: answer })).toBe(answer);
+        expect(lolmixShownValue({ ...base, held: undefined })).toBeUndefined();
     });
 });
 

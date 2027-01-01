@@ -32,6 +32,7 @@ import {
     lolmixIsUpdating,
     lolmixLockedTeam,
     lolmixPlaceholder,
+    lolmixShownValue,
     lolmixStaleTime,
     sameLolmixLockedTeam,
 } from "../components/lolmix/lolmix-refresh";
@@ -209,6 +210,9 @@ export function createLolmixContext() {
             fetchAllowed(),
     );
 
+    // The last good answer. The query holds a failure like an answer, so after
+    // one it has nothing of its own to show while the next is on its way.
+    let lastAnswer: LolmixQueryValue | undefined;
     const query = createQuery<LolmixQueryValue>(() => {
         const currentRequest = request();
         const currentEndpoint = endpoint();
@@ -248,7 +252,9 @@ export function createLolmixContext() {
             // fetched, for the same champion and lane, while a fetch can run.
             placeholderData: (previous: LolmixQueryValue | undefined) =>
                 lolmixPlaceholder(
-                    previous,
+                    previous?.result.status === "success"
+                        ? previous
+                        : lastAnswer,
                     currentRequest.ok ? currentRequest.payload : undefined,
                     canFetch(),
                 ),
@@ -277,6 +283,19 @@ export function createLolmixContext() {
         });
         return query.refetch();
     };
+
+    const shownValue = createMemo(() => {
+        const currentRequest = request();
+        const held = query.data;
+        if (held?.result.status === "success") lastAnswer = held;
+        return lolmixShownValue({
+            held,
+            last: lastAnswer,
+            isFetching: query.isFetching,
+            request: currentRequest.ok ? currentRequest.payload : undefined,
+            canFetch: canFetch(),
+        });
+    });
 
     const isUpdating = () =>
         lolmixIsUpdating({
@@ -321,7 +340,8 @@ export function createLolmixContext() {
             };
         }
 
-        if (!query.data) {
+        const shown = shownValue();
+        if (!shown) {
             return {
                 status: "idle",
                 request: currentRequest,
@@ -329,7 +349,7 @@ export function createLolmixContext() {
         }
 
         return {
-            ...query.data.result,
+            ...shown.result,
             request: currentRequest,
         };
     });

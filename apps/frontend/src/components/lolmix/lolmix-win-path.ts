@@ -44,12 +44,13 @@ export type LolmixWinChooser = {
 
 /**
  * The step whose item Lolalytics splits its games by: a support's quest item,
- * otherwise the first item.
+ * otherwise the first item. Read from the response and not from a build, which
+ * can lack the step.
  */
-export function lolmixWinBranchStep(build: LolmixWinBuild | undefined) {
-    return (["support_item", "item_1"] as const).find((name) =>
-        build?.steps.some((step) => step.decision === name),
-    );
+export function lolmixWinBranchStep(block: Pick<LolmixWinTables, "notes">) {
+    return block.notes.includes("support_first_slot_is_quest_item")
+        ? "support_item"
+        : "item_1";
 }
 
 export function isLolmixWinPathDecision(
@@ -100,8 +101,7 @@ export function lolmixWinPending(
         ),
     );
     if (changed.size === 0) return NOTHING_PENDING;
-    const branch = lolmixWinBranchStep(build);
-    const all = branch !== undefined && changed.has(branch);
+    const all = changed.has(lolmixWinBranchStep(block));
     // What a step is without its choice (`instead_of`) holds while the other
     // choices stay. When more than one thing changed, as with Reset, a step
     // whose item was taken back keeps it, faded, until the answer is here.
@@ -126,6 +126,24 @@ export function lolmixWinPending(
 }
 
 /**
+ * The build as the panel draws it: with the steps the player changed since the
+ * answer. The steps, the tables behind them and the tags of "All items" all
+ * follow this one, or they would name two builds at once.
+ */
+export function lolmixWinBuildNow(
+    block: LolmixWinTables,
+    build: LolmixWinBuild | undefined,
+    chooser: Pick<LolmixWinChooser, "path" | "updating"> | undefined,
+) {
+    return lolmixWinPendingBuild(
+        block,
+        build,
+        chooser?.path ?? {},
+        lolmixWinPending(block, build, chooser),
+    );
+}
+
+/**
  * The build with the changed steps as the player set them, so a click shows at
  * once. The numbers are those of the same row in the tables already here.
  */
@@ -136,9 +154,27 @@ export function lolmixWinPendingBuild(
     pending: LolmixWinPending,
 ): LolmixWinBuild | undefined {
     if (!build || pending.changed.size === 0) return build;
+    // Items the changes took out of the steps so far. What a later step says
+    // about them ("already in the build") holds no longer.
+    const replaced = new Set<string>();
+    const withoutReplaced = (step: LolmixWinStep): LolmixWinStep => {
+        if (replaced.size === 0) return step;
+        const { skipped } = step;
+        const over =
+            skipped &&
+            [skipped.key, ...skipped.by.map(String)].some((key) =>
+                replaced.has(key),
+            );
+        return {
+            ...step,
+            unavailable: step.unavailable?.filter((key) => !replaced.has(key)),
+            skipped: over ? undefined : skipped,
+        };
+    };
     return {
         ...build,
-        steps: build.steps.map((step): LolmixWinStep => {
+        steps: build.steps.map((answered): LolmixWinStep => {
+            const step = withoutReplaced(answered);
             if (
                 !pending.changed.has(step.decision) ||
                 !isLolmixWinPathDecision(step.decision)
@@ -158,6 +194,7 @@ export function lolmixWinPendingBuild(
                     ? own
                     : rowOf(block, build, step, id);
             if (!taken) return step;
+            if (taken.row.key !== step.pick.key) replaced.add(step.pick.key);
             const same = id === undefined || own.row.key === taken.row.key;
             return {
                 ...step,
@@ -247,7 +284,7 @@ export function lolmixWinPathEntries(
             (entry) => entry.decision === decision && entry.id === id,
         );
         const followed =
-            decision !== lolmixWinBranchStep(build) ||
+            decision !== lolmixWinBranchStep(block) ||
             block.pages.first_items_loaded.includes(id);
         const problem = dropped
             ? droppedText(dropped, icon.name, label, ctx)

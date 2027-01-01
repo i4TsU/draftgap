@@ -10,7 +10,9 @@ import type {
     LolmixWinTables,
 } from "../../api/lolmix-win-tables";
 import type { LolmixWinContext } from "./lolmix-win";
+import { lolmixWinItems } from "./lolmix-win-items";
 import {
+    lolmixWinBuildNow,
     lolmixWinChooserTable,
     lolmixWinPathEntries,
     lolmixWinPathWayBack,
@@ -509,6 +511,85 @@ describe("while the build for a new item is on its way", () => {
         expect(steps.item_3.others[0].title).toContain("(after Item 1");
     });
 
+    test("the tables and All items follow the same build as the steps", () => {
+        // Item 2 first, and the second slot had item 2 to offer as well.
+        const value = block([BUILD]);
+        value.views[2].tables[0].rows.push({ ...row("2", 0.01), vs: [] });
+        value.items = {
+            enemies: 0,
+            rows: ["1", "2"].map((key) => ({ ...row(key, 0.01), vs: [] })),
+            rows_cut: 0,
+        };
+        const now = lolmixWinBuildNow(
+            value,
+            BUILD,
+            chooser({ item_1: 2 }, true),
+        )!;
+        const selects = (decision: LolmixWinDecision, view: string) => {
+            const model = lolmixWinTableOfStep(value, view, decision, now, CTX);
+            return Object.fromEntries(
+                lolmixWinChooserTable(model!, now).rows.map((r) => [
+                    r.key,
+                    r.select,
+                ]),
+            );
+        };
+        expect(selects("item_1", KEYSTONE)["2"]?.title).toBe("Your pick.");
+        expect(selects("item_1", KEYSTONE)["1"]?.title).toBe(
+            "Take the build's own first item again.",
+        );
+        expect(selects("item_2", AFTER)["2"]).toEqual({
+            available: false,
+            title: "Already in the build as first item.",
+        });
+        expect(
+            lolmixWinItems(value, now, CTX)?.rows.map((r) => [
+                r.key,
+                r.inBuild,
+            ]),
+        ).toEqual([
+            ["1", false],
+            ["2", true],
+        ]);
+        // The second item chosen first is in both steps until the answer.
+        const moved = lolmixWinBuildNow(
+            value,
+            { ...BUILD, steps: [BUILD.steps[2], { ...BUILD.steps[4] }] },
+            chooser({ item_1: 2 }, true),
+        )!;
+        moved.steps[1].pick = row("2", 0.02);
+        expect(
+            lolmixWinItems(value, moved, CTX)?.rows[1].tags.map((t) => t.label),
+        ).toEqual(["First item"]);
+        // Item 1 is out of the build, so nothing says that it is in it, or
+        // that the game keeps it out.
+        expect(selects("item_2", AFTER)["1"]).toEqual({
+            available: true,
+            title: "Take Item 1 as second item.",
+        });
+        const second = {
+            ...BUILD.steps[4],
+            skipped: { key: "1", reason: "held" as const, by: [] },
+        };
+        const held = {
+            ...BUILD,
+            steps: [BUILD.steps[2], second, BUILD.steps[5]],
+        };
+        const after = (path: LolmixWinPath) =>
+            lolmixWinBuildNow(value, held, chooser(path, true))!.steps.map(
+                (s) => [s.skipped?.key, s.unavailable],
+            );
+        expect(after({ item_1: 2 })).toEqual([
+            [undefined, undefined],
+            [undefined, []],
+            [undefined, ["3"]],
+        ]);
+        // A change further on leaves what comes before it alone.
+        expect(after({ item_3: 7 })[1]).toEqual(["1", ["1"]]);
+        // With the answer here it is the build itself.
+        expect(lolmixWinBuildNow(value, BUILD, chooser({}))).toBe(BUILD);
+    });
+
     test("nothing is pending when the response follows the items, or none is coming", () => {
         expect(
             lolmixWinPending(
@@ -529,8 +610,9 @@ describe("the line of the player's items", () => {
         build: LolmixWinBuild,
         path: LolmixWinPath,
         loaded = [1],
+        notes: string[] = [],
     ) => {
-        const value = block([build], path);
+        const value = { ...block([build], path), notes };
         value.pages.first_items_loaded = loaded;
         return lolmixWinPathEntries(
             value,
@@ -594,8 +676,14 @@ describe("the line of the player's items", () => {
                 step("item_1", "first_item:3876", row("2", 0.01)),
             ],
         };
-        const [item] = entries(support, { item_1: 2 }, [3876]);
-        expect(item.problem).toBeUndefined();
+        const notes = ["support_first_slot_is_quest_item"];
+        const problem = (build: LolmixWinBuild) =>
+            entries(build, { item_1: 2 }, [3876], notes)[0].problem;
+        expect(problem(support)).toBeUndefined();
+        // Also when the build has no step for it.
+        expect(
+            problem({ ...support, steps: support.steps.slice(1) }),
+        ).toBeUndefined();
     });
 });
 

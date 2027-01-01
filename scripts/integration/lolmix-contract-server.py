@@ -177,6 +177,8 @@ def synthetic_analysis(_catalog, _champion_id, lane, *_args, **_kwargs):
         )
     ]
     overall_raw = raw_payload(200_000, summaries=True, lane=lane)
+    # A player's item needs a row over all games, or with the keystone.
+    overall_raw["item3"] = [["4645", 60.0, 100.0, 30_000, 26]]
     vs_raw = {
         "lane": raw_payload(20_000, summaries=False, lane=lane),
         "top": raw_payload(20_000, summaries=False, lane=lane),

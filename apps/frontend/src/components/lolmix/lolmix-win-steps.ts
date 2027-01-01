@@ -366,7 +366,7 @@ export function lolmixWinSteps(
             table?.top !== undefined &&
             ![step.pick, ...step.close].some((row) => row.key === table.top);
         const reason = reasonOf(step, pick.mostPicked, held, ctx);
-        if (chosen && step.decision !== lolmixWinBranchStep(build)) {
+        if (chosen && step.decision !== lolmixWinBranchStep(block)) {
             reason.title = `${reason.title} ${NOT_SPLIT_TEXT}`;
         }
         return {

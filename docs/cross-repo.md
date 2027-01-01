@@ -119,9 +119,10 @@ something is chosen. LoLMix answers with builds that follow them:
 chosen first item (a support's quest item) costs the page of that item, one
 Lolalytics request per item and day. The other choices cost none, because
 Lolalytics splits its games by a first item only, unless a build's own first
-item is chosen for a later slot: that build starts with another item then, whose
-page is asked for. `win_tables.items` is the
-list of all items whatever the slot, over all games and against the lobby.
+item is chosen for a later slot, or is not allowed beside the chosen one: that
+build starts with another item then, whose page is asked for.
+`win_tables.items` is the list of all items whatever the slot, over all games
+and against the lobby.
 
 ### How long a request may take
 

@@ -267,9 +267,16 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   several choices change at once the steps given back only fade: each one's item
   may be the same. Its numbers can be from another view (`instead_of_view`);
   name that view beside them.
+- While an answer is on its way the steps, the tables behind them, the tags of
+  "All items" and the rings of the lobby section are drawn from
+  `lolmixWinBuildNow`, never from the build of the last answer, or they name two
+  builds at once. The query holds a failed request like an answer; when it or
+  another request is made then, the last good answer shows (`lastAnswer` in
+  `LolmixContext`, `lolmixShownValue`).
 - The player's items need a way back in every state of the panel. The line of
-  choices has it when there is a build; `lolmixWinPathWayBack` says when a link
-  in its place is needed (the request failed, or the answer has no build).
+  choices has it when there is a build, also one without steps;
+  `lolmixWinPathWayBack` says when a link in its place is needed (the request
+  failed, or the answer has no build).
 - The choices belong to one champion and lane and are dropped when either
   changes. They are not remembered: the next game starts with the picks.
 - "All items" has no pick and no tie tags: a build takes one item per slot, and

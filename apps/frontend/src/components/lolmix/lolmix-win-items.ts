@@ -165,14 +165,24 @@ export function lolmixWinItems(
     const items = block.items;
     if (!items) return;
     const hasLobby = items.enemies > 0;
-    const inBuild = new Map(
-        (build?.steps ?? [])
-            .filter((step) => step.decision.startsWith("item_"))
-            .map((step) => [
-                step.pick.key,
-                LOLMIX_WIN_DECISION_LABEL[step.decision],
-            ]),
-    );
+    // While an answer is on its way an item can be in two steps: where the
+    // player just put it, and where it was. The player's step counts then, and
+    // of two the earlier.
+    const inBuild = new Map<string, string>();
+    for (const chosen of [true, false]) {
+        for (const step of build?.steps ?? []) {
+            if (
+                step.decision.startsWith("item_") &&
+                (step.chosen ?? false) === chosen &&
+                !inBuild.has(step.pick.key)
+            ) {
+                inBuild.set(
+                    step.pick.key,
+                    LOLMIX_WIN_DECISION_LABEL[step.decision],
+                );
+            }
+        }
+    }
     const isLow = (row: LolmixWinItemRow) =>
         isLolmixWinUnderCutoff(row) ||
         (hasLobby && row.lobby_low_sample !== false);

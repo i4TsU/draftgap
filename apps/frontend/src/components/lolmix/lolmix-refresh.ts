@@ -35,6 +35,24 @@ export function lolmixPlaceholder(
     return previous;
 }
 
+/**
+ * What the panel shows of a query. A failure is held like an answer, so when
+ * its request is made again (the player chooses the same item once more) the
+ * query has the old failure to show and keeps no placeholder. `last` is the
+ * last good answer, which then stands in as it did the first time.
+ */
+export function lolmixShownValue(input: {
+    held: LolmixQueryValue | undefined;
+    last: LolmixQueryValue | undefined;
+    isFetching: boolean;
+    request: LolmixAnalyzeRequest | undefined;
+    canFetch: boolean;
+}) {
+    const { held, last, isFetching, request, canFetch } = input;
+    if (!held || !isFetching || held.result.status === "success") return held;
+    return lolmixPlaceholder(last, request, canFetch) ?? held;
+}
+
 const ANSWER_FRESH_MS = 5 * 60_000;
 
 /**

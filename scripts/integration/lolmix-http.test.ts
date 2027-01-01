@@ -586,7 +586,8 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
     ]);
     const [first] = items!.rows;
     expect(first!.lobby_n).toBe(4_000);
-    expect(first!.n).toBe(20_000);
+    // Second and third slot together.
+    expect(first!.n).toBe(50_000);
     expect(first!.vs.map((entry) => entry.slot).sort()).toEqual([
       "lane",
       "top",
