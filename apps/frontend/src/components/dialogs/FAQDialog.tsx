@@ -23,10 +23,9 @@ export function FAQDialog() {
                     The score of a pick adds up three things: the champion's own
                     winrate, its matchup against the lane opponent, and its
                     matchups against the other enemies. The lane matchup counts{" "}
-                    {LANE_MATCHUP_WEIGHT} times, or less while it is not certain
-                    that the enemy plays there, and in the bot lane both enemies
-                    there are lane opponents. Synergy with allies does not
-                    count; the allies column shows it. A score of 50 is an
+                    {LANE_MATCHUP_WEIGHT} times, and in the bot lane both
+                    enemies there are lane opponents. Synergy with allies does
+                    not count; the allies column shows it. A score of 50 is an
                     average pick. It is not a winrate.
                 </p>
                 <p class="font-body mt-2">

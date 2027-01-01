@@ -38,38 +38,12 @@ export function isLaneOpponent(role: Role, enemyRole: Role) {
     return role === enemyRole || (isBotLane(role) && isBotLane(enemyRole));
 }
 
-// How likely each enemy champion is to be in each role (predictRoles).
-export type RoleProbabilities = ReadonlyMap<string, ReadonlyMap<Role, number>>;
-
-// How many times the matchup with one enemy counts. The roles of the enemies
-// are mostly guesses while they pick: a lone Yasuo is mid in 6 of 10 games. So
-// the extra weight of the lane is scaled by how likely the enemy is to be in
-// that lane, and a pick made before the lane opponent is known is not ranked
-// on a lane that may not happen. Enemies without probabilities are certain.
-export function matchupWeight(
-    role: Role,
-    enemyRole: Role,
-    enemyKey: string,
-    enemyRoles?: RoleProbabilities,
-) {
-    if (!isLaneOpponent(role, enemyRole)) return 1;
-    const probabilities = enemyRoles?.get(enemyKey);
-    let inLane = 1;
-    if (probabilities) {
-        inLane = 0;
-        for (const [possibleRole, probability] of probabilities) {
-            if (isLaneOpponent(role, possibleRole)) inLane += probability;
-        }
-    }
-    return 1 + (LANE_MATCHUP_WEIGHT - 1) * inLane;
-}
-
 // What a pick's score is made of, in rating. Duos with allies are left out on
 // purpose: synergy does not count towards a pick.
 export type CandidateTerms = {
     // Own strength. 0 when champion win rates are ignored.
     champion: number;
-    // The matchups against the lane opponents, times their matchupWeight.
+    // The matchups against the lane opponents, times LANE_MATCHUP_WEIGHT.
     lane: number;
     // The matchups against the other enemies.
     otherMatchups: number;
@@ -125,7 +99,7 @@ export type Suggestion = {
     role: Role;
     // What the list is ordered by, in rating: evidence.own.total. 0 is an
     // average pick. It is not a win rate prediction, because the lane matchup
-    // counts up to LANE_MATCHUP_WEIGHT times and synergy not at all.
+    // counts LANE_MATCHUP_WEIGHT times and synergy not at all.
     score: number;
     // The draft with the candidate in it, unweighted and with the duos: the
     // same analysis as the team win rates. The ban suggestions read it.
@@ -148,8 +122,6 @@ type CandidateScore = {
     // One row per enemy, in the order of the enemy map.
     matchups: AnalyzeMatchupResult[];
     matchupDetails: PairDetail[];
-    // How many times each matchup counts.
-    matchupWeights: number[];
     terms: CandidateTerms;
 };
 
@@ -166,7 +138,6 @@ function scoreCandidate(
     role: Role,
     priorGames: number,
     ignoreChampionWinrates: boolean,
-    enemyRoles: RoleProbabilities | undefined,
 ) {
     const champion = ignoreChampionWinrates
         ? undefined
@@ -198,7 +169,6 @@ function scoreCandidate(
 
     const matchups: AnalyzeMatchupResult[] = [];
     const matchupDetails: PairDetail[] = [];
-    const matchupWeights: number[] = [];
     let lane = 0;
     let otherMatchups = 0;
     for (const [enemyRole, enemyKey] of enemy) {
@@ -212,10 +182,8 @@ function scoreCandidate(
         );
         matchups.push(pair.result);
         matchupDetails.push(pair);
-        const weight = matchupWeight(role, enemyRole, enemyKey, enemyRoles);
-        matchupWeights.push(weight);
         if (isLaneOpponent(role, enemyRole)) {
-            lane += weight * pair.result.rating;
+            lane += LANE_MATCHUP_WEIGHT * pair.result.rating;
         } else {
             otherMatchups += pair.result.rating;
         }
@@ -227,7 +195,6 @@ function scoreCandidate(
         duos,
         matchups,
         matchupDetails,
-        matchupWeights,
         terms: {
             champion: championRating,
             lane,
@@ -274,8 +241,11 @@ function measureCandidate(
             priorGames,
             centred,
         );
+        const weight = isLaneOpponent(role, row.roleB)
+            ? LANE_MATCHUP_WEIGHT
+            : 1;
         const termVariance =
-            score.matchupWeights[i]! ** 2 *
+            weight ** 2 *
             pairTermVariance({
                 games: row.games,
                 maxViewGames: detail.maxViewGames,
@@ -380,8 +350,6 @@ export function getSuggestions(
     team: Map<Role, string>,
     enemy: Map<Role, string>,
     config: AnalyzeDraftConfig,
-    // Leave out when the enemies' roles are certain.
-    enemyRoles?: RoleProbabilities,
 ) {
     const remainingRoles = ROLES.filter((role) => !team.has(role));
     const enemyChampions = new Set(enemy.values());
@@ -438,7 +406,6 @@ export function getSuggestions(
                 role,
                 priorGames,
                 config.ignoreChampionWinrates,
-                enemyRoles,
             );
             const measured =
                 priorGames === measuredPriorGames
@@ -452,7 +419,6 @@ export function getSuggestions(
                           role,
                           measuredPriorGames,
                           config.ignoreChampionWinrates,
-                          enemyRoles,
                       );
 
             if (championGames === undefined) {

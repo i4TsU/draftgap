@@ -11,7 +11,6 @@ import {
     Suggestion,
     getSuggestions,
     isLaneOpponent,
-    matchupWeight,
 } from "./suggestions";
 import {
     currentPatchOf,
@@ -460,69 +459,6 @@ describe("what counts towards a pick", () => {
                 }
                 expect(suggestion.score).toBeCloseTo(expected, 9);
             }
-        }
-    });
-
-    test("the extra weight of the lane follows how likely the enemy is there", () => {
-        const roles = new Map([
-            [
-                "flex",
-                new Map([
-                    [Role.Middle, 0.6],
-                    [Role.Bottom, 0.3],
-                    [Role.Support, 0.1],
-                ]),
-            ],
-        ]);
-        const weight = (role: Role, enemyRole: Role, key = "flex") =>
-            matchupWeight(role, enemyRole, key, roles);
-        const extra = LANE_MATCHUP_WEIGHT - 1;
-        expect(weight(Role.Middle, Role.Middle)).toBeCloseTo(1 + 0.6 * extra);
-        // Bot or support: in the bot lane either way.
-        expect(weight(Role.Support, Role.Bottom)).toBeCloseTo(1 + 0.4 * extra);
-        // Another lane's enemy never gets the extra weight.
-        expect(weight(Role.Top, Role.Middle)).toBe(1);
-        // No probabilities: the role is certain.
-        expect(weight(Role.Middle, Role.Middle, "known")).toBe(
-            LANE_MATCHUP_WEIGHT,
-        );
-    });
-
-    test("a guessed lane opponent counts less in the score and its error", () => {
-        const guess = new Map([
-            [
-                "c21",
-                new Map([
-                    [Role.Middle, 0.5],
-                    [Role.Top, 0.5],
-                ]),
-            ],
-        ]);
-        const lone = new Map([[Role.Middle, "c21"]]);
-        const suggest = (roles?: typeof guess) =>
-            new Map(
-                getSuggestions(
-                    current,
-                    full,
-                    new Map(),
-                    lone,
-                    config("medium", true),
-                    roles,
-                )
-                    .filter((s) => s.role === Role.Middle)
-                    .map((s) => [s.championKey, s]),
-            );
-        const certain = suggest();
-        const ratio =
-            (1 + 0.5 * (LANE_MATCHUP_WEIGHT - 1)) / LANE_MATCHUP_WEIGHT;
-        for (const [key, suggestion] of suggest(guess)) {
-            const known = certain.get(key)!;
-            expect(suggestion.score).toBeCloseTo(known.score * ratio, 9);
-            expect(suggestion.evidence!.errorSd).toBeCloseTo(
-                known.evidence!.errorSd * ratio,
-                9,
-            );
-            expect(suggestion.draftResult).toEqual(known.draftResult);
         }
     });
 

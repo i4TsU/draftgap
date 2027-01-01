@@ -139,7 +139,7 @@ export function ScoreHeader() {
         <span
             // @ts-ignore
             use:tooltip={{
-                content: `How good the pick is here: 50 is average. It adds up the champion's own win rate, its matchup against the lane opponent, counted ${LANE_MATCHUP_WEIGHT} times (less while that enemy's role is a guess), and its matchups against the other enemies. It is not a win rate, and the allies column is not in it.`,
+                content: `How good the pick is here: 50 is average. It adds up the champion's own win rate, its matchup against the lane opponent, counted ${LANE_MATCHUP_WEIGHT} times, and its matchups against the other enemies. It is not a win rate, and the allies column is not in it.`,
                 placement: "bottom",
             }}
         >
