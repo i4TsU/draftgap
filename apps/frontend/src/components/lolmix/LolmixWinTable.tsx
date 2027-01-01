@@ -21,6 +21,7 @@ import {
     type LolmixWinRowModel,
     type LolmixWinTableModel,
 } from "./lolmix-win";
+import { lolmixWinChooserTable } from "./lolmix-win-path";
 import { lolmixWinTableOfStep } from "./lolmix-win-steps";
 
 // One decision as a table: every row the server sent, highest win-rate
@@ -36,7 +37,7 @@ import { lolmixWinTableOfStep } from "./lolmix-win-steps";
 //
 // With `onSelect` the table is a chooser: rows whose `select.available` is
 // true can be clicked, and `selectedKey` marks the chosen one. The keystone
-// table uses that.
+// table uses that, and so do the tables behind the item steps.
 
 // What the player opened, kept by the caller so that it outlives the panel.
 export type LolmixWinDisclosure = {
@@ -92,7 +93,7 @@ export const LolmixWinDecisionTable: Component<{
             ? props.table.rows
             : props.table.rows.filter((row) => !row.tail),
     );
-    const chooser = () => props.onSelect !== undefined;
+    const chooser = () => !!props.onSelect;
 
     return (
         <div class={cn("min-w-0", props.class)}>
@@ -397,16 +398,25 @@ export const LolmixWinFullTable: Component<{
     // Defaults to "column".
     width?: LolmixWinTableWidth;
     class?: string;
+    // Makes the table a chooser for the step of `chooseFor`.
+    chooseFor?: LolmixWinBuild;
+    onSelect?: (row: LolmixWinRowModel) => void;
 }> = (props) => {
-    const table = createMemo(() =>
-        lolmixWinTableOfStep(
+    const table = createMemo(() => {
+        const model = lolmixWinTableOfStep(
             props.block,
             props.viewKey,
             props.decision,
             props.build,
             props.ctx,
-        ),
-    );
+        );
+        return model && props.chooseFor
+            ? lolmixWinChooserTable(model, props.chooseFor)
+            : model;
+    });
+    const selectedKey = () =>
+        props.chooseFor?.steps.find((step) => step.decision === props.decision)
+            ?.pick.key;
     return (
         <Show when={table()}>
             {(current) => (
@@ -420,6 +430,8 @@ export const LolmixWinFullTable: Component<{
                         table={current()}
                         disclosure={props.disclosure}
                         width={props.width}
+                        selectedKey={selectedKey()}
+                        onSelect={props.chooseFor ? props.onSelect : undefined}
                     />
                 </div>
             )}

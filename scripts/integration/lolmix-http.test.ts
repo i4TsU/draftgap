@@ -9,6 +9,7 @@ import {
   LOLMIX_RECOMMENDATION_SECTIONS,
   lolmixAnalyzeEndpoint,
   parseLolmixResponse,
+  withLolmixItemPath,
 } from "../../apps/frontend/src/api/lolmix-api";
 import {
   lolmixRunePageDisplayEntries,
@@ -516,6 +517,80 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
       for (const row of [step.pick, ...step.close, step.most_picked])
         if (row) expect(listed, step.decision).toContain(row.key);
     }
+  });
+
+  test("the builds follow the items the player chose, and the parser reads all of it", async () => {
+    const asked = withLolmixItemPath(request, {
+      item_1: 3152,
+      item_3: 4645,
+      boots: 1,
+    });
+    if (!asked.ok) throw new Error(asked.message);
+    const raw = await postRaw(asked.payload);
+    const tables = parseLolmixResponse(raw)!.win_tables!;
+    expectNothingLost(raw.win_tables, tables, "win_tables");
+    expect(tables.item_path).toEqual(asked.payload.item_path);
+    // The page of the chosen first item is the only one that is fetched.
+    expect(tables.pages.first_items_wanted).toEqual([3152]);
+
+    const [build] = tables.builds;
+    const step = (decision: LolmixWinDecision) =>
+      build!.steps.find((item) => item.decision === decision)!;
+    expect(step("item_1")).toMatchObject({
+      chosen: true,
+      pick_reason: "chosen",
+      pick: { ids: [3152] },
+      instead_of: { ids: [3100] },
+    });
+    for (const decision of ["starter", "boots", "item_2", "skill_order"])
+      expect(step(decision as LolmixWinDecision).view, decision).toBe(
+        "first_item:3152",
+      );
+    // The second slot leaves the item chosen for the third one alone.
+    expect(step("item_2")).toMatchObject({
+      chosen: false,
+      reserved: ["4645"],
+      skipped: { key: "4645", reason: "reserved" },
+      pick: { ids: [3157] },
+    });
+    expect(step("item_3")).toMatchObject({
+      chosen: true,
+      pick: { ids: [4645] },
+    });
+    expect(build!.dropped_choices).toEqual([
+      { decision: "boots", id: 1, reason: "no_row", by: [] },
+    ]);
+    // Runes and summoners are settled before an item is.
+    expect(step("summoners").view).toBe("keystone:8128");
+
+    const endpoint = lolmixAnalyzeEndpoint(server.host, server.port)!;
+    const refused = await fetch(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ ...newClientPayload, item_path: { item_9: 1 } }),
+      headers: { "Content-Type": "application/json" },
+    });
+    expect(refused.status).toBe(400);
+  });
+
+  test("all items are listed whatever the slot, over all games and against the lobby", async () => {
+    const raw = await postRaw(newClientPayload);
+    const { items } = parseLolmixResponse(raw)!.win_tables!;
+    expect(items!.enemies).toBe(2);
+    expect(items!.rows.map((row) => row.key)).toEqual([
+      "4645",
+      "3100",
+      "3157",
+      "3152",
+    ]);
+    const [first] = items!.rows;
+    expect(first!.lobby_n).toBe(4_000);
+    expect(first!.n).toBe(20_000);
+    expect(first!.vs.map((entry) => entry.slot).sort()).toEqual([
+      "lane",
+      "top",
+    ]);
+    const lobby = items!.rows.map((row) => row.lobby_diff!);
+    expect(lobby).toEqual([...lobby].sort((a, b) => b - a));
   });
 
   test("a support's block has its quest item, and the parser reads all of it", async () => {

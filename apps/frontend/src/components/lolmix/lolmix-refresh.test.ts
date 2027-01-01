@@ -13,6 +13,7 @@ import {
     lolmixIsUpdating,
     lolmixLockedTeam,
     lolmixPlaceholder,
+    lolmixStaleTime,
     sameLolmixLockedTeam,
 } from "./lolmix-refresh";
 
@@ -26,6 +27,7 @@ const request: LolmixAnalyzeRequest = {
     sections: ["rune_page"],
     use_cache: true,
     min_share: 0.01,
+    item_path: {},
 };
 
 function success(
@@ -65,6 +67,31 @@ describe("LolmixQueryValue", () => {
         expect(prototype).not.toBe(Object.prototype);
         expect(Array.isArray(value)).toBe(false);
         expect(value.result).toEqual(success());
+    });
+});
+
+describe("lolmixStaleTime", () => {
+    test("keeps a complete answer for a request that comes back", () => {
+        expect(lolmixStaleTime(held(success()))).toBeGreaterThan(60_000);
+    });
+
+    test("asks again after a failure and for an answer with a page missing", () => {
+        expect(lolmixStaleTime(undefined)).toBe(0);
+        expect(
+            lolmixStaleTime(
+                held({ status: "unexpected-error", message: "down" }),
+            ),
+        ).toBe(0);
+        const partial = success();
+        partial.data.warnings = [
+            {
+                slot: "jungle",
+                error_type: "TimeoutError",
+                enemy_name: "Kha'Zix",
+                message: "late",
+            },
+        ];
+        expect(lolmixStaleTime(held(partial))).toBe(0);
     });
 });
 

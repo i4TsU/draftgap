@@ -36,22 +36,46 @@ const DECISIONS = [
 
 export type LolmixWinDecision = (typeof DECISIONS)[number];
 
+// The steps whose item the player can choose: the request's `item_path`.
+export const LOLMIX_WIN_PATH_DECISIONS = [
+    "support_item",
+    "boots",
+    "item_1",
+    "item_2",
+    "item_3",
+    "item_4",
+] as const satisfies readonly LolmixWinDecision[];
+
+export type LolmixWinPathDecision = (typeof LOLMIX_WIN_PATH_DECISIONS)[number];
+
+// The player's own item per step. A step that is absent follows the build.
+export type LolmixWinPath = Partial<Record<LolmixWinPathDecision, number>>;
+
 const PICK_REASONS = [
     "wins_most",
     "wins_most_tied",
     "tied_most_games",
     "only_option",
     "no_row_above_floor",
+    // The player's own item.
+    "chosen",
 ] as const;
 
 export type LolmixWinPickReason = (typeof PICK_REASONS)[number];
 
-const SKIP_REASONS = ["held", "excluded", "chosen_again"] as const;
+const SKIP_REASONS = ["held", "excluded", "reserved", "chosen_again"] as const;
 
 // Why a step does not take the pick of its own table: the build has the item
-// already, the game does not allow it beside an item the build has, or it is an
+// already, the game does not allow it beside an item the build has, the player
+// chose it (or an item it is not allowed beside) for a later step, or it is an
 // option and the choice without those items falls on another row.
 export type LolmixWinSkipReason = (typeof SKIP_REASONS)[number];
+
+const DROP_REASONS = ["no_row", "held", "excluded"] as const;
+
+// Why a build does not follow an item of the player: nobody took it in that
+// step, or the build has it, or an item it is not allowed beside, by then.
+export type LolmixWinDropReason = (typeof DROP_REASONS)[number];
 
 export type LolmixWinRow = {
     // Stable within its table: "8229", "1102_2003", "11_14", "WEQ".
@@ -155,12 +179,29 @@ export type LolmixWinStep = {
     skipped?: {
         key: string;
         reason?: LolmixWinSkipReason;
-        // "excluded" only: the items of the build that exclude it.
+        // The items that exclude it: those of the build ("excluded"), or those
+        // the player chose for a later step ("reserved").
         by: number[];
     };
     // Rows of the step's table that are no option here: items the build has,
     // and those the game does not allow beside them.
     unavailable?: string[];
+    // Rows the build leaves alone here because of an item the player chose for
+    // a later step.
+    reserved?: string[];
+    // `pick` is the player's own item (`pick_reason` is "chosen").
+    chosen?: boolean;
+    // What the build would take in a chosen step; absent when it is the same.
+    instead_of?: LolmixWinRow;
+};
+
+// An item of the player that a build does not follow.
+export type LolmixWinDroppedChoice = {
+    decision: LolmixWinDecision;
+    id: number;
+    reason?: LolmixWinDropReason;
+    // "excluded" only.
+    by: number[];
 };
 
 export type LolmixWinRunePage = {
@@ -184,6 +225,32 @@ export type LolmixWinBuild = {
     low_share: boolean;
     runes?: LolmixWinRunePage;
     steps: LolmixWinStep[];
+    dropped_choices?: LolmixWinDroppedChoice[];
+};
+
+// A completed item over all its slots. The numbers of the row are over all
+// games; those that start with `lobby_` over the games against this lobby's
+// enemies, added together. Both differences compare an item with the average
+// of the slots it was bought in.
+export type LolmixWinItemRow = LolmixWinRow & {
+    minute?: number;
+    // Absent before an enemy is known and for an item nobody had against them.
+    lobby_n?: number;
+    lobby_wr?: number;
+    lobby_diff?: number;
+    lobby_margin?: number;
+    lobby_low_sample?: boolean;
+    vs: LolmixWinMatchup[];
+};
+
+export type LolmixWinItems = {
+    // The champion's games, which the shares are of.
+    games?: number;
+    // Enemies whose page is in the `lobby_` numbers.
+    enemies: number;
+    // Highest `lobby_diff` first; by `diff` when there are no enemies.
+    rows: LolmixWinItemRow[];
+    rows_cut: number;
 };
 
 export type LolmixWinFailedPage = {
@@ -198,12 +265,16 @@ export type LolmixWinTables = {
     low_sample_games?: number;
     // Rows with a smaller share of their table's games are marked `low_share`.
     min_share?: number;
+    // The player's items this response was made for.
+    item_path?: LolmixWinPath;
     champion?: { games: number; wr: number };
     start_keystone_id?: number;
     // The "all" view first, then the keystones, then the first items.
     views: LolmixWinView[];
     // One per loaded keystone page, the one to open on first.
     builds: LolmixWinBuild[];
+    // Every completed item, whatever the slot.
+    items?: LolmixWinItems;
     pages: {
         keystones_wanted: number[];
         keystones_loaded: number[];
@@ -238,11 +309,13 @@ function parseBlock(value: unknown): LolmixWinTables | undefined {
         version: 1,
         low_sample_games: num(record.low_sample_games),
         min_share: num(record.min_share),
+        item_path: itemPath(record.item_path),
         champion:
             games !== undefined && wr !== undefined ? { games, wr } : undefined,
         start_keystone_id: int(record.start_keystone_id),
         views,
         builds: list(record.builds, build),
+        items: items(record.items),
         pages: {
             keystones_wanted: list(pages?.keystones_wanted, int),
             keystones_loaded: list(pages?.keystones_loaded, int),
@@ -251,6 +324,44 @@ function parseBlock(value: unknown): LolmixWinTables | undefined {
             failed: list(pages?.failed, failedPage),
         },
         notes: list(record.notes, str),
+    };
+}
+
+function itemPath(value: unknown): LolmixWinPath {
+    const record = asRecord(value);
+    const path: LolmixWinPath = {};
+    for (const name of LOLMIX_WIN_PATH_DECISIONS) {
+        const id = int(record?.[name]);
+        if (id !== undefined) path[name] = id;
+    }
+    return path;
+}
+
+function items(value: unknown): LolmixWinItems | undefined {
+    const record = asRecord(value);
+    const rows = list(record?.rows, itemRow);
+    if (!record || rows.length === 0) return;
+    return {
+        games: num(record.games),
+        enemies: num(record.enemies) ?? 0,
+        rows,
+        rows_cut: num(record.rows_cut) ?? 0,
+    };
+}
+
+function itemRow(value: unknown): LolmixWinItemRow | undefined {
+    const base = row(value);
+    const record = asRecord(value);
+    if (!base || !record) return;
+    return {
+        ...base,
+        minute: num(record.minute),
+        lobby_n: num(record.lobby_n),
+        lobby_wr: num(record.lobby_wr),
+        lobby_diff: num(record.lobby_diff),
+        lobby_margin: num(record.lobby_margin),
+        lobby_low_sample: bool(record.lobby_low_sample),
+        vs: list(record.vs, matchup),
     };
 }
 
@@ -400,6 +511,20 @@ function build(value: unknown): LolmixWinBuild | undefined {
         low_share: record.low_share === true,
         runes: runePage(record.runes),
         steps: list(record.steps, step),
+        dropped_choices: list(record.dropped_choices, droppedChoice),
+    };
+}
+
+function droppedChoice(value: unknown): LolmixWinDroppedChoice | undefined {
+    const record = asRecord(value);
+    const name = decision(record?.decision);
+    const id = int(record?.id);
+    if (!record || !name || id === undefined) return;
+    return {
+        decision: name,
+        id,
+        reason: DROP_REASONS.find((reason) => reason === record.reason),
+        by: list(record.by, int),
     };
 }
 
@@ -444,6 +569,9 @@ function step(value: unknown): LolmixWinStep | undefined {
         pick_reason: pickReason(record.pick_reason),
         skipped: skipped(record.skipped),
         unavailable: list(record.unavailable, str),
+        reserved: list(record.reserved, str),
+        chosen: record.chosen === true,
+        instead_of: row(record.instead_of),
     };
 }
 
@@ -493,6 +621,10 @@ function num(value: unknown) {
 
 function int(value: unknown) {
     return Number.isInteger(value) ? (value as number) : undefined;
+}
+
+function bool(value: unknown) {
+    return typeof value === "boolean" ? value : undefined;
 }
 
 function str(value: unknown) {

@@ -1,4 +1,8 @@
-import type { LolmixWinDecision } from "../../api/lolmix-win-tables";
+import type {
+    LolmixWinDecision,
+    LolmixWinPath,
+    LolmixWinPathDecision,
+} from "../../api/lolmix-win-tables";
 import type { LolmixBuildView } from "./lolmix-build";
 import type { LolmixBuildSize } from "./LolmixBuildCard";
 import type { LolmixRuneView, LolmixRuneViewPage } from "./lolmix-rune-recs";
@@ -72,6 +76,8 @@ export type LolmixWinBlock =
     | "winSteps"
     // The summoner spells alone, as a build step.
     | "winSummoners"
+    // Every completed item against this lobby, whatever the slot.
+    | "winItems"
     // Options this lobby moves.
     | "winLobby"
     // Failed pages and notes.
@@ -215,7 +221,8 @@ export function lolmixStageLayout(input: {
 // The win-rate panel. Champ select shows what is set before the game and
 // nothing else: the keystone table, then the shown build's rune page, wide,
 // with the summoners and what this lobby moves beside it. In game the runes
-// are fixed: one line that can be opened, and the build steps take the width.
+// are fixed: one line that can be opened, and the build steps take the width,
+// with the table of all items below them.
 // Without a loaded keystone page there is no build; the summoners then come
 // from the table over all games.
 export function lolmixWinStageLayout(input: {
@@ -223,8 +230,9 @@ export function lolmixWinStageLayout(input: {
     hasKeystones: boolean;
     hasBuild: boolean;
     hasRunes: boolean;
+    hasItems: boolean;
 }): LolmixStageLayout {
-    const { stage, hasKeystones, hasBuild, hasRunes } = input;
+    const { stage, hasKeystones, hasBuild, hasRunes, hasItems } = input;
     const base = {
         stage,
         under: [] as LolmixLayoutBlock[],
@@ -239,6 +247,7 @@ export function lolmixWinStageLayout(input: {
             strip: hasKeystones || hasBuild ? ["winSummary"] : [],
             main: ["winSteps"],
             side: [],
+            foot: hasItems ? ["winItems", ...base.foot] : base.foot,
         };
     }
     if (!hasBuild) {
@@ -365,6 +374,39 @@ export function lolmixWinOpenAfter(
     );
     if (open) keys.push(key);
     return keys.length > 0 ? { scope, keys } : undefined;
+}
+
+// The items the player takes instead of the build's, for the same champion and
+// lane.
+export type LolmixWinPathState = { scope: string; items: LolmixWinPath };
+
+const NO_PATH: LolmixWinPath = {};
+
+export function lolmixWinPathItems(
+    state: LolmixWinPathState | undefined,
+    scope: string | undefined,
+): LolmixWinPath {
+    return state && state.scope === scope ? state.items : NO_PATH;
+}
+
+/**
+ * The path with another item in one step, or without one (undefined). An item
+ * is bought once, so choosing it for another slot moves it there.
+ */
+export function lolmixWinPathAfter(
+    state: LolmixWinPathState | undefined,
+    scope: string | undefined,
+    decision: LolmixWinPathDecision,
+    itemId: number | undefined,
+): LolmixWinPathState | undefined {
+    if (!scope) return;
+    const items = Object.fromEntries(
+        Object.entries(lolmixWinPathItems(state, scope)).filter(
+            ([step, id]) => step !== decision && id !== itemId,
+        ),
+    ) as LolmixWinPath;
+    if (itemId !== undefined) items[decision] = itemId;
+    return Object.keys(items).length > 0 ? { scope, items } : undefined;
 }
 
 // "Show Lolalytics' highest-win version" is remembered per page: same scope

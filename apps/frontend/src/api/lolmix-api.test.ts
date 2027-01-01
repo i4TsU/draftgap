@@ -16,6 +16,7 @@ import {
     lolmixHealthEndpoint,
     lolmixServerConfig,
     parseLolmixResponse,
+    withLolmixItemPath,
     roleToLolmixLane,
 } from "./lolmix-api";
 import { parseLolmixBuildPlan } from "./lolmix-build-plan";
@@ -200,7 +201,41 @@ describe("buildLolmixAnalyzeRequest", () => {
             sections: [...LOLMIX_REQUEST_SECTIONS],
             use_cache: true,
             min_share: 0.01,
+            item_path: {},
         });
+    });
+
+    test("carries the player's own items and leaves the rest as it is", () => {
+        const request = {
+            ok: true as const,
+            payload: {
+                my_champion_id: 157,
+                my_lane: "middle" as const,
+                enemies: [],
+                tier: "all",
+                patch: "30",
+                top_n: LOLMIX_DEFAULT_TOP_N,
+                sections: [...LOLMIX_REQUEST_SECTIONS],
+                use_cache: true,
+                min_share: 0.01,
+                item_path: {},
+            },
+            championKey: "157",
+            championName: "Yasuo",
+            lane: "middle" as const,
+            enemyCount: 0,
+        };
+        expect(withLolmixItemPath(request, { item_1: 3153 })).toEqual({
+            ...request,
+            payload: { ...request.payload, item_path: { item_1: 3153 } },
+        });
+
+        const invalid = {
+            ok: false as const,
+            reason: "missing-dataset" as const,
+            message: "no data",
+        };
+        expect(withLolmixItemPath(invalid, { item_1: 3153 })).toBe(invalid);
     });
 
     test("asks for the build plan and the win-rate tables with their pseudo-sections", () => {
@@ -361,6 +396,7 @@ describe("fetchLolmixRecommendations", () => {
                 sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
                 use_cache: true,
                 min_share: 0.01,
+                item_path: {},
             },
             async () => {
                 throw new TypeError("Failed to fetch");
@@ -384,6 +420,7 @@ describe("fetchLolmixRecommendations", () => {
             sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
             use_cache: true,
             min_share: 0.01,
+            item_path: {},
         };
         const never = new Promise<never>(() => {});
         const hangingBody = () => {
@@ -439,6 +476,7 @@ describe("fetchLolmixRecommendations", () => {
                 sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
                 use_cache: true,
                 min_share: 0.01,
+                item_path: {},
             },
             async () =>
                 new Response(JSON.stringify(minimalResponse), {
@@ -471,6 +509,7 @@ describe("fetchLolmixRecommendations", () => {
                 sections: [...LOLMIX_RECOMMENDATION_SECTIONS],
                 use_cache: true,
                 min_share: 0.01,
+                item_path: {},
             },
             async () =>
                 new Response(

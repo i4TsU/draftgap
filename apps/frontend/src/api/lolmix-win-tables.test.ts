@@ -16,6 +16,20 @@ const row = (key: string, diff: number, extra: object = {}) => ({
     ...extra,
 });
 
+const vs = [
+    {
+        slot: "lane",
+        champion_id: 238,
+        n: 4_000,
+        wr: 0.55,
+        diff: 0.06,
+        shift: 0.022,
+        margin: 0.015,
+        low_sample: false,
+        notable: true,
+    },
+];
+
 const keystoneTable = {
     decision: "keystone",
     baseline: "champion",
@@ -23,19 +37,7 @@ const keystoneTable = {
     games: 100_000,
     rows: [
         row("8229", 0.04, {
-            vs: [
-                {
-                    slot: "lane",
-                    champion_id: 238,
-                    n: 4_000,
-                    wr: 0.55,
-                    diff: 0.06,
-                    shift: 0.022,
-                    margin: 0.015,
-                    low_sample: false,
-                    notable: true,
-                },
-            ],
+            vs,
             lobby: { shift: 0.01, margin: 0.012, enemies: 3, notable: false },
         }),
         row("9923", -0.02),
@@ -70,6 +72,7 @@ const block = {
     version: 1,
     low_sample_games: 2000,
     min_share: 0.01,
+    item_path: { item_1: 2503, boots: "3020", item_9: 1 },
     champion: { games: 100_000, wr: 0.5 },
     start_keystone_id: 8229,
     views: [
@@ -126,6 +129,22 @@ const block = {
                     pick_reason: "tied_most_games",
                     skipped: { key: "3100", reason: "excluded", by: [3078] },
                     unavailable: ["3100", "3078"],
+                    reserved: ["3089"],
+                    chosen: false,
+                    instead_of: null,
+                },
+                {
+                    decision: "item_3",
+                    view: "first_item:2503",
+                    pick: row("3089", 0.01),
+                    close: [],
+                    most_picked: null,
+                    pick_reason: "chosen",
+                    skipped: null,
+                    unavailable: [],
+                    reserved: [],
+                    chosen: true,
+                    instead_of: row("3157", 0.02),
                 },
                 {
                     decision: "skill_order",
@@ -137,8 +156,35 @@ const block = {
                     skipped: null,
                 },
             ],
+            dropped_choices: [
+                {
+                    decision: "item_4",
+                    id: 3100,
+                    reason: "excluded",
+                    by: [3078],
+                },
+                { decision: "item_4", reason: "held" },
+            ],
         },
     ],
+    items: {
+        games: 100_000,
+        enemies: 2,
+        rows: [
+            row("3089", 0.02, {
+                minute: 24.5,
+                lobby_n: 9_000,
+                lobby_wr: 0.56,
+                lobby_diff: 0.024,
+                lobby_margin: 0.01,
+                lobby_low_sample: false,
+                vs,
+            }),
+            row("3157", 0.01),
+            { key: "3100" },
+        ],
+        rows_cut: 4,
+    },
     pages: {
         keystones_wanted: [8229, 9923],
         keystones_loaded: [8229],
@@ -219,7 +265,7 @@ describe("parseLolmixWinTables", () => {
 
         const [build] = parsed.builds;
         expect(build.runes?.primary).toEqual([8229, 8226, 8210, 8237]);
-        const [second, skills] = build.steps;
+        const [second, third, skills] = build.steps;
         expect(second.view).toBe("first_item:2503");
         expect(second.pick.ids).toEqual([6653]);
         expect(second.close.map((item) => item.key)).toEqual(["3157"]);
@@ -230,6 +276,12 @@ describe("parseLolmixWinTables", () => {
             by: [3078],
         });
         expect(second.unavailable).toEqual(["3100", "3078"]);
+        expect(second.reserved).toEqual(["3089"]);
+        expect(second.chosen).toBe(false);
+        expect(second.instead_of).toBeUndefined();
+        expect(third.pick_reason).toBe("chosen");
+        expect(third.chosen).toBe(true);
+        expect(third.instead_of?.key).toBe("3157");
         expect(skills.pick).toMatchObject({ key: "WEQ", ids: [] });
         expect(skills.skipped).toBeUndefined();
         expect(skills.most_picked).toBeUndefined();
@@ -238,6 +290,43 @@ describe("parseLolmixWinTables", () => {
             { kind: "keystone", id: 9923, reason: "not_loaded" },
         ]);
         expect(parsed.notes).toEqual(["tables_list_the_most_played_rows"]);
+    });
+
+    test("reads the player's items and what became of them", () => {
+        const parsed = parseLolmixWinTables(block)!;
+        // Steps it does not know and ids that are none are left out.
+        expect(parsed.item_path).toEqual({ item_1: 2503 });
+        expect(parsed.builds[0].dropped_choices).toEqual([
+            { decision: "item_4", id: 3100, reason: "excluded", by: [3078] },
+        ]);
+    });
+
+    test("reads the table of all items", () => {
+        const { items } = parseLolmixWinTables(block)!;
+        expect(items).toMatchObject({
+            games: 100_000,
+            enemies: 2,
+            rows_cut: 4,
+        });
+        expect(items!.rows.map((item) => item.key)).toEqual(["3089", "3157"]);
+        expect(items!.rows[0]).toMatchObject({
+            diff: 0.02,
+            minute: 24.5,
+            lobby_n: 9_000,
+            lobby_wr: 0.56,
+            lobby_diff: 0.024,
+            lobby_margin: 0.01,
+            lobby_low_sample: false,
+        });
+        expect(items!.rows[0].vs).toHaveLength(1);
+        expect(items!.rows[1].lobby_diff).toBeUndefined();
+        expect(items!.rows[1].vs).toEqual([]);
+        // A block without the table, or with an empty one, has none.
+        for (const value of [undefined, null, { rows: [] }, "items"]) {
+            expect(
+                parseLolmixWinTables({ ...block, items: value })!.items,
+            ).toBeUndefined();
+        }
     });
 
     test("rejects unknown versions, non-objects and a block without a table", () => {

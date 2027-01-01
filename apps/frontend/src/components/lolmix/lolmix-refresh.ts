@@ -35,6 +35,21 @@ export function lolmixPlaceholder(
     return previous;
 }
 
+const ANSWER_FRESH_MS = 5 * 60_000;
+
+/**
+ * How long an answer is not asked for again when its request comes back: an
+ * item the player chose is taken back, or the Builds tab is opened again. Such
+ * an answer is there at once, and stays when LoLMix has stopped since. One with
+ * a page missing is asked for again, and so is a failure.
+ */
+export function lolmixStaleTime(held: LolmixQueryValue | undefined) {
+    const result = held?.result;
+    return result?.status === "success" && result.data.warnings.length === 0
+        ? ANSWER_FRESH_MS
+        : 0;
+}
+
 type BuildPickLike = { team: "ally" | "opponent"; index: number };
 // A hover keeps its champion in championKey; it is not a locked enemy.
 type PickLike = { championKey: string | undefined; hover?: boolean };

@@ -182,7 +182,7 @@ export const WinTag: Component<{ tag: LolmixWinTag; class?: string }> = (
 ) => (
     <span
         class={cn(
-            "whitespace-nowrap rounded-sm border px-1 text-[10px] uppercase leading-[14px] tracking-wide",
+            "max-w-full truncate rounded-sm border px-1 text-[10px] uppercase leading-[14px] tracking-wide",
             TAG_CLASS[props.tag.kind],
             props.class,
         )}

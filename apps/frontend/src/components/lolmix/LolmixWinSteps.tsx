@@ -1,5 +1,5 @@
 import { Icon } from "solid-heroicons";
-import { chevronRight } from "solid-heroicons/solid";
+import { chevronRight, xMark } from "solid-heroicons/solid";
 import { Component, Index, Show, createMemo } from "solid-js";
 import type {
     LolmixWinBuild,
@@ -9,14 +9,30 @@ import type {
 import { cn } from "../../utils/style";
 import { LolmixClientSpellHint } from "./LolmixClientSpellHint";
 import type { IconSize } from "./LolmixIcons";
-import { WinDiff, WinGamesShare, WinIcons, WinStrip } from "./LolmixWinParts";
+import {
+    WinDiff,
+    WinGamesShare,
+    WinIcon,
+    WinIcons,
+    WinStrip,
+} from "./LolmixWinParts";
 import {
     LolmixWinFullTable,
     type LolmixWinDisclosure,
     type LolmixWinTableWidth,
 } from "./LolmixWinTable";
 import type { LolmixRowSize } from "./lolmix-layout";
-import { lolmixWinView, type LolmixWinContext } from "./lolmix-win";
+import {
+    lolmixWinView,
+    type LolmixWinContext,
+    type LolmixWinRowModel,
+} from "./lolmix-win";
+import {
+    isLolmixWinPathDecision,
+    lolmixWinPathEntries,
+    lolmixWinPending,
+    type LolmixWinChooser,
+} from "./lolmix-win-path";
 import {
     lolmixWinSteps,
     lolmixWinStepsSource,
@@ -34,6 +50,10 @@ import {
 // Steps whose numbers come from a first-item page stand behind a rule under a
 // line that names the item. A pick without one row above the cutoff is
 // dimmed and its reason is a dashed low-sample tag.
+//
+// With a `chooser` (in game) the item steps take other items: a click on one of
+// the other rows, or on a row of the opened table, takes it, and the line above
+// the steps names the player's items and takes them back.
 //
 // The columns follow the width of the layout column (LolmixSizedColumn is the
 // container): narrow, the label is above the pick and the other rows below it;
@@ -99,9 +119,14 @@ export const LolmixWinSteps: Component<{
     disclosure: LolmixWinDisclosure;
     // The only steps to show, when given: champ select shows the summoners.
     only?: readonly LolmixWinDecision[];
+    // Lets the player take other items, which needs a build to follow them.
+    chooser?: LolmixWinChooser;
 }> = (props) => {
     const steps = createMemo(() =>
-        lolmixWinSteps(props.block, props.build, props.ctx, props.only),
+        lolmixWinSteps(props.block, props.build, props.ctx, {
+            only: props.only,
+            chooser: props.chooser,
+        }),
     );
     const source = createMemo(() =>
         lolmixWinStepsSource(
@@ -113,6 +138,9 @@ export const LolmixWinSteps: Component<{
     return (
         <Show when={steps().length > 0}>
             <section class="min-w-0" aria-label="Build steps">
+                <Show when={props.build && props.chooser}>
+                    {(chooser) => <PathLine {...props} chooser={chooser()} />}
+                </Show>
                 <div class={props.only ? FEW_STEPS_GRID_CLASS : GRID_CLASS}>
                     <div class="col-span-full grid grid-cols-subgrid items-baseline pb-0.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-neutral-500">
                         <Show
@@ -154,6 +182,86 @@ export const LolmixWinSteps: Component<{
     );
 };
 
+// The player's own items, each with a way back. Without one it says how to
+// take one.
+const PathLine: Component<{
+    block: LolmixWinTables;
+    build: LolmixWinBuild | undefined;
+    ctx: LolmixWinContext;
+    chooser: LolmixWinChooser;
+}> = (props) => {
+    const entries = createMemo(() =>
+        lolmixWinPathEntries(
+            props.block,
+            props.build,
+            props.chooser.path,
+            lolmixWinPending(props.block, props.build, props.chooser),
+            props.ctx,
+        ),
+    );
+    return (
+        <div class="pb-1.5 text-[11px] leading-snug text-neutral-400">
+            <Show
+                when={entries().length > 0}
+                fallback={
+                    <p>
+                        Buying something else? Click it in its step (open the
+                        step for the full list) and the rest of the build
+                        follows.
+                    </p>
+                }
+            >
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span class="font-semibold uppercase tracking-wide text-neutral-300">
+                        Your picks
+                    </span>
+                    <Index each={entries()}>
+                        {(entry) => (
+                            <button
+                                type="button"
+                                class={cn(
+                                    "flex items-center gap-1 rounded-md bg-neutral-800 py-0.5 pl-0.5 pr-1 text-neutral-200 transition hover:bg-neutral-700",
+                                    entry().problem && "opacity-60",
+                                )}
+                                title={entry().title}
+                                aria-label={entry().title}
+                                onClick={() =>
+                                    props.chooser.choose(
+                                        entry().decision,
+                                        undefined,
+                                    )
+                                }
+                            >
+                                <WinIcon icon={entry().icon} size="sm" />
+                                {entry().label}
+                                <Icon
+                                    path={xMark}
+                                    class="h-3 w-3 text-neutral-400"
+                                />
+                            </button>
+                        )}
+                    </Index>
+                    <button
+                        type="button"
+                        class="font-semibold uppercase text-blue-300 hover:text-blue-200"
+                        title="Take every item of the build again."
+                        onClick={() => props.chooser.clear()}
+                    >
+                        Reset
+                    </button>
+                </div>
+                <Index each={entries().filter((entry) => entry.problem)}>
+                    {(entry) => (
+                        <p class="pt-0.5 text-amber-200/90">
+                            {entry().problem}
+                        </p>
+                    )}
+                </Index>
+            </Show>
+        </div>
+    );
+};
+
 const Step: Component<{
     step: LolmixWinStepModel;
     block: LolmixWinTables;
@@ -163,38 +271,67 @@ const Step: Component<{
     width: LolmixWinTableWidth;
     disclosure: LolmixWinDisclosure;
     only?: readonly LolmixWinDecision[];
+    chooser?: LolmixWinChooser;
 }> = (props) => {
+    let toggle: HTMLButtonElement | undefined;
     const sizes = () => SIZES[props.size];
     const open = () => props.disclosure.isOpen(props.step.tableId);
+    // Taking the item the build would take is the same as having none.
+    const choose = (option: { key: string; choice: number | undefined }) => {
+        const { decision, pick, others } = props.step;
+        if (option.choice === undefined || option.key === pick.key) return;
+        if (!isLolmixWinPathDecision(decision)) return;
+        const own = others.find((other) => other.insteadOf);
+        props.chooser?.choose(
+            decision,
+            option.key === own?.key ? undefined : option.choice,
+        );
+        // The rest of the build is what the player wants to see next.
+        if (open()) {
+            props.disclosure.setOpen(props.step.tableId, false);
+            toggle?.focus();
+        }
+    };
     const rule = () =>
         props.step.mixedText ? "border-neutral-500" : "border-transparent";
 
     return (
         <>
             <Show when={props.step.mixedStart}>
-                <p class="col-span-full border-l-2 border-t border-l-neutral-500 border-t-neutral-800 pl-1.5 pt-1 text-[11px] leading-4 text-neutral-300">
+                <p
+                    class={cn(
+                        "col-span-full border-l-2 border-t border-l-neutral-500 border-t-neutral-800 pl-1.5 pt-1 text-[11px] leading-4 text-neutral-300",
+                        props.step.pending === "stale" && "opacity-50",
+                    )}
+                >
                     {props.step.mixedText}
                 </p>
             </Show>
-            <button
-                type="button"
-                aria-expanded={open()}
+            {/* The whole row opens the table; the button in it is for the
+                keyboard, and the other rows are buttons of their own. */}
+            <div
                 title={props.step.title}
                 class={cn(
-                    "col-span-full grid grid-cols-subgrid items-center gap-y-1 border-l-2 pl-1 text-left transition hover:bg-neutral-800/50",
+                    "col-span-full grid cursor-pointer grid-cols-subgrid items-center gap-y-1 border-l-2 pl-1 text-left transition hover:bg-neutral-800/50",
                     sizes().row,
                     rule(),
                     !props.step.mixedText || !props.step.mixedStart
                         ? "border-t border-t-neutral-800"
                         : undefined,
                     open() && "bg-neutral-800/40",
+                    props.step.pending === "stale" && "opacity-50",
                 )}
                 onClick={() =>
                     props.disclosure.setOpen(props.step.tableId, !open())
                 }
             >
                 <span class="col-span-full flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 @md:col-span-1">
-                    <span class="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400 @md:w-full">
+                    <button
+                        ref={toggle}
+                        type="button"
+                        aria-expanded={open()}
+                        class="flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-wide text-neutral-400 @md:w-full"
+                    >
                         <Icon
                             path={chevronRight}
                             class={cn(
@@ -203,13 +340,15 @@ const Step: Component<{
                             )}
                         />
                         {props.step.label}
-                    </span>
+                    </button>
                     <span
                         class={cn(
                             "text-[10px] uppercase leading-[14px] tracking-wide",
-                            props.step.thin
-                                ? "rounded-sm border border-dashed border-neutral-600 px-1 text-neutral-400"
-                                : "text-neutral-300 @md:pl-4",
+                            props.step.chosen
+                                ? "rounded-sm bg-neutral-200 px-1 font-semibold text-neutral-900 @md:ml-4"
+                                : props.step.thin
+                                  ? "rounded-sm border border-dashed border-neutral-600 px-1 text-neutral-400"
+                                  : "text-neutral-300 @md:pl-4",
                         )}
                         title={props.step.reason.title}
                     >
@@ -219,6 +358,14 @@ const Step: Component<{
                             "most\u00a0picked",
                         )}
                     </span>
+                    <Show when={props.step.pending === "changed"}>
+                        <span
+                            class="text-[10px] uppercase leading-[14px] tracking-wide text-neutral-400 @md:pl-4"
+                            role="status"
+                        >
+                            updating
+                        </span>
+                    </Show>
                 </span>
                 <span
                     class={cn(
@@ -300,6 +447,7 @@ const Step: Component<{
                                 <Other
                                     option={option()}
                                     size={sizes().otherIcon}
+                                    onChoose={choose}
                                 />
                             )}
                         </Index>
@@ -310,7 +458,7 @@ const Step: Component<{
                         {props.step.note}
                     </span>
                 </Show>
-            </button>
+            </div>
             <Show when={props.step.decision === "summoners" && props.build}>
                 <div class="col-span-full empty:hidden @md:col-start-2">
                     <LolmixClientSpellHint
@@ -323,7 +471,12 @@ const Step: Component<{
                 </div>
             </Show>
             <Show when={open()}>
-                <Tables {...props} />
+                <Tables
+                    {...props}
+                    onSelect={(row) =>
+                        choose({ key: row.key, choice: row.ids[0] })
+                    }
+                />
             </Show>
         </>
     );
@@ -337,55 +490,70 @@ const Tables: Component<{
     ctx: LolmixWinContext;
     width: LolmixWinTableWidth;
     disclosure: LolmixWinDisclosure;
-}> = (props) => (
-    <div class="col-span-full flex min-w-0 flex-col gap-1 pb-2">
-        <LolmixWinFullTable
-            block={props.block}
-            ctx={props.ctx}
-            viewKey={props.step.viewKey}
-            decision={props.step.decision}
-            build={props.build}
-            disclosure={props.disclosure}
-            width={props.width}
-        />
-        <Index each={props.step.otherViews}>
-            {(other) => {
-                const open = () => props.disclosure.isOpen(other().id);
-                return (
-                    <>
-                        <button
-                            type="button"
-                            aria-expanded={open()}
-                            class="flex items-center gap-1 rounded-sm px-1 text-left text-[11px] text-neutral-400 transition hover:text-neutral-100"
-                            onClick={() =>
-                                props.disclosure.setOpen(other().id, !open())
-                            }
-                        >
-                            <Icon
-                                path={chevronRight}
-                                class={cn(
-                                    "h-3 w-3 shrink-0 transition",
-                                    open() && "rotate-90",
-                                )}
-                            />
-                            {other().label}
-                        </button>
-                        <Show when={open()}>
-                            <LolmixWinFullTable
-                                block={props.block}
-                                ctx={props.ctx}
-                                viewKey={other().key}
-                                decision={props.step.decision}
-                                disclosure={props.disclosure}
-                                width={props.width}
-                            />
-                        </Show>
-                    </>
-                );
-            }}
-        </Index>
-    </div>
-);
+    chooser?: LolmixWinChooser;
+    onSelect: (row: LolmixWinRowModel) => void;
+}> = (props) => {
+    const chooseFor = () =>
+        props.chooser && isLolmixWinPathDecision(props.step.decision)
+            ? props.build
+            : undefined;
+    return (
+        <div class="col-span-full flex min-w-0 flex-col gap-1 pb-2">
+            <LolmixWinFullTable
+                block={props.block}
+                ctx={props.ctx}
+                viewKey={props.step.viewKey}
+                decision={props.step.decision}
+                build={props.build}
+                disclosure={props.disclosure}
+                width={props.width}
+                chooseFor={chooseFor()}
+                onSelect={props.onSelect}
+            />
+            <Index each={props.step.otherViews}>
+                {(other) => {
+                    const open = () => props.disclosure.isOpen(other().id);
+                    return (
+                        <>
+                            <button
+                                type="button"
+                                aria-expanded={open()}
+                                class="flex items-center gap-1 rounded-sm px-1 text-left text-[11px] text-neutral-400 transition hover:text-neutral-100"
+                                onClick={() =>
+                                    props.disclosure.setOpen(
+                                        other().id,
+                                        !open(),
+                                    )
+                                }
+                            >
+                                <Icon
+                                    path={chevronRight}
+                                    class={cn(
+                                        "h-3 w-3 shrink-0 transition",
+                                        open() && "rotate-90",
+                                    )}
+                                />
+                                {other().label}
+                            </button>
+                            <Show when={open()}>
+                                <LolmixWinFullTable
+                                    block={props.block}
+                                    ctx={props.ctx}
+                                    viewKey={other().key}
+                                    decision={props.step.decision}
+                                    disclosure={props.disclosure}
+                                    width={props.width}
+                                    chooseFor={chooseFor()}
+                                    onSelect={props.onSelect}
+                                />
+                            </Show>
+                        </>
+                    );
+                }}
+            </Index>
+        </div>
+    );
+};
 
 const Strip: Component<{ step: LolmixWinStepModel }> = (props) => (
     <Show when={props.step.strip}>
@@ -447,14 +615,47 @@ const PickIcons: Component<{
     </span>
 );
 
-// A tied row or the most picked one: the icon stands for the name.
-const Other: Component<{ option: LolmixWinStepOption; size: IconSize }> = (
-    props,
-) => (
-    <span
-        class="inline-flex items-center gap-1 whitespace-nowrap"
-        title={props.option.title}
+// A tied row, the most picked one or what the build would take: the icon stands
+// for the name. Where the player can choose, a click takes it.
+const Other: Component<{
+    option: LolmixWinStepOption;
+    size: IconSize;
+    onChoose: (option: LolmixWinStepOption) => void;
+}> = (props) => (
+    <Show
+        when={props.option.choice !== undefined}
+        fallback={
+            <span
+                class="inline-flex items-center gap-1 whitespace-nowrap"
+                title={props.option.title}
+            >
+                <OtherContent option={props.option} size={props.size} />
+            </span>
+        }
     >
+        <button
+            type="button"
+            class="-mx-1 inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1 transition hover:bg-neutral-700"
+            title={props.option.title}
+            aria-label={props.option.title}
+            onClick={(event) => {
+                event.stopPropagation();
+                props.onChoose(props.option);
+            }}
+        >
+            <OtherContent option={props.option} size={props.size} />
+        </button>
+    </Show>
+);
+
+const OtherContent: Component<{
+    option: LolmixWinStepOption;
+    size: IconSize;
+}> = (props) => (
+    <>
+        <Show when={props.option.insteadOf}>
+            <span class="text-neutral-400">instead of</span>
+        </Show>
         <Show when={props.option.tied}>
             <span class="text-neutral-400">=</span>
         </Show>
@@ -479,5 +680,5 @@ const Other: Component<{ option: LolmixWinStepOption; size: IconSize }> = (
         <Show when={props.option.mostPicked}>
             <span class="text-neutral-400">most picked</span>
         </Show>
-    </span>
+    </>
 );

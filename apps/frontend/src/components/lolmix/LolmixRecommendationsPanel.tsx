@@ -87,6 +87,8 @@ type Props = {
     port: number;
     onRefresh?: () => void;
     onRetryConnection?: () => void;
+    // Set while the player has items of their own in the request.
+    onClearWinPath?: () => void;
     isUpdating?: boolean;
     droppedEnemyCount?: number;
 };
@@ -96,11 +98,13 @@ export const LolmixRecommendationsPanel: Component = () => {
         connectionState,
         host,
         port,
-        query,
+        refresh,
         state,
         isUpdating,
         droppedEnemyCount,
         retryConnection,
+        winPath,
+        clearWinPath,
     } = useLolmix();
 
     return (
@@ -109,10 +113,13 @@ export const LolmixRecommendationsPanel: Component = () => {
             connectionStatus={connectionState().status}
             host={host()}
             port={port()}
-            onRefresh={() => query.refetch()}
+            onRefresh={() => void refresh()}
             onRetryConnection={() => {
-                void retryConnection().then(() => query.refetch());
+                void retryConnection().then(refresh);
             }}
+            onClearWinPath={
+                Object.keys(winPath()).length > 0 ? clearWinPath : undefined
+            }
             isUpdating={isUpdating()}
             droppedEnemyCount={droppedEnemyCount()}
         />
@@ -135,6 +142,14 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
             : undefined;
     const unexpectedError = () =>
         props.state.status === "unexpected-error" ? props.state : undefined;
+    const failed = () =>
+        props.state.status === "unavailable" ||
+        props.state.status === "validation-error" ||
+        props.state.status === "unexpected-error" ||
+        // Not asked at all, because LoLMix is known to be away.
+        (props.state.status === "idle" &&
+            (props.connectionStatus === "unavailable" ||
+                props.connectionStatus === "error"));
     // A memo, because the state is a new object whenever a fetch starts or
     // ends: everything below follows the response itself, which stays the same
     // object until another one replaces it.
@@ -323,6 +338,21 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                     )}
                 </Match>
             </Switch>
+            {/* The panel that takes them back is not there without an answer. */}
+            <Show when={failed() && props.onClearWinPath}>
+                {(clear) => (
+                    <p class="text-xs text-neutral-400">
+                        This was the build with your own items.{" "}
+                        <button
+                            type="button"
+                            class="font-semibold uppercase text-blue-300 hover:text-blue-200"
+                            onClick={() => clear()()}
+                        >
+                            Show the build without them
+                        </button>
+                    </p>
+                )}
+            </Show>
         </Panel>
     );
 };

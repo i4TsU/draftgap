@@ -451,11 +451,9 @@ describe("the steps of champ select", () => {
         pick_reason: "wins_most" as const,
     });
     const shown = (value: LolmixWinTables, build: LolmixWinBuild | undefined) =>
-        lolmixWinSteps(value, build, CTX, LOLMIX_PREGAME_STEPS).map((step) => [
-            step.decision,
-            step.viewKey,
-            step.pick.key,
-        ]);
+        lolmixWinSteps(value, build, CTX, {
+            only: LOLMIX_PREGAME_STEPS,
+        }).map((step) => [step.decision, step.viewKey, step.pick.key]);
 
     test("a build shows its summoners and no other step", () => {
         const build = {

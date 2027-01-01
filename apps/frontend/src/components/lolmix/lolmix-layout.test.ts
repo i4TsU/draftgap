@@ -21,6 +21,8 @@ import {
     LOLMIX_PREGAME_DECISIONS,
     lolmixWinIsOpen,
     lolmixWinOpenAfter,
+    lolmixWinPathAfter,
+    lolmixWinPathItems,
     lolmixWinStageLayout,
     type LolmixBuildBlock,
 } from "./lolmix-layout";
@@ -532,6 +534,7 @@ describe("win-rate panel layout", () => {
                 hasKeystones: true,
                 hasBuild: true,
                 hasRunes: true,
+                hasItems: true,
             }),
         ).toEqual({
             stage: "champ-select",
@@ -555,6 +558,7 @@ describe("win-rate panel layout", () => {
                         hasKeystones,
                         hasBuild,
                         hasRunes,
+                        hasItems: hasRunes,
                     });
                     const blocks = [
                         ...layout.strip,
@@ -565,6 +569,7 @@ describe("win-rate panel layout", () => {
                         ...layout.foot,
                     ];
                     expect(blocks).not.toContain("winSteps");
+                    expect(blocks).not.toContain("winItems");
                     expect(blocks).toContain("winSummoners");
                 }
             }
@@ -595,6 +600,7 @@ describe("win-rate panel layout", () => {
             hasKeystones: true,
             hasBuild: true,
             hasRunes: false,
+            hasItems: true,
         });
         expect(layout.main).toEqual(["winSummoners"]);
         expect(layout.side).toEqual([]);
@@ -608,6 +614,7 @@ describe("win-rate panel layout", () => {
             hasKeystones: true,
             hasBuild: false,
             hasRunes: false,
+            hasItems: true,
         });
         expect(layout.strip).toEqual(["winKeystones"]);
         expect(layout.main).toEqual(["winSummoners"]);
@@ -622,6 +629,7 @@ describe("win-rate panel layout", () => {
                 hasKeystones: true,
                 hasBuild: true,
                 hasRunes: true,
+                hasItems: true,
             }),
         ).toEqual({
             stage: "game",
@@ -631,7 +639,7 @@ describe("win-rate panel layout", () => {
             side: [],
             under: [],
             more: [],
-            foot: ["winLobby", "winNotes"],
+            foot: ["winItems", "winLobby", "winNotes"],
             runeCompact: false,
         });
         const bare = lolmixWinStageLayout({
@@ -639,9 +647,11 @@ describe("win-rate panel layout", () => {
             hasKeystones: true,
             hasBuild: false,
             hasRunes: false,
+            hasItems: false,
         });
         expect(bare.strip).toEqual(["winSummary"]);
         expect(bare.main).toEqual(["winSteps"]);
+        expect(bare.foot).toEqual(["winLobby", "winNotes"]);
     });
 
     test("without a keystone table and a build there is nothing to open", () => {
@@ -651,6 +661,7 @@ describe("win-rate panel layout", () => {
                 hasKeystones: false,
                 hasBuild: false,
                 hasRunes: false,
+                hasItems: true,
             });
             expect(layout.strip).toEqual([]);
             expect(layout.main).toEqual([
@@ -663,6 +674,7 @@ describe("win-rate panel layout", () => {
                 hasKeystones: false,
                 hasBuild: true,
                 hasRunes: true,
+                hasItems: true,
             }).strip,
         ).toEqual(["winHeading"]);
     });
@@ -722,5 +734,42 @@ describe("win-rate panel state", () => {
             keys: ["c"],
         });
         expect(lolmixWinOpenAfter(state, undefined, "c", true)).toBeUndefined();
+    });
+});
+
+describe("the player's own items", () => {
+    test("are kept per step, for one champion and lane", () => {
+        let state = lolmixWinPathAfter(undefined, "35:jungle", "item_1", 2503);
+        state = lolmixWinPathAfter(state, "35:jungle", "boots", 3020);
+        expect(lolmixWinPathItems(state, "35:jungle")).toEqual({
+            item_1: 2503,
+            boots: 3020,
+        });
+        expect(lolmixWinPathItems(state, "1:top")).toEqual({});
+        expect(lolmixWinPathItems(state, undefined)).toEqual({});
+        // Another champion starts with none of them.
+        expect(lolmixWinPathAfter(state, "1:top", "item_2", 3089)).toEqual({
+            scope: "1:top",
+            items: { item_2: 3089 },
+        });
+        expect(
+            lolmixWinPathAfter(state, undefined, "item_2", 3089),
+        ).toBeUndefined();
+    });
+
+    test("a step takes one item, and none again when it is undone", () => {
+        let state = lolmixWinPathAfter(undefined, "35:jungle", "item_1", 2503);
+        state = lolmixWinPathAfter(state, "35:jungle", "item_1", 3100);
+        expect(state?.items).toEqual({ item_1: 3100 });
+        expect(
+            lolmixWinPathAfter(state, "35:jungle", "item_1", undefined),
+        ).toBeUndefined();
+    });
+
+    test("an item chosen for another slot moves there", () => {
+        let state = lolmixWinPathAfter(undefined, "35:jungle", "item_3", 2503);
+        state = lolmixWinPathAfter(state, "35:jungle", "item_2", 3100);
+        state = lolmixWinPathAfter(state, "35:jungle", "item_1", 2503);
+        expect(state?.items).toEqual({ item_1: 2503, item_2: 3100 });
     });
 });

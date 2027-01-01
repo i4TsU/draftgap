@@ -19,7 +19,9 @@ import {
     lolmixAnalyzeEndpoint,
     lolmixServerConfig,
     notConfiguredLolmixConnectionState,
+    withLolmixItemPath,
 } from "../api/lolmix-api";
+import type { LolmixWinPathDecision } from "../api/lolmix-win-tables";
 import { createLolmixConnectionQuery } from "../api/lolmix-desktop";
 import { getTeamComps } from "@draftgap/core/src/role/role-predictor";
 import {
@@ -30,6 +32,7 @@ import {
     lolmixIsUpdating,
     lolmixLockedTeam,
     lolmixPlaceholder,
+    lolmixStaleTime,
     sameLolmixLockedTeam,
 } from "../components/lolmix/lolmix-refresh";
 import { normalizeLolmixMinPickRate } from "../components/lolmix/lolmix-display";
@@ -37,10 +40,13 @@ import {
     lolmixRunePageScope,
     lolmixRuneVariantSelectionAfter,
     lolmixWinOpenAfter,
+    lolmixWinPathAfter,
+    lolmixWinPathItems,
     type LolmixRunePageSelection,
     type LolmixRuneVariantSelection,
     type LolmixWinKeystoneSelection,
     type LolmixWinOpenState,
+    type LolmixWinPathState,
 } from "../components/lolmix/lolmix-layout";
 import { isLocalLockedBuildPick } from "../components/lolmix/lolmix-stage";
 import { useBuild } from "./BuildContext";
@@ -128,7 +134,7 @@ export function createLolmixContext() {
     const lockedOpponentTeamComp = createMemo(() =>
         teamCompOf(lockedOpponentTeam()),
     );
-    const request = createMemo(() =>
+    const draftRequest = createMemo(() =>
         buildLolmixAnalyzeRequest({
             buildPick: buildPick(),
             allyTeam: lockedAllyTeam(),
@@ -139,6 +145,22 @@ export function createLolmixContext() {
             useCache: config.lolmixUseCache,
             minShare: normalizeLolmixMinPickRate(config.lolmixPickRateFloor),
         }),
+    );
+    // What is remembered for the panel belongs to one champion and lane.
+    const runePageScope = createMemo(() => {
+        const current = draftRequest();
+        return current.ok
+            ? lolmixRunePageScope(current.championKey, current.lane)
+            : undefined;
+    });
+    // The items the player takes instead of the build's. LoLMix makes the
+    // builds follow them, so they are part of the request.
+    const [winPathState, setWinPathState] = createSignal<LolmixWinPathState>();
+    const winPath = createMemo(() =>
+        lolmixWinPathItems(winPathState(), runePageScope()),
+    );
+    const request = createMemo(() =>
+        withLolmixItemPath(draftRequest(), winPath()),
     );
 
     const connectionQuery = createQuery(() => ({
@@ -230,6 +252,7 @@ export function createLolmixContext() {
                     currentRequest.ok ? currentRequest.payload : undefined,
                     canFetch(),
                 ),
+            staleTime: (current) => lolmixStaleTime(current.state.data),
             refetchInterval: false,
             refetchOnMount: false,
             refetchOnWindowFocus: false,
@@ -243,6 +266,17 @@ export function createLolmixContext() {
             void queryClient.cancelQueries({ queryKey: ["lolmix"] });
         }
     });
+
+    // Counts the answer on screen as old first. A fetch that is cancelled
+    // (the Builds tab is left) brings it back, and it has to be asked for again
+    // then, however fresh it was. So are the other answers held.
+    const refresh = async () => {
+        await queryClient.invalidateQueries({
+            queryKey: ["lolmix"],
+            refetchType: "none",
+        });
+        return query.refetch();
+    };
 
     const isUpdating = () =>
         lolmixIsUpdating({
@@ -307,12 +341,6 @@ export function createLolmixContext() {
     const [moreOpen, setMoreOpen] = createSignal(false);
     const [runeCardOpen, setRuneCardOpen] = createSignal(false);
     const [nativeStatsOpen, setNativeStatsOpen] = createSignal<boolean>();
-    const runePageScope = createMemo(() => {
-        const current = request();
-        return current.ok
-            ? lolmixRunePageScope(current.championKey, current.lane)
-            : undefined;
-    });
     const [runePageSelection, setRunePageSelection] =
         createSignal<LolmixRunePageSelection>();
     const [runeVariantSelection, setRuneVariantSelection] =
@@ -340,6 +368,9 @@ export function createLolmixContext() {
                 if (winOpenState()?.scope !== scope) {
                     setWinOpenState(undefined);
                 }
+                if (winPathState()?.scope !== scope) {
+                    setWinPathState(undefined);
+                }
             },
             { defer: true },
         ),
@@ -351,6 +382,14 @@ export function createLolmixContext() {
     const setWinOpen = (key: string, open: boolean) =>
         setWinOpenState((state) =>
             lolmixWinOpenAfter(state, runePageScope(), key, open),
+        );
+    // Undefined takes the build's own item again.
+    const chooseWinItem = (
+        decision: LolmixWinPathDecision,
+        itemId: number | undefined,
+    ) =>
+        setWinPathState((state) =>
+            lolmixWinPathAfter(state, runePageScope(), decision, itemId),
         );
     const selectRunePage = (pageId: string) => {
         const scope = runePageScope();
@@ -365,7 +404,7 @@ export function createLolmixContext() {
         endpoint,
         connectionQuery,
         connectionState,
-        query,
+        refresh,
         request,
         state,
         isUpdating,
@@ -390,6 +429,9 @@ export function createLolmixContext() {
         selectWinKeystone,
         winOpenState,
         setWinOpen,
+        winPath,
+        chooseWinItem,
+        clearWinPath: () => setWinPathState(undefined),
     };
 }
 

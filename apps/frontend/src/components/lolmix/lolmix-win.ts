@@ -176,7 +176,10 @@ export type LolmixWinFloors = {
 };
 
 /** "2,000 games and a 1% pick rate": what a row needs to be compared. */
-function cutoffText({ floor, minShare }: LolmixWinFloors, word: "and" | "or") {
+export function lolmixWinCutoffText(
+    { floor, minShare }: LolmixWinFloors,
+    word: "and" | "or",
+) {
     const games = `${formatLolmixCount(floor)} games`;
     return minShare > 0
         ? `${games} ${word} a ${formatLolmixMinPickRate(minShare)} pick rate`
@@ -222,7 +225,7 @@ export function lolmixWinPickReason(
     floors: LolmixWinFloors,
     place: LolmixWinPickPlace,
 ) {
-    const enough = cutoffText(floors, "and");
+    const enough = lolmixWinCutoffText(floors, "and");
     switch (reason) {
         case "wins_most":
             return {
@@ -255,6 +258,11 @@ export function lolmixWinPickReason(
             return {
                 label: "under the cutoff · most picked",
                 text: `No option has at least ${enough}, so none is compared. This is the most picked one.`,
+            };
+        case "chosen":
+            return {
+                label: "your pick",
+                text: "You chose this item, and the build follows it.",
             };
         default:
             return { label: "in the build", text: "The build takes this row." };
@@ -312,7 +320,10 @@ export type LolmixWinTag = {
     title: string;
 };
 
-function markTag(mark: string, decision: LolmixWinDecision): LolmixWinTag {
+export function lolmixWinMarkTag(
+    mark: string,
+    decision: LolmixWinDecision,
+): LolmixWinTag {
     if (mark === "pseudo") {
         return decision === "support_item"
             ? {
@@ -398,7 +409,8 @@ function rowTags(
                 : `Picked in ${cutoffLabel} of these games, the minimum pick rate these tables were made with.`,
         });
     }
-    for (const mark of row.marks) tags.push(markTag(mark, table.decision));
+    for (const mark of row.marks)
+        tags.push(lolmixWinMarkTag(mark, table.decision));
     return tags;
 }
 
@@ -866,7 +878,7 @@ export type LolmixWinLobby = {
     title: string;
 };
 
-function enemyName(
+export function lolmixWinEnemyName(
     entry: Pick<LolmixWinMatchup, "slot" | "champion_id">,
     ctx: LolmixWinContext,
 ) {
@@ -886,7 +898,7 @@ function enemyName(
     );
 }
 
-function exactWithMargin(value: number, margin: number | undefined) {
+export function lolmixWinExact(value: number, margin: number | undefined) {
     const points = formatLolmixWinPointsExact(value);
     return margin === undefined
         ? points
@@ -903,7 +915,7 @@ export function lolmixWinLobby(
     );
     const enemies = row.vs
         .map((entry): LolmixWinShift => {
-            const enemy = enemyName(entry, ctx);
+            const enemy = lolmixWinEnemyName(entry, ctx);
             return {
                 slot: entry.slot,
                 enemy,
@@ -916,7 +928,7 @@ export function lolmixWinLobby(
                 lowSample: entry.low_sample,
                 notable: entry.notable,
                 title: [
-                    `vs ${enemy}: ${exactWithMargin(entry.shift, entry.margin)} points compared with the other games`,
+                    `vs ${enemy}: ${lolmixWinExact(entry.shift, entry.margin)} points compared with the other games`,
                     entry.n === undefined
                         ? undefined
                         : `${formatLolmixCount(entry.n)} games`,
@@ -971,7 +983,7 @@ export function lolmixWinLobby(
     ];
     if (row.lobby) {
         lines.push(
-            `Average over ${row.lobby.enemies ?? enemies.length} enemies: ${exactWithMargin(row.lobby.shift, row.lobby.margin)}${row.lobby.notable ? " · outside its margin" : ""}`,
+            `Average over ${row.lobby.enemies ?? enemies.length} enemies: ${lolmixWinExact(row.lobby.shift, row.lobby.margin)}${row.lobby.notable ? " · outside its margin" : ""}`,
         );
     }
     return { enemies, average, mark, title: lines.join("\n") };
@@ -997,6 +1009,7 @@ export type LolmixWinRowModel = {
     underCutoff: boolean;
     // No option of this decision ("no boots", "bought when ahead").
     marked: boolean;
+    marks: string[];
     picked: boolean;
     tags: LolmixWinTag[];
     axis: LolmixWinAxisMark | undefined;
@@ -1004,7 +1017,9 @@ export type LolmixWinRowModel = {
     tail: boolean;
     // Only rows of the "all" view.
     lobby: LolmixWinLobby | undefined;
-    // Set by the keystone table only: whether the row selects a build.
+    // Set by a table that is a chooser: whether the row can be taken, and what
+    // a click does. Keystones (lolmixWinKeystoneTable) select a build, items
+    // (lolmixWinChooserTable, lolmix-win-path.ts) go into the build.
     select: { available: boolean; title: string } | undefined;
     // Every number in full.
     title: string;
@@ -1058,7 +1073,7 @@ export function lolmixWinRowTitle(
     const share = lolmixWinRowShare(row, floors);
     return [
         `${name}: ${(row.wr * 100).toFixed(2)}% win rate in ${formatLolmixCount(row.n)} games${share ? ` (${share} of the table)` : ""}`,
-        `${exactWithMargin(row.diff, row.margin)} points ${baselineText}`,
+        `${lolmixWinExact(row.diff, row.margin)} points ${baselineText}`,
         minute === undefined
             ? undefined
             : `finished at minute ${Math.round(minute)} on average`,
@@ -1111,6 +1126,7 @@ export function lolmixWinTableModel(
             shareText: unplayed ? undefined : lolmixWinRowShare(row, ctx),
             underCutoff: isLolmixWinUnderCutoff(row),
             marked: row.marks.length > 0,
+            marks: row.marks,
             picked: table.pick === row.key,
             tags: rowTags(table, row, ctx),
             axis: unplayed
@@ -1146,7 +1162,7 @@ export function lolmixWinTableModel(
         axis,
         tailCount: folds ? tailCount : 0,
         tailLabel: folds
-            ? `${tailCount} more with under ${cutoffText(ctx, "or")}`
+            ? `${tailCount} more with under ${lolmixWinCutoffText(ctx, "or")}`
             : undefined,
         cutText:
             table.rows_cut > 0
@@ -1595,7 +1611,7 @@ export function lolmixWinRunes(
             : undefined,
         thinText:
             tableRows.length > 0 && tableRows.every((row) => row.thin)
-                ? `under the cutoff: every option here has under ${cutoffText(ctx, "or")}`
+                ? `under the cutoff: every option here has under ${lolmixWinCutoffText(ctx, "or")}`
                 : undefined,
         primary: {
             ...treeOf(primaryTreeId, ctx),

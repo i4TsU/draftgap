@@ -15,6 +15,7 @@ import {
 } from "./lolmix-rune-recommendation";
 import {
     parseLolmixWinTables,
+    type LolmixWinPath,
     type LolmixWinTables,
 } from "./lolmix-win-tables";
 
@@ -81,6 +82,9 @@ export type LolmixAnalyzeRequest = {
     use_cache: boolean;
     // The least share of its table an option of `win_tables` needs to be a pick.
     min_share: number;
+    // The items the player takes instead of the build's, by step: the builds of
+    // `win_tables` follow them.
+    item_path: LolmixWinPath;
 };
 
 export type LolmixWarning = {
@@ -531,12 +535,26 @@ export function buildLolmixAnalyzeRequest(
             sections: [...LOLMIX_REQUEST_SECTIONS],
             use_cache: input.useCache ?? true,
             min_share: input.minShare,
+            item_path: {},
         },
         championKey,
         championName: champion.name,
         lane: roleToLolmixLane(selectedRole),
         enemyCount: enemies.length,
     };
+}
+
+/**
+ * The request with the player's own items. They are remembered per champion
+ * and lane, which only the request itself knows, so they are added to it.
+ */
+export function withLolmixItemPath(
+    request: LolmixDraftRequestResult,
+    path: LolmixWinPath,
+): LolmixDraftRequestResult {
+    return request.ok
+        ? { ...request, payload: { ...request.payload, item_path: path } }
+        : request;
 }
 
 export async function fetchLolmixRecommendations(

@@ -213,6 +213,8 @@ This guide is for agentic coding assistants working in this repository. DraftGap
 - Logic is in plain modules in `apps/frontend/src/components/lolmix/` with Bun
   tests beside them: `lolmix-win.ts` (numbers, words, names, tables, keystones,
   rune page), `lolmix-win-steps.ts` (build steps and their tables),
+  `lolmix-win-path.ts` (the items the player chose), `lolmix-win-items.ts` (all
+  items whatever the slot),
   `lolmix-win-lobby.ts` (shifts against this lobby), `lolmix-win-notes.ts`
   (failed pages and notes), `lolmix-layout.ts` (which block stands where per
   stage). The `LolmixWin*.tsx` files only draw.
@@ -253,6 +255,21 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   point or more (`LOLMIX_WIN_LOBBY_BUILD_SHIFT`) get a place first, then the
   largest shifts, whoever takes them. Within a decision the build's option
   stands first.
+- The player can choose the quest item, boots and items of a build
+  (`LolmixContext.winPath`, sent as `item_path`). LoLMix works the rest of the
+  build out again; the app only marks what is on its way: the chosen item shows
+  at once and the steps it can change are faded until the response is there
+  (`lolmixWinPending`). Do not work out a build in the app. Only a first item
+  (a support's quest item, `lolmixWinBranchStep`) changes the numbers of other
+  steps, because Lolalytics splits its games by nothing later; a choice further
+  on changes what the other steps may take, and the panel says so.
+- The choices belong to one champion and lane and are dropped when either
+  changes. They are not remembered: the next game starts with the picks.
+- "All items" has no pick and no tie tags: a build takes one item per slot, and
+  the list is there to look an item up. Its numbers are within the slots, not
+  plain win rates, which would put the last items of won games on top. The
+  order is the server's (against this lobby). The line under it, that most of
+  the gap between Lobby and All games is chance, is measured; keep it.
 - Skill order and first levels can point at different skills. They are two
   separate tables, and the panel says so.
 - The LoLMix query holds a `LolmixQueryValue` (`lolmix-refresh.ts`), a class
@@ -260,6 +277,10 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   store, which would walk and proxy the whole response on every switch to the
   Builds tab. The panel follows the response through a memo for the same
   reason: the state around it is a new object whenever a fetch starts or ends.
+- A complete answer is not asked for again for five minutes when its request
+  comes back (`lolmixStaleTime`): a choice taken back, or the Builds tab opened
+  again. It is then there at once, also when LoLMix has stopped since. Refresh
+  asks in any case, and counts every held answer as old.
 - A keystone whose page is loaded never folds into the rows under the cutoff,
   because its row is the control that selects its build.
 - Closed tables are not mounted, rows, icons and tags are drawn with `<Index>`,

@@ -9,6 +9,7 @@ import { useLolClient } from "../../contexts/LolClientContext";
 import { useLolmix } from "../../contexts/LolmixContext";
 import { cn } from "../../utils/style";
 import { LolmixSizedColumn } from "./LolmixSizedColumn";
+import { LolmixWinItems } from "./LolmixWinItems";
 import { LolmixWinLobbySection } from "./LolmixWinLobbySection";
 import { LolmixWinNotes } from "./LolmixWinNotes";
 import { WinDiff, WinGamesShare, WinRuneIcon, WinTags } from "./LolmixWinParts";
@@ -41,6 +42,7 @@ import {
     type LolmixWinRunes,
     type LolmixWinTableModel,
 } from "./lolmix-win";
+import type { LolmixWinChooser } from "./lolmix-win-path";
 
 // The panel for a response that carries `win_tables`: every decision as a
 // table sorted by win-rate difference, and one build per loaded keystone page.
@@ -50,8 +52,11 @@ import {
 //                 selects that build
 //   winHeading    the shown build's keystone with its numbers
 //   winRunes      the build's rune page with the numbers of every option
-//   winSteps      the build steps (LolmixWinSteps), in game
+//   winSteps      the build steps (LolmixWinSteps), in game; the player can
+//                 take other items there, and the build follows
 //   winSummoners  the summoner spells alone, in champ select
+//   winItems      every completed item against this lobby, whatever the slot
+//                 (LolmixWinItems), in game
 //   winLobby      options this lobby moves (LolmixWinLobbySection); in champ
 //                 select the keystones and summoners only
 //   winNotes      failed pages and notes (LolmixWinNotes); in champ select
@@ -72,6 +77,7 @@ type BlockProps = {
     heading: LolmixWinBuildHeading | undefined;
     runes: LolmixWinRunes | undefined;
     disclosure: LolmixWinDisclosure;
+    chooser: LolmixWinChooser;
     onSelectKeystone: (keystoneId: number) => void;
 };
 
@@ -87,6 +93,10 @@ export const LolmixWinPanel: Component<{
         selectWinKeystone,
         winOpenState,
         setWinOpen,
+        winPath,
+        chooseWinItem,
+        clearWinPath,
+        isUpdating,
     } = useLolmix();
     const ctx = createMemo(() => lolmixWinContext(props.data, props.dataset));
     const keystones = createMemo(() =>
@@ -119,18 +129,28 @@ export const LolmixWinPanel: Component<{
     const hasKeystones = createMemo(() => keystones() !== undefined);
     const hasBuild = createMemo(() => build() !== undefined);
     const hasRunes = createMemo(() => runes() !== undefined);
+    const hasItems = createMemo(() => props.block.items !== undefined);
     const layout = createMemo(() =>
         lolmixWinStageLayout({
             stage: lolmixLayoutStage(stage()),
             hasKeystones: hasKeystones(),
             hasBuild: hasBuild(),
             hasRunes: hasRunes(),
+            hasItems: hasItems(),
         }),
     );
     const disclosure: LolmixWinDisclosure = {
         isOpen: (key) => lolmixWinIsOpen(winOpenState(), runePageScope(), key),
         setOpen: setWinOpen,
     };
+    const chooser = createMemo(
+        (): LolmixWinChooser => ({
+            path: winPath(),
+            updating: isUpdating(),
+            choose: chooseWinItem,
+            clear: clearWinPath,
+        }),
+    );
     // Getters, so a block reads only what it draws.
     const blockProps: BlockProps = {
         get data() {
@@ -158,6 +178,9 @@ export const LolmixWinPanel: Component<{
             return runes();
         },
         disclosure,
+        get chooser() {
+            return chooser();
+        },
         onSelectKeystone: selectWinKeystone,
     };
     const twoColumns = () =>
@@ -231,6 +254,15 @@ const WinBlock: Component<
                 ctx={props.ctx}
                 size={props.size}
                 width="panel"
+                disclosure={props.disclosure}
+                chooser={props.chooser}
+            />
+        </Match>
+        <Match when={props.name === "winItems"}>
+            <LolmixWinItems
+                block={props.block}
+                build={props.build}
+                ctx={props.ctx}
                 disclosure={props.disclosure}
             />
         </Match>

@@ -110,6 +110,18 @@ changed setting is a new request; the pages already in LoLMix's cache are
 reused. The block repeats the value as `min_share`, and the panel takes its
 wording from there.
 
+The items the player chose themselves go out as `item_path`, an object of build
+step to item id (`support_item`, `boots`, `item_1` to `item_4`), empty until
+something is chosen. LoLMix answers with builds that follow them:
+`win_tables.item_path` repeats the choices, a step says `chosen` and
+`instead_of`, and `dropped_choices` lists what a build could not follow. A
+chosen first item (a support's quest item) costs the page of that item, one
+Lolalytics request per item and day. The other choices cost none, because
+Lolalytics splits its games by a first item only, unless a build's own first
+item is chosen for a later slot: that build starts with another item then, whose
+page is asked for. `win_tables.items` is the
+list of all items whatever the slot, over all games and against the lobby.
+
 ### How long a request may take
 
 The app gives up on a request after `LOLMIX_REQUEST_TIMEOUT_MS` (20 seconds,
@@ -153,7 +165,14 @@ panel does not show them.
   option, and its summoners. In game: its `steps` in play order, with the
   keystone table and the rune page behind one line. A step has the options of
   its table as a line of ticks, and says so when it is from a `first_item`
-  view;
+  view. An item, boots or quest item can be swapped: a click on an option beside
+  the pick, or on a row of the step's table, chooses it, and the rest of the
+  build is asked for again. "Your picks" above the steps lists the choices with
+  a way to take each or all of them back, and says when one could not be
+  followed;
+- in game, "All items" (`win_tables.items`): every completed item against the
+  average of the slots it was bought in, in the games against this lobby and
+  over all games. A row opens the same number per enemy;
 - behind every rune row and step, the full table of that decision, and for a
   step the same decision in the keystone's view and in the `all` view;
 - "Against this lobby": options of the `all` view with a notable shift that is
@@ -166,6 +185,7 @@ panel does not show them.
 
 Without a loaded keystone page there is no build, and the steps (in champ
 select the summoners) are what each table of the `all` view picks on its own.
+Nothing can be chosen then.
 
 `bun run --bun test:orchestration` additionally checks repeated cleanup,
 startup timeout/interruption, child-process/listener cleanup, existing-service
