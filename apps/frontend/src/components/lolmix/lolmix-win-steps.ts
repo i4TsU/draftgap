@@ -184,6 +184,8 @@ function stepOption(
     row: LolmixWinRow,
     baselineText: string,
     marks: { tied: boolean; mostPicked: boolean; insteadOf: boolean },
+    // Whose games its numbers are from, when they are not those of the step.
+    fromText: string | undefined,
     // The step is a chooser.
     canChoose: boolean,
     ctx: LolmixWinContext,
@@ -205,7 +207,9 @@ function stepOption(
         choice,
         title: [
             lolmixWinRowTitle(identity.name, row, baselineText, undefined, ctx),
-            marks.insteadOf ? "what the build would take" : undefined,
+            marks.insteadOf
+                ? `what the build would take${fromText ? ` (${fromText})` : ""}`
+                : undefined,
             marks.tied ? "tied with the row taken" : undefined,
             marks.mostPicked ? "most picked" : undefined,
             lolmixWinCutoffLabel(row, ctx),
@@ -321,8 +325,10 @@ export function lolmixWinSteps(
     const steps = list.map((step, index): LolmixWinStepModel => {
         const view = lolmixWinView(block, step.view);
         const table = lolmixWinViewTable(view, step.decision);
-        const baselineText =
-            view && table ? lolmixWinBaselineText(table, view, ctx) : "";
+        const baselineIn = (from: LolmixWinView | undefined) => {
+            const rows = lolmixWinViewTable(from, step.decision);
+            return from && rows ? lolmixWinBaselineText(rows, from, ctx) : "";
+        };
         // A step the player just changed has only its pick, which says nothing
         // about what most take.
         const mostPicked = pending.changed.has(step.decision)
@@ -331,16 +337,19 @@ export function lolmixWinSteps(
         const option = (
             row: LolmixWinRow,
             marks: { tied?: boolean; insteadOf?: boolean } = {},
+            // The view its numbers are from, when that is not the step's.
+            other?: LolmixWinView,
         ) =>
             stepOption(
                 step,
                 row,
-                baselineText,
+                baselineIn(other ?? view),
                 {
                     tied: marks.tied ?? false,
                     insteadOf: marks.insteadOf ?? false,
                     mostPicked: row.key === mostPicked,
                 },
+                other && lolmixWinViewLabel(other, ctx),
                 canChoose,
                 ctx,
             );
@@ -386,7 +395,17 @@ export function lolmixWinSteps(
                 : undefined,
             others: [
                 ...(step.instead_of
-                    ? [option(step.instead_of, { insteadOf: true })]
+                    ? [
+                          option(
+                              step.instead_of,
+                              { insteadOf: true },
+                              block.views.find(
+                                  (v) =>
+                                      v.key === step.instead_of_view &&
+                                      v.key !== step.view,
+                              ),
+                          ),
+                      ]
                     : []),
                 ...step.close.map((row) => option(row, { tied: true })),
                 ...(step.most_picked &&

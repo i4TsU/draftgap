@@ -89,7 +89,7 @@ without `"win_tables"` causes no filter-page requests.
 `win_tables` holds one table per decision sorted by win-rate difference and one
 build per loaded keystone; its fields are described in the LoLMix README. It is
 the only block that costs Lolalytics requests of its own: up to six more pages
-per champion, cached by LoLMix for a day. An app version that does not list the
+per request, cached by LoLMix for a day. An app version that does not list the
 name causes none of them. The app lists it (`LOLMIX_PSEUDO_SECTIONS`), and the
 name has to stay in that list: a LoLMix server from before the block answers
 with an empty section of that name, and `parseLolmixResponse` drops the names
@@ -114,7 +114,8 @@ The items the player chose themselves go out as `item_path`, an object of build
 step to item id (`support_item`, `boots`, `item_1` to `item_4`), empty until
 something is chosen. LoLMix answers with builds that follow them:
 `win_tables.item_path` repeats the choices, a step says `chosen` and
-`instead_of`, and `dropped_choices` lists what a build could not follow. A
+`instead_of` (with `instead_of_view`, the page of that row's numbers), and
+`dropped_choices` lists what a build could not follow. A
 chosen first item (a support's quest item) costs the page of that item, one
 Lolalytics request per item and day. The other choices cost none, because
 Lolalytics splits its games by a first item only, unless a build's own first

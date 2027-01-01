@@ -541,6 +541,8 @@ describe("DraftGap client against the real LoLMix HTTP and export stack", () => 
       pick_reason: "chosen",
       pick: { ids: [3152] },
       instead_of: { ids: [3100] },
+      // Its numbers are the keystone's, not those of the chosen item's games.
+      instead_of_view: "keystone:8128",
     });
     for (const decision of ["starter", "boots", "item_2", "skill_order"])
       expect(step(decision as LolmixWinDecision).view, decision).toBe(

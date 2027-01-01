@@ -71,10 +71,11 @@ const SKIP_REASONS = ["held", "excluded", "reserved", "chosen_again"] as const;
 // option and the choice without those items falls on another row.
 export type LolmixWinSkipReason = (typeof SKIP_REASONS)[number];
 
-const DROP_REASONS = ["no_row", "held", "excluded"] as const;
+const DROP_REASONS = ["no_row", "marked", "held", "excluded"] as const;
 
 // Why a build does not follow an item of the player: nobody took it in that
-// step, or the build has it, or an item it is not allowed beside, by then.
+// step, it is there for comparison only ("no boots"), or the build has it, or
+// an item it is not allowed beside, by then.
 export type LolmixWinDropReason = (typeof DROP_REASONS)[number];
 
 export type LolmixWinRow = {
@@ -183,8 +184,9 @@ export type LolmixWinStep = {
         // the player chose for a later step ("reserved").
         by: number[];
     };
-    // Rows of the step's table that are no option here: items the build has,
-    // and those the game does not allow beside them.
+    // Rows that are no option here: items the build has, and those the game
+    // does not allow beside them. Of every table of this step, also those of
+    // the keystone's own and of all games.
     unavailable?: string[];
     // Rows the build leaves alone here because of an item the player chose for
     // a later step.
@@ -193,6 +195,9 @@ export type LolmixWinStep = {
     chosen?: boolean;
     // What the build would take in a chosen step; absent when it is the same.
     instead_of?: LolmixWinRow;
+    // Key of the view the numbers of `instead_of` are from, which has to be
+    // another one when the step's own has no row of it.
+    instead_of_view?: string;
 };
 
 // An item of the player that a build does not follow.
@@ -572,6 +577,7 @@ function step(value: unknown): LolmixWinStep | undefined {
         reserved: list(record.reserved, str),
         chosen: record.chosen === true,
         instead_of: row(record.instead_of),
+        instead_of_view: str(record.instead_of_view),
     };
 }
 

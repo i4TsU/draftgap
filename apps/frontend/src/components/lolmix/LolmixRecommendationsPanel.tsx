@@ -79,6 +79,7 @@ import { lolmixEnemyChip } from "./lolmix-matchup";
 import { lolmixRuneView, type LolmixRuneView } from "./lolmix-rune-recs";
 import { lolmixRuneVisuals } from "./lolmix-runes";
 import { lolmixWinBandWarnings } from "./lolmix-win-notes";
+import { lolmixWinPathWayBack } from "./lolmix-win-path";
 
 type Props = {
     state: LolmixRecommendationsState;
@@ -156,6 +157,13 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
     const data = createMemo(() =>
         props.state.status === "success" ? props.state.data : undefined,
     );
+    const wayBack = () => {
+        const current = data();
+        return lolmixWinPathWayBack({
+            failed: failed(),
+            builds: current && (current.win_tables?.builds.length ?? 0),
+        });
+    };
     const buildView = createMemo(() => {
         const current = data();
         return current ? lolmixBuildView(current, dataset()) : undefined;
@@ -249,6 +257,14 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                 </p>
             </Show>
 
+            {/* Where the line of the player's items would be. */}
+            <Show when={data()}>
+                <WinPathWayBack
+                    words={wayBack()}
+                    onClear={props.onClearWinPath}
+                />
+            </Show>
+
             <Switch>
                 <Match when={props.state.status === "invalid-draft"}>
                     <StateMessage tone="muted" title="Not enough draft info">
@@ -338,24 +354,36 @@ export const LolmixRecommendationsContent: Component<Props> = (props) => {
                     )}
                 </Match>
             </Switch>
-            {/* The panel that takes them back is not there without an answer. */}
-            <Show when={failed() && props.onClearWinPath}>
-                {(clear) => (
-                    <p class="text-xs text-neutral-400">
-                        This was the build with your own items.{" "}
-                        <button
-                            type="button"
-                            class="font-semibold uppercase text-blue-300 hover:text-blue-200"
-                            onClick={() => clear()()}
-                        >
-                            Show the build without them
-                        </button>
-                    </p>
-                )}
+            <Show when={failed()}>
+                <WinPathWayBack
+                    words={wayBack()}
+                    onClear={props.onClearWinPath}
+                />
             </Show>
         </Panel>
     );
 };
+
+const WinPathWayBack: Component<{
+    words: ReturnType<typeof lolmixWinPathWayBack>;
+    // Absent without items of the player.
+    onClear?: () => void;
+}> = (props) => (
+    <Show when={props.onClear && props.words}>
+        {(words) => (
+            <p class="text-xs text-neutral-400">
+                {words().text}{" "}
+                <button
+                    type="button"
+                    class="font-semibold uppercase text-blue-300 hover:text-blue-200"
+                    onClick={() => props.onClear?.()}
+                >
+                    {words().action}
+                </button>
+            </p>
+        )}
+    </Show>
+);
 
 const IdleState: Component<{
     connectionStatus: LolmixConnectionState["status"];

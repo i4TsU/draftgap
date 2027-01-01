@@ -13,6 +13,7 @@ import type { LolmixWinContext } from "./lolmix-win";
 import {
     lolmixWinChooserTable,
     lolmixWinPathEntries,
+    lolmixWinPathWayBack,
     lolmixWinPending,
 } from "./lolmix-win-path";
 import { lolmixWinSteps, lolmixWinTableOfStep } from "./lolmix-win-steps";
@@ -192,6 +193,28 @@ describe("a step with the player's own item", () => {
         expect(third.reason.title).toContain("does not split its games");
     });
 
+    test("names the games of the build's own item when they are others", () => {
+        const first = (instead_of_view: string) => {
+            const build = {
+                ...BUILD,
+                steps: [
+                    step("item_3", "all", row("8", -0.01), {
+                        pick_reason: "chosen",
+                        chosen: true,
+                        instead_of: row("7", 0.01),
+                        instead_of_view,
+                    }),
+                ],
+            };
+            const value = block([build], { item_3: 8 });
+            return shown(value, { item_3: 8 }).item_3.others[0].title;
+        };
+        expect(first(AFTER)).toContain(
+            "what the build would take (after Item 1, all keystones)",
+        );
+        expect(first("all")).not.toContain("what the build would take (");
+    });
+
     test("its table marks that row and the build's own", () => {
         const model = lolmixWinTableOfStep(
             value,
@@ -303,6 +326,27 @@ describe("what can be chosen", () => {
         expect(third["7"].available).toBe(true);
         // In another view of the same decision as well.
         expect(select("item_3", "all")["8"].available).toBe(true);
+    });
+
+    test("the build's own item again, also when an earlier step has it now", () => {
+        // Item 3 chosen second: the build starts with item 4, which would be
+        // second without that choice.
+        const build: LolmixWinBuild = {
+            ...BUILD,
+            steps: [
+                step("item_1", KEYSTONE, row("4", 0.02)),
+                step("item_2", AFTER, row("3", 0.03), {
+                    chosen: true,
+                    pick_reason: "chosen",
+                    instead_of: row("4", 0.02),
+                    unavailable: ["4"],
+                }),
+            ],
+        };
+        expect(select("item_2", AFTER, build)["4"]).toEqual({
+            available: true,
+            title: "Take the build's own second item again.",
+        });
     });
 
     test("not one the game does not allow, and one kept for later moves", () => {
@@ -424,6 +468,47 @@ describe("while the build for a new item is on its way", () => {
         expect(first.others).toEqual([]);
     });
 
+    test("several items taken back at once wait for the answer", () => {
+        // Each would be item 1 without that one choice, which both cannot be.
+        const own = { chosen: true, instead_of: row("1", 0.03) } as const;
+        const build: LolmixWinBuild = {
+            ...BUILD,
+            steps: [
+                step("item_1", KEYSTONE, row("2", 0.01), own),
+                step("item_2", AFTER, row("4", 0.02), own),
+            ],
+        };
+        const value = block([build], { item_1: 2, item_2: 4 });
+        const steps = shown(value, {}, true);
+        expect([steps.item_1.pick.key, steps.item_2.pick.key]).toEqual([
+            "2",
+            "4",
+        ]);
+        expect([steps.item_1.pending, steps.item_2.pending]).toEqual([
+            "stale",
+            "stale",
+        ]);
+        // One at a time is what the server answered.
+        expect(shown(value, { item_1: 2 }, true).item_2.pick.key).toBe("1");
+        // An item taken back beside a new one waits, the new one shows.
+        const mixed = shown(value, { item_1: 5 }, true);
+        expect([mixed.item_1.pick.key, mixed.item_2.pending]).toEqual([
+            "5",
+            "stale",
+        ]);
+    });
+
+    test("an item from another table has that table's numbers", () => {
+        // Nobody had item 8 third after item 1.
+        const steps = shown(block([BUILD]), { item_3: 8 }, true);
+        expect([steps.item_3.pick.key, steps.item_3.viewKey]).toEqual([
+            "8",
+            "all",
+        ]);
+        expect(steps.item_3.mixedText).toContain("keystones mixed");
+        expect(steps.item_3.others[0].title).toContain("(after Item 1");
+    });
+
     test("nothing is pending when the response follows the items, or none is coming", () => {
         expect(
             lolmixWinPending(
@@ -472,12 +557,17 @@ describe("the line of the player's items", () => {
                 { decision: "item_2", id: 1, reason: "held", by: [] },
                 { decision: "item_3", id: 8, reason: "excluded", by: [3] },
                 { decision: "boots", id: 9, reason: "no_row", by: [] },
+                { decision: "item_4", id: 3020, reason: "marked", by: [] },
             ],
         };
         const problems = Object.fromEntries(
-            entries(build, { item_1: 1, item_2: 1, item_3: 8, boots: 9 }).map(
-                (entry) => [entry.decision, entry.problem],
-            ),
+            entries(build, {
+                item_1: 1,
+                item_2: 1,
+                item_3: 8,
+                item_4: 3020,
+                boots: 9,
+            }).map((entry) => [entry.decision, entry.problem]),
         );
         expect(problems.item_1).toBeUndefined();
         expect(problems.item_2).toBe("Item 1 is in the build before that.");
@@ -485,6 +575,9 @@ describe("the line of the player's items", () => {
             "The game does not allow Item 8 beside Item 3.",
         );
         expect(problems.boots).toBe("No game here has Item 9 as boots.");
+        expect(problems.item_4).toBe(
+            "Item 3020 is not an item to take as fourth item.",
+        );
     });
 
     test("says when the page of a first item did not load", () => {
@@ -503,5 +596,17 @@ describe("the line of the player's items", () => {
         };
         const [item] = entries(support, { item_1: 2 }, [3876]);
         expect(item.problem).toBeUndefined();
+    });
+});
+
+describe("the way back without the line of the player's items", () => {
+    test("is there after a failure and without a build, and only then", () => {
+        const wayBack = (failed: boolean, builds: number | undefined) =>
+            lolmixWinPathWayBack({ failed, builds })?.action;
+        expect(wayBack(true, undefined)).toBe("Show the build without them");
+        expect(wayBack(false, 0)).toBe("Take them back");
+        expect(wayBack(false, 2)).toBeUndefined();
+        // Still waiting for the first answer.
+        expect(wayBack(false, undefined)).toBeUndefined();
     });
 });

@@ -263,6 +263,13 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   (a support's quest item, `lolmixWinBranchStep`) changes the numbers of other
   steps, because Lolalytics splits its games by nothing later; a choice further
   on changes what the other steps may take, and the panel says so.
+  `instead_of` is what the step takes without its own choice alone, so when
+  several choices change at once the steps given back only fade: each one's item
+  may be the same. Its numbers can be from another view (`instead_of_view`);
+  name that view beside them.
+- The player's items need a way back in every state of the panel. The line of
+  choices has it when there is a build; `lolmixWinPathWayBack` says when a link
+  in its place is needed (the request failed, or the answer has no build).
 - The choices belong to one champion and lane and are dropped when either
   changes. They are not remembered: the next game starts with the picks.
 - "All items" has no pick and no tie tags: a build takes one item per slot, and

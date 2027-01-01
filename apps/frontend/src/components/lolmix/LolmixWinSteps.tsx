@@ -199,8 +199,15 @@ const PathLine: Component<{
             props.ctx,
         ),
     );
+    let line: HTMLDivElement | undefined;
+    // The button that was clicked goes, and the keyboard's place stays here.
+    const takeFocus = () => line?.focus({ preventScroll: true });
     return (
-        <div class="pb-1.5 text-[11px] leading-snug text-neutral-400">
+        <div
+            ref={line}
+            tabIndex={-1}
+            class="pb-1.5 text-[11px] leading-snug text-neutral-400 outline-none"
+        >
             <Show
                 when={entries().length > 0}
                 fallback={
@@ -225,12 +232,13 @@ const PathLine: Component<{
                                 )}
                                 title={entry().title}
                                 aria-label={entry().title}
-                                onClick={() =>
+                                onClick={() => {
                                     props.chooser.choose(
                                         entry().decision,
                                         undefined,
-                                    )
-                                }
+                                    );
+                                    takeFocus();
+                                }}
                             >
                                 <WinIcon icon={entry().icon} size="sm" />
                                 {entry().label}
@@ -245,7 +253,10 @@ const PathLine: Component<{
                         type="button"
                         class="font-semibold uppercase text-blue-300 hover:text-blue-200"
                         title="Take every item of the build again."
-                        onClick={() => props.chooser.clear()}
+                        onClick={() => {
+                            props.chooser.clear();
+                            takeFocus();
+                        }}
                     >
                         Reset
                     </button>
@@ -287,10 +298,9 @@ const Step: Component<{
             option.key === own?.key ? undefined : option.choice,
         );
         // The rest of the build is what the player wants to see next.
-        if (open()) {
-            props.disclosure.setOpen(props.step.tableId, false);
-            toggle?.focus();
-        }
+        if (open()) props.disclosure.setOpen(props.step.tableId, false);
+        // What was clicked can be gone now, and the keyboard's place with it.
+        toggle?.focus();
     };
     const rule = () =>
         props.step.mixedText ? "border-neutral-500" : "border-transparent";

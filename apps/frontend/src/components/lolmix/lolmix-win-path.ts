@@ -102,6 +102,14 @@ export function lolmixWinPending(
     if (changed.size === 0) return NOTHING_PENDING;
     const branch = lolmixWinBranchStep(build);
     const all = branch !== undefined && changed.has(branch);
+    // What a step is without its choice (`instead_of`) holds while the other
+    // choices stay. When more than one thing changed, as with Reset, a step
+    // whose item was taken back keeps it, faded, until the answer is here.
+    if (changed.size > 1) {
+        for (const name of LOLMIX_WIN_PATH_DECISIONS) {
+            if (chooser.path[name] === undefined) changed.delete(name);
+        }
+    }
     return {
         changed,
         stale: new Set(
@@ -139,21 +147,29 @@ export function lolmixWinPendingBuild(
             }
             const id = path[step.decision];
             // Without `instead_of` the build takes the same item.
-            const own = step.instead_of ?? step.pick;
-            const pick =
-                id === undefined || own?.ids[0] === id
+            const own = step.instead_of
+                ? {
+                      row: step.instead_of,
+                      view: step.instead_of_view ?? step.view,
+                  }
+                : { row: step.pick, view: step.view };
+            const taken =
+                id === undefined || own.row.ids[0] === id
                     ? own
                     : rowOf(block, build, step, id);
-            if (!pick) return step;
+            if (!taken) return step;
+            const same = id === undefined || own.row.key === taken.row.key;
             return {
                 ...step,
-                pick,
+                // The numbers say whose games they are from.
+                view: taken.view,
+                pick: taken.row,
                 close: [],
                 most_picked: undefined,
                 pick_reason: id === undefined ? undefined : "chosen",
                 chosen: id !== undefined,
-                instead_of:
-                    id === undefined || own?.key === pick.key ? undefined : own,
+                instead_of: same ? undefined : own.row,
+                instead_of_view: same ? undefined : own.view,
                 skipped: undefined,
             };
         }),
@@ -172,7 +188,7 @@ function rowOf(
             lolmixWinView(block, key),
             step.decision,
         )?.rows.find((r) => r.ids.length === 1 && r.ids[0] === itemId);
-        if (row) return row;
+        if (row) return { row, view: key };
     }
 }
 
@@ -202,6 +218,8 @@ function droppedText(
             return `${name} is in the build before that.`;
         case "excluded":
             return `The game does not allow ${name} beside ${by || "an item that comes before it"}.`;
+        case "marked":
+            return `${name} is not an item to take as ${label.toLowerCase()}.`;
         default:
             return `No game here has ${name} as ${label.toLowerCase()}.`;
     }
@@ -248,6 +266,30 @@ export function lolmixWinPathEntries(
     });
 }
 
+/**
+ * The way back from the player's items where the line above the steps is not
+ * there, because it belongs to a build: after a failed request, and with an
+ * answer that has no build.
+ */
+export function lolmixWinPathWayBack(input: {
+    failed: boolean;
+    // Undefined without an answer.
+    builds: number | undefined;
+}) {
+    if (input.failed) {
+        return {
+            text: "This was the build with your own items.",
+            action: "Show the build without them",
+        };
+    }
+    return input.builds === 0
+        ? {
+              text: "There is no build here that follows your own items.",
+              action: "Take them back",
+          }
+        : undefined;
+}
+
 // --- the tables behind the steps -----------------------------------------------
 
 const ROW_MARK_TEXT = "Shown for comparison, not an item to choose here.";
@@ -291,6 +333,11 @@ export function lolmixWinChooserTable(
                 step.chosen ? "Your pick." : "The build takes this item.",
             );
         }
+        // Before what the build has now: without the choice an earlier step can
+        // have another item, which makes room for this one.
+        if (row.key === step.instead_of?.key) {
+            return yes(`Take the build's own ${label} again.`);
+        }
         const before = held.get(row.key);
         if (before) {
             return no(
@@ -301,9 +348,6 @@ export function lolmixWinChooserTable(
             return no(
                 "The game does not allow it beside an item the build already has.",
             );
-        }
-        if (row.key === step.instead_of?.key) {
-            return yes(`Take the build's own ${label} again.`);
         }
         const moved = later.get(row.key);
         return yes(
