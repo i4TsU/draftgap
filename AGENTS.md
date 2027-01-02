@@ -180,7 +180,9 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   sidebars are fixed.
 - The owner had the line above the table (the verdict and the sentence about
   the list), the "Open counters" column and the "mostly top" mark beside a
-  name removed as clutter. Do not bring them back. `landscape.ts` still
+  name removed as clutter, and later the "Own" column of the advanced win
+  rates: it reads 50 on every row while champion win rates are ignored, which
+  is how the owner plays. Do not bring them back. `landscape.ts` still
   computes the verdict and the contenders, because the bracket and its
   tooltip read them.
 - `columns` and `filteredSuggestions` in `DraftTable.tsx` are memos on

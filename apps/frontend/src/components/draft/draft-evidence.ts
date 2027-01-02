@@ -191,13 +191,13 @@ export function contentionRuns(
 //
 // plain: star 48, role 61, champion 228, score 81 with the rail's room, info
 // 44: 462. With the allies column (74): 536. With the edge bars (136): 672.
-// advanced: the three columns of that setting take 224 more than the allies
-// column: 760. They take the room of the edge bars, which are left out, and
-// the allies column stays. The arrow of a sorted column takes no width
-// (Table.tsx).
+// advanced: the two columns of that setting (lane 69, others 86) take 155 more
+// than the allies column: 691. They take the room of the edge bars, which are
+// left out, and the allies column stays. The arrow of a sorted column takes no
+// width (Table.tsx).
 export const TABLE_STEPS = {
     plain: { rail: 520, allies: 550, edge: 690 },
-    advanced: { rail: 780, allies: 0, edge: Infinity },
+    advanced: { rail: 700, allies: 0, edge: Infinity },
 } as const;
 
 export type TableLayout = {

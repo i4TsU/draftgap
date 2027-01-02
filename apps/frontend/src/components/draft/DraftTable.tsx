@@ -387,16 +387,6 @@ export default function DraftTable() {
         ...(config.showAdvancedWinrates
             ? ([
                   {
-                      header: "Own",
-                      accessorFn: (suggestion) =>
-                          suggestion.evidence?.own.champion ?? 0,
-                      cell: (info) => (
-                          <div class="flex justify-end">
-                              <RatingText rating={info.getValue<number>()} />
-                          </div>
-                      ),
-                  },
-                  {
                       header: "Lane",
                       accessorFn: (suggestion) =>
                           suggestion.evidence?.own.lane ?? 0,

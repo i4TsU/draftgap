@@ -331,16 +331,19 @@ describe("tableLayout", () => {
     });
 
     test("with the advanced win rates the allies stay and the edge bars are never shown", () => {
-        expect(tableLayout(707, true)).toEqual({
+        expect(tableLayout(621, true)).toEqual({
             allies: true,
             edge: false,
             railRoom: false,
         });
-        expect(tableLayout(1216, true)).toEqual({
-            allies: true,
-            edge: false,
-            railRoom: true,
-        });
+        // 1366 and wider: room for the rail.
+        for (const width of [707, 1216]) {
+            expect(tableLayout(width, true)).toEqual({
+                allies: true,
+                edge: false,
+                railRoom: true,
+            });
+        }
     });
 
     test("two widths between the same steps are the same layout", () => {
