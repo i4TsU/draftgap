@@ -38,19 +38,32 @@ export function getRatingClass(rating: number, noOkay = false) {
     return "text-winrate-volxd";
 }
 
-// For the draft table's Others and Allies columns, which stand beside the lane
-// and the score as background: the same hues dimmed, on a narrower scale.
-// Nearly all of their values (97% of the top 15 rows over 40 sampled drafts)
-// are within the 1.5 points that getRatingClass leaves white.
-const SIDE_TINT_POINTS = 0.3;
-const SIDE_STRONG_POINTS = 0.8;
+// The draft table's Others and Allies columns stay close to even: over 40
+// sampled drafts, 97% of the values in the top 15 rows are within the 1.5
+// points that getRatingClass leaves white. Each has a narrower scale.
 
-export function getSideRatingClass(rating: number) {
-    const points = (ratingToWinrate(rating) - 0.5) * 100;
+const pointsFromEven = (rating: number) =>
+    (ratingToWinrate(rating) - 0.5) * 100;
 
-    if (points <= -SIDE_STRONG_POINTS) return "text-winrate-shiggo/65";
-    if (points <= -SIDE_TINT_POINTS) return "text-winrate-meh/55";
-    if (points >= SIDE_STRONG_POINTS) return "text-winrate-good/85";
-    if (points >= SIDE_TINT_POINTS) return "text-winrate-good/55";
-    return "text-neutral-500";
+// Others: the colours of getRatingClass, from smaller differences on.
+export function getOthersRatingClass(rating: number) {
+    const points = pointsFromEven(rating);
+
+    if (points <= -0.6) return "text-winrate-shiggo";
+    if (points <= -0.2) return "text-winrate-meh";
+    if (points >= 0.6) return "text-winrate-great";
+    if (points >= 0.2) return "text-winrate-good";
+    return "text-winrate-okay";
+}
+
+// Allies are not in the score, so the column has no hue: a better value is a
+// lighter grey, and the lightest is still quieter than the other columns.
+export function getAlliesRatingClass(rating: number) {
+    const points = pointsFromEven(rating);
+
+    if (points <= -0.7) return "text-neutral-300/38";
+    if (points <= -0.25) return "text-neutral-300/47";
+    if (points >= 0.7) return "text-neutral-300/86";
+    if (points >= 0.25) return "text-neutral-300/70";
+    return "text-neutral-300/57";
 }

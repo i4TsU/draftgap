@@ -1,22 +1,35 @@
 import { describe, expect, test } from "bun:test";
 import { winrateToRating } from "@draftgap/core/src/rating/ratings";
-import { getSideRatingClass } from "./rating";
+import { getAlliesRatingClass, getOthersRatingClass } from "./rating";
 
-describe("getSideRatingClass", () => {
-    const classAt = (winrate: number) =>
-        getSideRatingClass(winrateToRating(winrate));
+const at = (classOf: (rating: number) => string, winrates: number[]) =>
+    winrates.map((winrate) => classOf(winrateToRating(winrate)));
 
-    test("values close to even are grey", () => {
-        for (const winrate of [0.4975, 0.5, 0.5025]) {
-            expect(classAt(winrate)).toBe("text-neutral-500");
-        }
-        expect(getSideRatingClass(NaN)).toBe("text-neutral-500");
+describe("getOthersRatingClass", () => {
+    test("colours small differences and leaves even values white", () => {
+        expect(
+            at(getOthersRatingClass, [0.493, 0.497, 0.5, 0.503, 0.507]),
+        ).toEqual([
+            "text-winrate-shiggo",
+            "text-winrate-meh",
+            "text-winrate-okay",
+            "text-winrate-good",
+            "text-winrate-great",
+        ]);
+        expect(getOthersRatingClass(NaN)).toBe("text-winrate-okay");
     });
+});
 
-    test("small differences are tinted, larger ones stronger", () => {
-        expect(classAt(0.49)).toBe("text-winrate-shiggo/65");
-        expect(classAt(0.495)).toBe("text-winrate-meh/55");
-        expect(classAt(0.505)).toBe("text-winrate-good/55");
-        expect(classAt(0.51)).toBe("text-winrate-good/85");
+describe("getAlliesRatingClass", () => {
+    test("has one hue that only gets lighter with a better value", () => {
+        const opacities = at(
+            getAlliesRatingClass,
+            [0.492, 0.496, 0.5, 0.504, 0.508],
+        ).map((name) => {
+            expect(name).toStartWith("text-neutral-300/");
+            return Number(name.split("/")[1]);
+        });
+        expect(opacities).toEqual([...opacities].sort((a, b) => a - b));
+        expect(new Set(opacities).size).toBe(5);
     });
 });

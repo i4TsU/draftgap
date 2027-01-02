@@ -36,6 +36,7 @@ import { Dialog } from "../common/Dialog";
 import { ChampionDraftAnalysisDialog } from "../dialogs/ChampionDraftAnalysisDialog";
 import { Team } from "@draftgap/core/src/models/Team";
 import { championMatchesSearch } from "../../utils/search";
+import { getAlliesRatingClass, getOthersRatingClass } from "../../utils/rating";
 import { focusSearch } from "./Search";
 import { createTableKeyboardNavigation } from "../../hooks/createTableKeyboardNavigation";
 import { ChampionContextMenuContent } from "./ChampionContextMenu";
@@ -52,7 +53,6 @@ import {
     EdgeHeader,
     ScoreHeader,
     ScoreText,
-    SideRatingText,
 } from "./DraftTableCells";
 import {
     ROLE_WORD,
@@ -388,7 +388,8 @@ export default function DraftTable() {
                           suggestion.evidence?.own.otherMatchups ?? 0,
                       cell: (info) => (
                           <div class="flex justify-end">
-                              <SideRatingText
+                              <RatingText
+                                  classOf={getOthersRatingClass}
                                   rating={info.getValue<number>()}
                               />
                           </div>
@@ -429,7 +430,8 @@ export default function DraftTable() {
                           suggestion.evidence?.synergy ?? 0,
                       cell: (info) => (
                           <div class="flex justify-end">
-                              <SideRatingText
+                              <RatingText
+                                  classOf={getAlliesRatingClass}
                                   rating={info.getValue<number>()}
                               />
                           </div>

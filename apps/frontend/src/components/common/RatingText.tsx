@@ -9,12 +9,14 @@ tooltip;
 type Props = {
     rating: number;
     games?: number;
+    // The colour scale, when it is not the usual one.
+    classOf?: (rating: number) => string;
 };
 
 export const RatingText: Component<Props> = (props) => {
     return (
         <span
-            class={`relative ${getRatingClass(props.rating)}`}
+            class={`relative ${(props.classOf ?? getRatingClass)(props.rating)}`}
             style={{
                 "font-variant-numeric": "tabular-nums",
             }}
