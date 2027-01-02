@@ -52,6 +52,7 @@ import {
     EdgeHeader,
     ScoreHeader,
     ScoreText,
+    SideRatingText,
 } from "./DraftTableCells";
 import {
     ROLE_WORD,
@@ -369,21 +370,6 @@ export default function DraftTable() {
                     dataset()!.championData[b.getValue<string>(id)].name,
                 ),
         },
-        ...(layout().allies
-            ? ([
-                  {
-                      id: "allies",
-                      header: () => <AlliesHeader />,
-                      accessorFn: (suggestion) =>
-                          suggestion.evidence?.synergy ?? 0,
-                      cell: (info) => (
-                          <div class="flex justify-end">
-                              <RatingText rating={info.getValue<number>()} />
-                          </div>
-                      ),
-                  },
-              ] as ColumnDef<Suggestion>[])
-            : []),
         ...(config.showAdvancedWinrates
             ? ([
                   {
@@ -402,7 +388,9 @@ export default function DraftTable() {
                           suggestion.evidence?.own.otherMatchups ?? 0,
                       cell: (info) => (
                           <div class="flex justify-end">
-                              <RatingText rating={info.getValue<number>()} />
+                              <SideRatingText
+                                  rating={info.getValue<number>()}
+                              />
                           </div>
                       ),
                   },
@@ -432,6 +420,23 @@ export default function DraftTable() {
                     },
                 ] as ColumnDef<Suggestion>[])
               : []),
+        ...(layout().allies
+            ? ([
+                  {
+                      id: "allies",
+                      header: () => <AlliesHeader />,
+                      accessorFn: (suggestion) =>
+                          suggestion.evidence?.synergy ?? 0,
+                      cell: (info) => (
+                          <div class="flex justify-end">
+                              <SideRatingText
+                                  rating={info.getValue<number>()}
+                              />
+                          </div>
+                      ),
+                  },
+              ] as ColumnDef<Suggestion>[])
+            : []),
         {
             id: "score",
             header: () => <ScoreHeader />,

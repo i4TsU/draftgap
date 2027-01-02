@@ -185,6 +185,11 @@ This guide is for agentic coding assistants working in this repository. DraftGap
   is how the owner plays. Do not bring them back. `landscape.ts` still
   computes the verdict and the contenders, because the bracket and its
   tooltip read them.
+- The columns run Lane, Others, Allies, Score, and Others and Allies are
+  dimmed so that the lane and the score stand out; the owner asked for both.
+  Those two use `getSideRatingClass`, a narrower colour scale than
+  `getRatingClass`, which would leave nearly all of their values white. The
+  same number can therefore be coloured there and white under Lane.
 - `columns` and `filteredSuggestions` in `DraftTable.tsx` are memos on
   purpose. The table makes all columns and rows anew for a list it has not
   seen, and it reads both lists many times per pick. Rows are also made as

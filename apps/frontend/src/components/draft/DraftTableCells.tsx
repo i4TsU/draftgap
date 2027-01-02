@@ -43,6 +43,7 @@ import { useDataset } from "../../contexts/DatasetContext";
 import { useUser } from "../../contexts/UserContext";
 import { tooltip } from "../../directives/tooltip";
 import { championName } from "../../utils/i18n";
+import { formatRating, getSideRatingClass } from "../../utils/rating";
 import { RatingText } from "../common/RatingText";
 import {
     edgeTerms,
@@ -130,6 +131,19 @@ export function AlliesHeader() {
             }}
         >
             Allies
+        </span>
+    );
+}
+
+// A number of the Others or Allies column: dimmed, so that the lane and the
+// score are what the eye finds first.
+export function SideRatingText(props: { rating: number }) {
+    return (
+        <span
+            class={getSideRatingClass(props.rating)}
+            style={{ "font-variant-numeric": "tabular-nums" }}
+        >
+            {formatRating(props.rating)}
         </span>
     );
 }
